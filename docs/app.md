@@ -67,6 +67,9 @@ axon-cli flash <file.sfm> --yes       ERASE and flash the servo with a firmware 
 - Only fields verified in `docs/hid-protocol.md` are editable.
 - Every servo write erases and reprograms a flash page, so there is no auto-write.
 - The hidden firmware command `0x5A` is intentionally not implemented.
+- A firmware file may only touch flash addresses 0x0400..0x1DFF (the range all vendor firmwares use). The bootloader
+  below 0x0400 is never erased: a file that asks for it is refused when it is opened and again by the flasher, before
+  any frame is sent.
 - The servo is polled at the stock program's pace (about once per 1.2 s). Faster polling is suspected of hanging a
   servo's firmware, which only a power cycle clears. Nothing is polled during a flash.
 

@@ -71,6 +71,10 @@ pub fn flash(
     rng: Rng,
     progress: &mut dyn FnMut(FlashProgress),
 ) -> Result<(), FlashError> {
+    // Defence in depth: the image may have been built by hand rather than parsed. Nothing is sent if it fails.
+    if let Err(e) = image.check_flash_range() {
+        return Err(FlashError { message: e.to_string(), servo_may_be_unbootable: false });
+    }
     let mut erased = false;
     let result = run(link, image, opts, rng, progress, &mut erased);
     match result {

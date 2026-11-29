@@ -258,3 +258,86 @@ fn all_tracked_vendor_firmwares_parse_and_flash_into_the_simulated_device() {
     }
     assert!(seen > 0 || !std::path::Path::new(dir).exists());
 }
+
+// ---- the flash-range guard: the bootloader must never be erased ---------------------------------------------
+
+#[test]
+fn images_that_touch_the_bootloader_area_are_refused_when_parsed() {
+    let parse = |t: String| SfmFile::parse_text([0u8; 16], t.as_bytes());
+    let ok_rec = rec(0x0476, &[1, 2, 3]);
+    // erase pages below the application area (0x0000 is the start of the bootloader)
+    for page in ["$0000", "$0200", "$03FF"] {
+        let e = parse(format!("@0822MAXMK2
+{page}
+{ok_rec}
+{EOF_LINE}
+")).unwrap_err().to_string();
+        assert!(e.contains("outside the application area"), "{page}: {e}");
+    }
+    // a record below 0x0400, even when its page is "erased" by a line we also reject
+    let low = parse(format!("@0822MAXMK2
+$0000
+{}
+{EOF_LINE}
+", rec(0x0010, &[9])));
+    assert!(low.is_err());
+}
+
+#[test]
+fn images_beyond_the_vendor_range_or_off_page_boundaries_are_refused() {
+    let parse = |t: String| SfmFile::parse_text([0u8; 16], t.as_bytes());
+    let ok_rec = rec(0x0476, &[1, 2, 3]);
+    // above the last page the vendor images use (0x1C00)
+    assert!(parse(format!("@0822MAXMK2
+$0400
+$1E00
+{ok_rec}
+{EOF_LINE}
+")).is_err());
+    // not on a 0x200 page boundary
+    assert!(parse(format!("@0822MAXMK2
+$0401
+{ok_rec}
+{EOF_LINE}
+")).is_err());
+}
+
+#[test]
+fn the_whole_vendor_range_is_still_allowed() {
+    let parse = |t: String| SfmFile::parse_text([0u8; 16], t.as_bytes());
+    // first and last pages the vendor images use, with data at the very first and very last allowed bytes
+    let text = format!("@0822MAXMK2
+$0400
+$1C00
+{}
+{}
+{EOF_LINE}
+", rec(0x0400, &[1]), rec(0x1DFF, &[2]));
+    let image = parse(text).expect("0x0400 and 0x1C00..0x1DFF are inside the vendor range");
+    assert_eq!(image.erase_pages, vec![0x0400, 0x1C00]);
+}
+
+#[test]
+fn the_flasher_refuses_a_hand_built_image_before_sending_a_single_frame() {
+    // Build the image by hand so the parser's check is bypassed, with an erase page inside the bootloader.
+    let mut image = image_from_capture(&load_capture());
+    image.erase_pages.insert(0, 0x0000);
+    let mut dev = SimulatedDevice::new();
+    let err = run_flash(&mut dev, &image).unwrap_err();
+    assert!(err.message.contains("outside the application area"), "{}", err.message);
+    assert!(!err.servo_may_be_unbootable);
+    assert_eq!(dev.frames_seen, 0, "no frame may be sent");
+    assert!(dev.flash.is_empty());
+}
+
+#[test]
+fn every_tracked_vendor_firmware_passes_the_guard() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../firmware/original");
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        if e.path().extension().and_then(|x| x.to_str()) == Some("sfm") {
+            let name = e.file_name().to_string_lossy().to_string();
+            SfmFile::load(e.path()).unwrap_or_else(|err| panic!("{name}: {err}")).check_flash_range().unwrap();
+        }
+    }
+}

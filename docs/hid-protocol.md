@@ -224,6 +224,7 @@ All frames are 64 bytes, report ID `04`. The host waits for each reply before se
 
 | step | host sends | device replies |
 |---|---|---|
+| 0 | **`04 ac 00 00 00 00 00 09 c4 01 f4 05 dc 0b b8`** (pulse setup with the first two values zero) | echo |
 | 1 | `04 80 04 01 02 03 04` | `04 01 00 01 80 'V0.3' 08 22 ...`: bootloader version text, then its id `0822` |
 | 2 | `04 81 16 <22 random bytes>` (the challenge) | `04 01 00 <ch0> <ch1> <22 stream bytes at 5..26>` |
 | 3 | one **erase frame** per `$XXXX` line (13) | echo, byte 5 = `0x55` |
@@ -267,6 +268,15 @@ servo answers (`04 fa` to `8A`, and `04 cd 02 00 3b` to the config read). On a s
 answering after a power cycle, patching those two replies inside the stock process (Frida) made it
 accept UPF, and the normal flash brought the servo back. Our app's **Recover** button does the same without
 any patch: it skips the servo checks and starts at step 1.
+
+### 9.5b Step 0 is required (found on real hardware)
+
+The stock program sends the `04 ac` frame with its first two values **zero** right before every `0x80`.
+It seems to switch the programmer's pulse output off so the signal wire is free for the update. Our
+first flasher left it out: enter and challenge worked, but the first erase frame got a garbage ack
+(`0x9C`, `0xB7`, different each time) instead of `0x55`, and the programmer then stopped answering until
+it was replugged. With step 0 added the flash worked on a real MAX MK2 (flashing the same image that was
+already on it). The frame with non-zero values (`0b b8 05 dc ...`) is the different "take control" frame.
 
 ### 9.6 Safety notes
 

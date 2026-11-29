@@ -1,7 +1,8 @@
 # Axon Programmer (Rust)
 
 A cross-platform replacement for the stock "Axon Software MK2" servo programmer. Pure Rust, no .NET.
-Meant to run on Windows, Linux and macOS (only Windows has been tested so far; see the checklist at the end).
+Meant to run on Windows, Linux and macOS. Real USB has only been tried on Windows; the code builds and passes its tests on
+all three in CI (GitHub Actions). See the checklist at the end.
 The earlier C# / Avalonia version lives on the `avalonia-app` branch for reference.
 
 ```
@@ -71,16 +72,19 @@ axon-cli flash <file.sfm> --yes       ERASE and flash the servo with a firmware 
 
 ## Testing on macOS / Linux (checklist for Andrei)
 
-Only Windows has been tested so far. This list goes from harmless to risky; stop and report at the first step that does
-not behave as described.
+Real USB has only been tried on Windows. The code itself is checked automatically on **Windows, Linux and macOS** by
+GitHub Actions (`.github/workflows/ci.yml`): every push builds the whole workspace and runs all tests and a command line
+smoke test against the simulated device. CI is green on all three systems, so steps 1 and 2 below should just work. What
+CI cannot test is a real programmer on a USB port, which is what steps 3 to 5 are about. The list goes from harmless to
+risky; stop and report at the first step that does not behave as described.
 
 ```
 git clone https://github.com/stefanconea/better-axon-programmer.git
 cd better-axon-programmer
-git switch rust-app
 ```
 
-1. **Build and unit tests (no hardware).** `cargo build --release` then `cargo test --workspace`. All tests should pass.
+1. **Build and unit tests (no hardware).** `cargo build --release` then `cargo test --workspace`. All tests should pass
+   (CI runs exactly this on macOS, so a failure here means something differs on your machine: report the first error).
 2. **UI with the simulator (no hardware).** `cargo run --release -p axon-gui`, leave "Simulator" ticked, click Connect.
    You should see a servo (MAXMK2), the settings, the travel gauge (drag the round handles) and a live needle.
    "Flash servo..." and "Recover..." work against the simulated device with any valid `.sfm`.

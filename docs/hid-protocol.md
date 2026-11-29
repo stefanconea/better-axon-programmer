@@ -169,3 +169,41 @@ for _ in range(40):
         block = bytes(r[5:64])                    # block[0] is address 0x01
         break
 ```
+
+## 9. Firmware update (partial: structure captured, payload encoding NOT decoded)
+
+Captured by clicking **UPF** in the stock program and flashing `Axon_MAX_MK2_Servo_Mode (3).sfm`
+(`ASSV32 07/07/25`, identical to the file on `reverse-engineer-sfm`) to a MAX MK2. The flash
+succeeded. Raw frames: `docs/captures/firmware-update-servo-mode.txt` (828 frames).
+
+Sequence (all frames are 64 bytes, report ID `04`):
+
+| step | frame | reply |
+|---|---|---|
+| 1 | `04 ac ...` (pulse values) | echo |
+| 2 | `04 80 04 01 02 03 04` | `04 01 00 01 80 56 30 2e 33 08 22`: contains ASCII **"V0.3"**, probably the bootloader version |
+| 3 | (user picks the file; about 58 s in our capture) | |
+| 4 | `04 81 16 <22 random bytes>` | `04 01 00 <first 2 bytes echoed> <21+ bytes of a stepping pattern>` |
+| 5 | **411 x** `04 82 16 <b3> <b4> <b5> <data...>` | echo of the frame with only byte 5 changed (410 of 411 frames) |
+| 6 | `04 83 16 00 00 ff 55 aa` | echo |
+| 7 | the program goes back to polling `04 8a` until the servo answers again (about 8 s) | |
+
+What the stock code does (from the decompiled C#, class `c`, control-flow flattened):
+- The `.sfm` is decrypted with AES (same key as `firmware/spec/sfm_format.md`) to **Intel HEX text**
+  and split into lines. The progress percentage is line index / line count.
+- The `0x81` frame is built from **22 random bytes** (`new Random()`), so each flash uses a new challenge.
+- `0x82` frames are built from the HEX lines, but the data in them is **not** the file bytes: no
+  8-byte window of any `0x82` frame appears in the `.sfm` file or in the decrypted firmware. The
+  data is therefore re-encrypted or scrambled per session using the `0x81` challenge.
+- In the 411 `0x82` frames: byte 2 is always `0x16`; byte 3 is `0x00` (398 frames) or `0x30` (13);
+  byte 4 takes 28 distinct values (0x20..0x3F), not in sequence; byte 5 varies per frame, and the
+  reply carries a different byte 5 (looks like a per-frame check computed by the programmer).
+
+**Not known yet:** how the challenge turns into the session key, how HEX lines become `0x82`
+payloads, what bytes 3-5 mean, and what the reply pattern to `0x81` encodes. **Do not implement a
+flasher from this yet.** A wrong frame could leave a servo in its bootloader. The servo's bootloader
+(LDROM) is not part of the `.sfm`, so re-flashing with the stock program should recover it, but that
+is untested.
+
+Side effect worth knowing: the `.sfm` image covers flash up to `0x1C5F`, which includes the config
+page at `0x1C00`, so a flash rewrites the servo's settings and serial/model slots from the file.

@@ -197,40 +197,82 @@ for _ in range(40):
         break
 ```
 
-## 9. Firmware update (partial: structure captured, payload encoding NOT decoded)
+## 9. Firmware update (decoded and implemented)
 
-Captured by clicking **UPF** in the stock program and flashing `Axon_MAX_MK2_Servo_Mode (3).sfm`
-(`ASSV32 07/07/25`, identical to the file on `reverse-engineer-sfm`) to a MAX MK2. The flash
-succeeded. Raw frames: `docs/captures/firmware-update-servo-mode.txt` (828 frames).
+Decoded from captures of the stock program (UPF button) flashing `Axon_MAX_MK2_Servo_Mode (3).sfm`
+(`ASSV32 07/07/25`) plus the decompiled C# of its update handler. Raw frames of one session:
+`docs/captures/firmware-update-servo-mode.txt`. The key rule and the frame layout were checked
+against **three separate sessions** (different random challenges, different device streams), and our
+frame builder reproduces all 411 captured data frames **byte for byte** (`tests/.../UpdateTests.cs`).
+The code is `src/Axon.Protocol/Update/`.
 
-Sequence (all frames are 64 bytes, report ID `04`):
+### 9.1 The `.sfm` file
 
-| step | frame | reply |
+16-byte opaque header, then AES-128-CBC (no padding, zero IV, key in `firmware/spec/sfm_format.md` on
+`reverse-engineer-sfm`). The decrypted text (CRLF lines, zero padded) is:
+
+```
+@0822MAXMK2          bootloader id (4 hex digits, "0822") + model name
+$0400                13 erase-page commands: 0x0400, 0x0600, ... 0x1C00 (0x200 apart)
+:10199A00FFFB...     Intel-HEX data records, at most 16 data bytes each, in file order
+:00000001FF          end of file
+```
+
+### 9.2 Session
+
+All frames are 64 bytes, report ID `04`. The host waits for each reply before sending the next frame.
+
+| step | host sends | device replies |
 |---|---|---|
-| 1 | `04 ac ...` (pulse values) | echo |
-| 2 | `04 80 04 01 02 03 04` | `04 01 00 01 80 56 30 2e 33 08 22`: contains ASCII **"V0.3"**, probably the bootloader version |
-| 3 | (user picks the file; about 58 s in our capture) | |
-| 4 | `04 81 16 <22 random bytes>` | `04 01 00 <first 2 bytes echoed> <21+ bytes of a stepping pattern>` |
-| 5 | **411 x** `04 82 16 <b3> <b4> <b5> <data...>` | echo of the frame with only byte 5 changed (410 of 411 frames) |
-| 6 | `04 83 16 00 00 ff 55 aa` | echo |
-| 7 | the program goes back to polling `04 8a` until the servo answers again (about 8 s) | |
+| 1 | `04 80 04 01 02 03 04` | `04 01 00 01 80 'V0.3' 08 22 ...`: bootloader version text, then its id `0822` |
+| 2 | `04 81 16 <22 random bytes>` (the challenge) | `04 01 00 <ch0> <ch1> <22 stream bytes at 5..26>` |
+| 3 | one **erase frame** per `$XXXX` line (13) | echo, byte 5 = `0x55` |
+| 4 | one **record frame** per `:` data line (398), in file order | echo, byte 5 = the record's checksum |
+| 5 | `04 83 16 00 00 ff 55 aa` | echo (bytes 5..7 = `ff 55 aa`) |
 
-What the stock code does (from the decompiled C#, class `c`, control-flow flattened):
-- The `.sfm` is decrypted with AES (same key as `firmware/spec/sfm_format.md`) to **Intel HEX text**
-  and split into lines. The progress percentage is line index / line count.
-- The `0x81` frame is built from **22 random bytes** (`new Random()`), so each flash uses a new challenge.
-- `0x82` frames are built from the HEX lines, but the data in them is **not** the file bytes: no
-  8-byte window of any `0x82` frame appears in the `.sfm` file or in the decrypted firmware. The
-  data is therefore re-encrypted or scrambled per session using the `0x81` challenge.
-- In the 411 `0x82` frames: byte 2 is always `0x16`; byte 3 is `0x00` (398 frames) or `0x30` (13);
-  byte 4 takes 28 distinct values (0x20..0x3F), not in sequence; byte 5 varies per frame, and the
-  reply carries a different byte 5 (looks like a per-frame check computed by the programmer).
+After step 5 the servo reboots; the stock program polls `04 8a` until it answers (about 8 s).
 
-**Not known yet:** how the challenge turns into the session key, how HEX lines become `0x82`
-payloads, what bytes 3-5 mean, and what the reply pattern to `0x81` encodes. **Do not implement a
-flasher from this yet.** A wrong frame could leave a servo in its bootloader. The servo's bootloader
-(LDROM) is not part of the `.sfm`, so re-flashing with the stock program should recover it, but that
-is untested.
+**The `0x80` check.** Before step 2 the stock program compares the image's `@0822` with the id in the
+reply, and the model (`MAXMK2`) with the servo's model from its config block. Either mismatch gives
+"firmware is incorrect" and it sends `0x83` immediately; nothing is written. Our flasher does the same
+(bootloader id mismatch aborts before any erase; model is checked by the app).
 
-Side effect worth knowing: the `.sfm` image covers flash up to `0x1C5F`, which includes the config
-page at `0x1C00`, so a flash rewrites the servo's settings and serial/model slots from the file.
+### 9.3 Session key
+
+`key[i] = challenge[i] XOR reply[i + 5]`, for i = 0..21 (22 bytes). The device decides the stream in its
+reply (it differed between sessions for the same challenge), so a recorded session **cannot be
+replayed**: a verbatim replay was tried and stopped at the challenge reply, before any data frame.
+
+### 9.4 Data frames (`0x82`)
+
+```
+04 82 16 | 22 bytes = plaintext XOR key | 39 random bytes
+```
+
+Plaintext (22 bytes):
+- **erase** (`$XXXX`): `0A hi lo` then 19 random bytes. Ack byte 5 is `0x55`.
+- **record** (`:` line): `3A` then the record bytes (length, address hi, address lo, type 00, data, checksum),
+  then random padding up to 22 bytes. Ack byte 5 is the **record's checksum byte**. A 16-byte record fills the
+  22 bytes exactly.
+
+The ack echoes bytes 3, 4 and 6..63 of the frame; only byte 5 differs. The stock program retransmits a
+frame when the ack byte is wrong (seen in one capture); our flasher retries up to 3 times, then aborts.
+
+### 9.5 Recovering a servo that does not answer
+
+The servo's own firmware does not handle `0x80..0x83` (it only dispatches `8A`, `CD`, `CB`, `5A`), so the
+programmer must put the servo into its bootloader itself. A servo whose firmware hung (or was damaged)
+can therefore still be flashed **if its bootloader is intact**. The stock program refuses UPF when no
+servo answers (`04 fa` to `8A`, and `04 cd 02 00 3b` to the config read). On a servo that had stopped
+answering after a power cycle, patching those two replies inside the stock process (Frida) made it
+accept UPF, and the normal flash brought the servo back. Our app's **Recover** button does the same without
+any patch: it skips the servo checks and starts at step 1.
+
+### 9.6 Safety notes
+
+- The image covers flash `0x0400..0x1C5F`, which includes the settings page at `0x1C00`: a flash rewrites the
+  settings and the serial/model slots from the file.
+- From the first erase frame on, the old firmware may be gone. If an update stops midway, flash again.
+- Never poll the servo (`8A`) during an update. The app pauses its monitor for the whole flash.
+- Polling `8A` faster than the stock rate (about once per 1.2 s with a servo present) is suspected of hanging
+  a servo's firmware; the firmware has error paths that end in an endless loop.

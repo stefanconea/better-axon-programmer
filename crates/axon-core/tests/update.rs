@@ -231,3 +231,30 @@ fn without_pulse_off_the_device_garbles_data_acks_like_the_real_programmer_did()
     let ack = dev.exchange(&frame, &|r| frames::is_data_ack(r, &frame), t).unwrap();
     assert_ne!(ack[5], frames::ERASE_ACK);
 }
+
+// ---- every vendor firmware tracked in the repo ----------------------------------------------------------
+
+#[test]
+fn all_tracked_vendor_firmwares_parse_and_flash_into_the_simulated_device() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../firmware/original");
+    let Ok(entries) = std::fs::read_dir(dir) else { return }; // not every checkout has the firmware folder
+    let mut seen = 0;
+    for e in entries.flatten() {
+        let path = e.path();
+        if path.extension().and_then(|x| x.to_str()) != Some("sfm") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let image = SfmFile::load(&path).unwrap_or_else(|err| panic!("{name}: {err}"));
+        assert!(!image.model.is_empty() && !image.erase_pages.is_empty() && !image.records.is_empty(), "{name}");
+
+        let mut dev = SimulatedDevice::new();
+        dev.bootloader_id = image.bootloader_id.clone();
+        run_flash(&mut dev, &image).unwrap_or_else(|err| panic!("{name}: flash failed: {err}"));
+        let expected: usize = image.records.iter().map(|r| r.data.len()).sum();
+        assert!(dev.finished && dev.flash.len() == expected, "{name}");
+        println!("{name}: model {}, bootloader {}, {} pages, {} records", image.model, image.bootloader_id, image.erase_pages.len(), image.records.len());
+        seen += 1;
+    }
+    assert!(seen > 0 || !std::path::Path::new(dir).exists());
+}

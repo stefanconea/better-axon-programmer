@@ -1,0 +1,3291 @@
+;
+;  D52 V3.4.1 8052 Disassembly of firmware.hex
+;  2026/11/29 19:40
+;
+	include	"sfr52.inc"
+;
+	org	0x1
+;
+X0001:	mov	r7,a		; 0001   ff         .
+;
+	org	0x5
+;
+X0005:	mov	r7,a		; 0005   ff         .
+;
+	org	0x7
+;
+X0007:	mov	r7,a		; 0007   ff         .
+X0008:	mov	r7,a		; 0008   ff         .
+;
+	org	0xd
+;
+X000d:	mov	r7,a		; 000d   ff         .
+X000e:	mov	r7,a		; 000e   ff         .
+X000f:	mov	r7,a		; 000f   ff         .
+X0010:	mov	r7,a		; 0010   ff         .
+;
+	org	0x13
+;
+X0013:	mov	r7,a		; 0013   ff         .
+;
+	org	0x15
+;
+X0015:	mov	r7,a		; 0015   ff         .
+;
+	org	0x17
+;
+X0017:	mov	r7,a		; 0017   ff         .
+X0018:	mov	r7,a		; 0018   ff         .
+X0019:	mov	r7,a		; 0019   ff         .
+;
+	org	0x1b
+;
+X001b:	mov	r7,a		; 001b   ff         .
+;
+	org	0x40
+;
+X0040:	mov	r7,a		; 0040   ff         .
+;
+	org	0x43
+;
+X0043:	mov	r7,a		; 0043   ff         .
+X0044:	mov	r7,a		; 0044   ff         .
+X0045:	mov	r7,a		; 0045   ff         .
+X0046:	mov	r7,a		; 0046   ff         .
+;
+	org	0x400
+;
+	db	0x2					; 0400 .
+	dw	X19f6		; 0401   19 f6      .v
+	db	0x2					; 0403 .
+	dw	X1977		; 0404   19 77      .w
+;
+	db	0x0					; 0406 .
+;
+	org	0x40a
+;
+	db	0x2,0x2,0x0,0x0,0x2,0x2,0x2,0x2		; 040a ........
+	db	0x2,0x2,0x0,0x0,0x2,0x2,0x2,0x2		; 0412 ........
+	db	0x2,0x2,0x0,0x0,0x2,0x2,0x2,0x2		; 041a ........
+	db	0x2,0x2,0x0,0x0,0x2,0x2,0x2,0x2		; 0422 ........
+	db	0x2,0x2,0x0,0x0,0x2,0x2,0x2,0x2		; 042a ........
+	db	0x2,0x2,0x0,0x0,0x2,0x2,0x2,0x2		; 0432 ........
+	db	0x2,0x2,0x0,0x0,0x2,0x2,0x2,0x2		; 043a ........
+	db	0x2,0x2					; 0442 ..
+	dw	X171d		; 0444   17 1d      ..
+;
+	db	0x2,0x2,0x2,0x0,0x2,0x2,0x0,0x0		; 0446 ........
+	db	0x2,0x2,0x2,0x0,0x2,0x2,0x0,0x0		; 044e ........
+	db	0x2,0x2,0x2,0x0,0x2,0x2,0x0,0x0		; 0456 ........
+	db	0x2,0x2,0x2,0x0,0x2,0x2,0x0,0x0		; 045e ........
+	db	0x2,0x2,0x2,0x0,0x2,0x2,0x0,0x0		; 0466 ........
+	db	0x2,0x2,0x2,0x0,0x2,0x2,0x0,0x0		; 046e ........
+;
+X0476:	clr	a		; 0476   e4         d
+	mov	P1,a		; 0477   f5 90      u.
+	lcall	X1513		; 0479   12 15 13   ...
+	setb	tr0		; 047c   d2 8c      R.
+	cpl	p0.1		; 047e   b2 81      2.
+	mov	a,EIP		; 0480   e5 ef      eo
+	mov	c,acc.1		; 0482   a2 e1      "a
+	mov	21h.7,c		; 0484   92 0f      ..
+	jnb	21h.7,X0492	; 0486   30 0f 09   0..
+	mov	r7,#0xfa	; 0489   7f fa      .z
+	lcall	X195e		; 048b   12 19 5e   ..^
+	clr	22h.1		; 048e   c2 11      B.
+	sjmp	X0494		; 0490   80 02      ..
+;
+X0492:	setb	22h.1		; 0492   d2 11      R.
+X0494:	cpl	p0.1		; 0494   b2 81      2.
+	mov	rb3r0,#0x0	; 0496   75 18 00   u..
+	mov	rb3r1,#0x0	; 0499   75 19 00   u..
+	clr	a		; 049c   e4         d
+	mov	rb2r7,a		; 049d   f5 17      u.
+X049f:	clr	a		; 049f   e4         d
+	add	a,rb2r7		; 04a0   25 17      %.
+	mov	r7,a		; 04a2   ff         .
+	clr	a		; 04a3   e4         d
+	addc	a,#0x1c		; 04a4   34 1c      4.
+	mov	r6,a		; 04a6   fe         ~
+	lcall	X19e4		; 04a7   12 19 e4   ..d
+	inc	rb3r1		; 04aa   05 19      ..
+	mov	a,rb3r1		; 04ac   e5 19      e.
+	mov	r4,rb3r0	; 04ae   ac 18      ,.
+	jnz	X04b4		; 04b0   70 02      p.
+	inc	rb3r0		; 04b2   05 18      ..
+X04b4:	dec	a		; 04b4   14         .
+	mov	DPL,a		; 04b5   f5 82      u.
+	mov	DPH,r4		; 04b7   8c 83      ..
+	mov	a,r7		; 04b9   ef         o
+	movx	@dptr,a		; 04ba   f0         p
+	inc	rb2r7		; 04bb   05 17      ..
+	mov	a,rb2r7		; 04bd   e5 17      e.
+	clr	c		; 04bf   c3         C
+	subb	a,#0x40		; 04c0   94 40      .@
+	jc	X049f		; 04c2   40 db      @[
+	setb	ea		; 04c4   d2 af      R/
+	mov	r7,#0x7		; 04c6   7f 07      ..
+	mov	r6,#0x0		; 04c8   7e 00      ~.
+	lcall	X19e4		; 04ca   12 19 e4   ..d
+	mov	79h,r7		; 04cd   8f 79      .y
+	mov	r7,#0x6		; 04cf   7f 06      ..
+	mov	r6,#0x0		; 04d1   7e 00      ~.
+	lcall	X19e4		; 04d3   12 19 e4   ..d
+	mov	6dh,r7		; 04d6   8f 6d      .m
+	clr	22h.0		; 04d8   c2 10      B.
+	mov	dptr,#X0001	; 04da   90 00 01   ...
+	movx	a,@dptr		; 04dd   e0         `
+	mov	49h,a		; 04de   f5 49      uI
+	inc	dptr		; 04e0   a3         #
+	movx	a,@dptr		; 04e1   e0         `
+	mov	45h,a		; 04e2   f5 45      uE
+	inc	dptr		; 04e4   a3         #
+	movx	a,@dptr		; 04e5   e0         `
+	mov	53h,a		; 04e6   f5 53      uS
+	inc	dptr		; 04e8   a3         #
+	movx	a,@dptr		; 04e9   e0         `
+	mov	47h,a		; 04ea   f5 47      uG
+	mov	dptr,#X0008	; 04ec   90 00 08   ...
+	movx	a,@dptr		; 04ef   e0         `
+	mov	4dh,a		; 04f0   f5 4d      uM
+	mov	3ah,#0x0	; 04f2   75 3a 00   u:.
+	mov	3bh,#0xc8	; 04f5   75 3b c8   u;H
+	inc	dptr		; 04f8   a3         #
+	movx	a,@dptr		; 04f9   e0         `
+	mov	56h,a		; 04fa   f5 56      uV
+	inc	dptr		; 04fc   a3         #
+	movx	a,@dptr		; 04fd   e0         `
+	mov	50h,a		; 04fe   f5 50      uP
+	inc	dptr		; 0500   a3         #
+	movx	a,@dptr		; 0501   e0         `
+	mov	46h,a		; 0502   f5 46      uF
+	inc	dptr		; 0504   a3         #
+X0505:	movx	a,@dptr		; 0505   e0         `
+	mov	67h,a		; 0506   f5 67      ug
+	mov	dptr,#X0010	; 0508   90 00 10   ...
+	movx	a,@dptr		; 050b   e0         `
+	mov	27h,a		; 050c   f5 27      u'
+	inc	dptr		; 050e   a3         #
+	movx	a,@dptr		; 050f   e0         `
+X0510:	mov	2ah,a		; 0510   f5 2a      u*
+	inc	dptr		; 0512   a3         #
+	movx	a,@dptr		; 0513   e0         `
+	mov	2bh,a		; 0514   f5 2b      u+
+	mov	dptr,#X0015	; 0516   90 00 15   ...
+	movx	a,@dptr		; 0519   e0         `
+	mov	6ah,a		; 051a   f5 6a      uj
+	inc	dptr		; 051c   a3         #
+	movx	a,@dptr		; 051d   e0         `
+	mov	4ah,a		; 051e   f5 4a      uJ
+	mov	dptr,#X001b	; 0520   90 00 1b   ...
+	movx	a,@dptr		; 0523   e0         `
+	mov	3ch,a		; 0524   f5 3c      u<
+	mov	a,6ah		; 0526   e5 6a      ej
+	jnb	acc.7,X0530	; 0528   30 e7 05   0g.
+	mov	rb3r2,#0xa	; 052b   75 1a 0a   u..
+	sjmp	X0533		; 052e   80 03      ..
+;
+X0530:	mov	rb3r2,#0x17	; 0530   75 1a 17   u..
+X0533:	jnb	22h.1,X0539	; 0533   30 11 03   0..
+	mov	rb3r2,#0x1	; 0536   75 1a 01   u..
+X0539:	setb	ex0		; 0539   d2 a8      R(
+	clr	a		; 053b   e4         d
+	mov	73h,a		; 053c   f5 73      us
+	mov	74h,a		; 053e   f5 74      ut
+	clr	20h.5		; 0540   c2 05      B.
+	setb	ea		; 0542   d2 af      R/
+	clr	p0.1		; 0544   c2 81      B.
+	clr	22h.2		; 0546   c2 12      B.
+	mov	41h,a		; 0548   f5 41      uA
+	mov	IAPTRG,#0x2	; 054a   75 a4 02   u$.
+	setb	p0.4		; 054d   d2 84      R.
+	setb	ren		; 054f   d2 9c      R.
+	mov	75h,a		; 0551   f5 75      uu
+	mov	a,6ah		; 0553   e5 6a      ej
+	jnb	acc.7,X055a	; 0555   30 e7 02   0g.
+	sjmp	X055f		; 0558   80 05      ..
+;
+X055a:	mov	a,EIP		; 055a   e5 ef      eo
+	jnb	acc.4,X0564	; 055c   30 e4 05   0d.
+X055f:	mov	rb2r7,#0x1	; 055f   75 17 01   u..
+	sjmp	X0567		; 0562   80 03      ..
+;
+X0564:	mov	rb2r7,#0x3	; 0564   75 17 03   u..
+X0567:	jnb	22h.2,X0567	; 0567   30 12 fd   0.}
+	clr	22h.2		; 056a   c2 12      B.
+	clr	c		; 056c   c3         C
+	mov	a,5fh		; 056d   e5 5f      e_
+	subb	a,#0xf4		; 056f   94 f4      .t
+	mov	a,5eh		; 0571   e5 5e      e^
+	subb	a,#0x7e		; 0573   94 7e      .~
+	jnc	X058f		; 0575   50 18      P.
+	mov	a,5fh		; 0577   e5 5f      e_
+	subb	a,#0xa		; 0579   94 0a      ..
+	mov	a,5eh		; 057b   e5 5e      e^
+	subb	a,#0x74		; 057d   94 74      .t
+	jc	X058f		; 057f   40 0e      @.
+	inc	75h		; 0581   05 75      .u
+	clr	a		; 0583   e4         d
+	mov	41h,a		; 0584   f5 41      uA
+	mov	a,75h		; 0586   e5 75      eu
+	subb	a,rb2r7		; 0588   95 17      ..
+	jc	X0567		; 058a   40 db      @[
+	ljmp	X08fd		; 058c   02 08 fd   ..}
+;
+X058f:	mov	a,5fh		; 058f   e5 5f      e_
+	mov	r6,5eh		; 0591   ae 5e      .^
+	mov	r0,#0x6		; 0593   78 06      x.
+X0595:	xch	a,r6		; 0595   ce         N
+	clr	c		; 0596   c3         C
+	rrc	a		; 0597   13         .
+	xch	a,r6		; 0598   ce         N
+	rrc	a		; 0599   13         .
+	djnz	r0,X0595	; 059a   d8 f9      Xy
+	mov	r7,a		; 059c   ff         .
+	setb	c		; 059d   d3         S
+	subb	a,#0xf2		; 059e   94 f2      .r
+	jnc	X05b1		; 05a0   50 0f      P.
+	mov	a,r7		; 05a2   ef         o
+	subb	a,rb3r2		; 05a3   95 1a      ..
+	jc	X05b1		; 05a5   40 0a      @.
+	inc	41h		; 05a7   05 41      .A
+	mov	a,41h		; 05a9   e5 41      eA
+	subb	a,#0x3		; 05ab   94 03      ..
+	jc	X0567		; 05ad   40 b8      @8
+	sjmp	X05b6		; 05af   80 05      ..
+;
+X05b1:	clr	a		; 05b1   e4         d
+	mov	41h,a		; 05b2   f5 41      uA
+	sjmp	X0567		; 05b4   80 b1      .1
+;
+X05b6:	mov	CKCON,#0xc	; 05b6   75 8e 0c   u..
+X05b9:	clr	a		; 05b9   e4         d
+	mov	SFRS,a		; 05ba   f5 91      u.
+	mov	CAPCON2,a	; 05bc   f5 94      u.
+	mov	CKDIV,a		; 05be   f5 95      u.
+	clr	22h.2		; 05c0   c2 12      B.
+	clr	20h.3		; 05c2   c2 03      B.
+X05c4:	jnb	22h.2,X05c4	; 05c4   30 12 fd   0.}
+	mov	SFRS,#0x4	; 05c7   75 91 04   u..
+	clr	22h.2		; 05ca   c2 12      B.
+	clr	ea		; 05cc   c2 af      B/
+	mov	5ch,5eh		; 05ce   85 5e 5c   .^\
+	mov	5dh,5fh		; 05d1   85 5f 5d   ._]
+	setb	ea		; 05d4   d2 af      R/
+	mov	a,5ch		; 05d6   e5 5c      e\
+	mov	r7,a		; 05d8   ff         .
+	setb	c		; 05d9   d3         S
+	subb	a,#0xf2		; 05da   94 f2      .r
+	jnc	X05b9		; 05dc   50 db      P[
+	mov	a,r7		; 05de   ef         o
+	subb	a,rb3r2		; 05df   95 1a      ..
+	jnc	X05e6		; 05e1   50 03      P.
+	ljmp	X08e7		; 05e3   02 08 e7   ..g
+;
+X05e6:	jb	21h.7,X05f3	; 05e6   20 0f 0a    ..
+	mov	a,48h		; 05e9   e5 48      eH
+	cpl	a		; 05eb   f4         t
+	xrl	a,72h		; 05ec   65 72      er
+	jnz	X05f3		; 05ee   70 03      p.
+	ljmp	X070d		; 05f0   02 07 0d   ...
+;
+X05f3:	jnb	22h.2,X05f3	; 05f3   30 12 fd   0.}
+	clr	a		; 05f6   e4         d
+	mov	SFRS,a		; 05f7   f5 91      u.
+	mov	r7,CKDIV	; 05f9   af 95      /.
+	mov	a,r7		; 05fb   ef         o
+	mov	r5,CAPCON2	; 05fc   ad 94      -.
+	mov	rb2r0,a		; 05fe   f5 10      u.
+	mov	a,r5		; 0600   ed         m
+	mov	rb2r1,a		; 0601   f5 11      u.
+	mov	I2DAT,#0x13	; 0603   75 bc 13   u<.
+X0606:	mov	P1M1,#0x10	; 0606   75 b3 10   u3.
+	mov	SADDR_1,#0xb	; 0609   75 bb 0b   u;.
+	clr	ma1		; 060c   c2 ed      Bm
+	setb	ma0		; 060e   d2 ec      Rl
+	clr	22h.2		; 0610   c2 12      B.
+	clr	ea		; 0612   c2 af      B/
+	mov	5ch,5eh		; 0614   85 5e 5c   .^\
+	mov	5dh,5fh		; 0617   85 5f 5d   ._]
+	setb	ea		; 061a   d2 af      R/
+	mov	a,5ch		; 061c   e5 5c      e\
+	mov	r7,a		; 061e   ff         .
+	setb	c		; 061f   d3         S
+	subb	a,#0xf2		; 0620   94 f2      .r
+	jnc	X05b9		; 0622   50 95      P.
+	mov	a,r7		; 0624   ef         o
+	subb	a,rb3r2		; 0625   95 1a      ..
+	jc	X05b9		; 0627   40 90      @.
+	mov	a,rb2r1		; 0629   e5 11      e.
+	mov	r6,rb2r0	; 062b   ae 10      ..
+	mov	r0,#0x6		; 062d   78 06      x.
+X062f:	xch	a,r6		; 062f   ce         N
+X0630:	clr	c		; 0630   c3         C
+	rrc	a		; 0631   13         .
+	xch	a,r6		; 0632   ce         N
+	rrc	a		; 0633   13         .
+	djnz	r0,X062f	; 0634   d8 f9      Xy
+	mov	rb2r1,a		; 0636   f5 11      u.
+	mov	rb2r0,r6	; 0638   8e 10      ..
+	setb	c		; 063a   d3         S
+	subb	a,#0x33		; 063b   94 33      .3
+	mov	a,rb2r0		; 063d   e5 10      e.
+	subb	a,#0x0		; 063f   94 00      ..
+	jc	X0652		; 0641   40 0f      @.
+	mov	r4,rb2r0	; 0643   ac 10      ,.
+	mov	r5,rb2r1	; 0645   ad 11      -.
+	mov	r6,#0x26	; 0647   7e 26      ~&
+	mov	r7,#0x40	; 0649   7f 40      .@
+	lcall	X17a5		; 064b   12 17 a5   ..%
+	mov	72h,r7		; 064e   8f 72      .r
+	sjmp	X0655		; 0650   80 03      ..
+;
+X0652:	mov	72h,#0xc0	; 0652   75 72 c0   ur@
+X0655:	mov	a,72h		; 0655   e5 72      er
+	setb	c		; 0657   d3         S
+	subb	a,#0xac		; 0658   94 ac      .,
+	jc	X065f		; 065a   40 03      @.
+	mov	72h,#0xac	; 065c   75 72 ac   ur,
+X065f:	mov	a,72h		; 065f   e5 72      er
+	clr	c		; 0661   c3         C
+	subb	a,#0xc		; 0662   94 0c      ..
+	jnc	X0669		; 0664   50 03      P.
+	mov	72h,#0xc	; 0666   75 72 0c   ur.
+X0669:	mov	a,72h		; 0669   e5 72      er
+	cpl	a		; 066b   f4         t
+	mov	48h,a		; 066c   f5 48      uH
+X066e:	jnb	ma1,X066e	; 066e   30 ed fd   0m}
+	clr	a		; 0671   e4         d
+	mov	P1,a		; 0672   f5 90      u.
+	mov	rb2r7,I2STAT	; 0674   85 bd 17   .=.
+	mov	a,rb2r7		; 0677   e5 17      e.
+	mov	r5,a		; 0679   fd         }
+	mov	r4,#0x0		; 067a   7c 00      |.
+	mov	r6,#0x18	; 067c   7e 18      ~.
+	mov	r7,#0x0		; 067e   7f 00      ..
+	lcall	X17a5		; 0680   12 17 a5   ..%
+	mov	a,r7		; 0683   ef         o
+	add	a,#0x20		; 0684   24 20      $ 
+	mov	rb2r7,a		; 0686   f5 17      u.
+	mov	r7,a		; 0688   ff         .
+	mov	dptr,#X0007	; 0689   90 00 07   ...
+	movx	a,@dptr		; 068c   e0         `
+	mov	B,r7		; 068d   8f f0      .p
+	mul	ab		; 068f   a4         $
+	mov	r6,B		; 0690   ae f0      .p
+	mov	r0,#0x4		; 0692   78 04      x.
+X0694:	xch	a,r6		; 0694   ce         N
+	mov	c,acc.7		; 0695   a2 e7      "g
+	rrc	a		; 0697   13         .
+	xch	a,r6		; 0698   ce         N
+	rrc	a		; 0699   13         .
+	djnz	r0,X0694	; 069a   d8 f8      Xx
+	mov	29h,a		; 069c   f5 29      u)
+	mov	28h,r6		; 069e   8e 28      .(
+	mov	dptr,#X000d	; 06a0   90 00 0d   ...
+	movx	a,@dptr		; 06a3   e0         `
+	mov	B,rb2r7		; 06a4   85 17 f0   ..p
+	mul	ab		; 06a7   a4         $
+	mov	r6,B		; 06a8   ae f0      .p
+	mov	r0,#0x4		; 06aa   78 04      x.
+X06ac:	xch	a,r6		; 06ac   ce         N
+	mov	c,acc.7		; 06ad   a2 e7      "g
+	rrc	a		; 06af   13         .
+	xch	a,r6		; 06b0   ce         N
+	rrc	a		; 06b1   13         .
+	djnz	r0,X06ac	; 06b2   d8 f8      Xx
+	mov	7bh,a		; 06b4   f5 7b      u{
+	mov	7ah,r6		; 06b6   8e 7a      .z
+	setb	c		; 06b8   d3         S
+	subb	a,#0xfc		; 06b9   94 fc      .|
+	mov	a,7ah		; 06bb   e5 7a      ez
+	subb	a,#0x3		; 06bd   94 03      ..
+	jc	X06c7		; 06bf   40 06      @.
+	mov	7ah,#0x3	; 06c1   75 7a 03   uz.
+	mov	7bh,#0xfc	; 06c4   75 7b fc   u{|
+X06c7:	mov	dptr,#X000e	; 06c7   90 00 0e   ...
+	movx	a,@dptr		; 06ca   e0         `
+	mov	B,rb2r7		; 06cb   85 17 f0   ..p
+	mul	ab		; 06ce   a4         $
+	mov	r6,B		; 06cf   ae f0      .p
+	mov	r0,#0x4		; 06d1   78 04      x.
+X06d3:	xch	a,r6		; 06d3   ce         N
+	mov	c,acc.7		; 06d4   a2 e7      "g
+	rrc	a		; 06d6   13         .
+	xch	a,r6		; 06d7   ce         N
+	rrc	a		; 06d8   13         .
+	djnz	r0,X06d3	; 06d9   d8 f8      Xx
+	mov	24h,a		; 06db   f5 24      u$
+	mov	23h,r6		; 06dd   8e 23      .#
+	mov	dptr,#X000f	; 06df   90 00 0f   ...
+	movx	a,@dptr		; 06e2   e0         `
+	mov	B,rb2r7		; 06e3   85 17 f0   ..p
+	mul	ab		; 06e6   a4         $
+	mov	r6,B		; 06e7   ae f0      .p
+	mov	r0,#0x4		; 06e9   78 04      x.
+X06eb:	xch	a,r6		; 06eb   ce         N
+	mov	c,acc.7		; 06ec   a2 e7      "g
+	rrc	a		; 06ee   13         .
+	xch	a,r6		; 06ef   ce         N
+	rrc	a		; 06f0   13         .
+	djnz	r0,X06eb	; 06f1   d8 f8      Xx
+	mov	26h,a		; 06f3   f5 26      u&
+	mov	25h,r6		; 06f5   8e 25      .%
+	mov	rb2r7,I2STAT	; 06f7   85 bd 17   .=.
+	mov	a,rb2r7		; 06fa   e5 17      e.
+	mov	r5,a		; 06fc   fd         }
+	mov	r4,#0x0		; 06fd   7c 00      |.
+	mov	r6,#0x30	; 06ff   7e 30      ~0
+	mov	r7,#0x0		; 0701   7f 00      ..
+	lcall	X17a5		; 0703   12 17 a5   ..%
+	mov	rb2r7,r7	; 0706   8f 17      ..
+	mov	2eh,rb2r7	; 0708   85 17 2e   ...
+	sjmp	X0710		; 070b   80 03      ..
+;
+X070d:	jnb	22h.2,X070d	; 070d   30 12 fd   0.}
+X0710:	clr	a		; 0710   e4         d
+	mov	SFRS,a		; 0711   f5 91      u.
+	mov	CAPCON2,#0xff	; 0713   75 94 ff   u..
+	mov	CKDIV,#0xff	; 0716   75 95 ff   u..
+	mov	CAPCON1,#0xfd	; 0719   75 93 fd   u.}
+	mov	CAPCON0,#0x9b	; 071c   75 92 9b   u..
+	mov	SFRS,#0x4	; 071f   75 91 04   u..
+	mov	I2DAT,#0x1b	; 0722   75 bc 1b   u<.
+	mov	P1M1,#0xc5	; 0725   75 b3 c5   u3E
+	mov	SADDR_1,#0x2	; 0728   75 bb 02   u;.
+	mov	I2CLK,a		; 072b   f5 be      u>
+	mov	I2STAT,a	; 072d   f5 bd      u=
+	clr	ma1		; 072f   c2 ed      Bm
+	setb	ma0		; 0731   d2 ec      Rl
+	clr	22h.2		; 0733   c2 12      B.
+	clr	ea		; 0735   c2 af      B/
+	mov	5ch,5eh		; 0737   85 5e 5c   .^\
+	mov	5dh,5fh		; 073a   85 5f 5d   ._]
+	mov	65h,5eh		; 073d   85 5e 65   .^e
+	mov	66h,5fh		; 0740   85 5f 66   ._f
+	setb	ea		; 0743   d2 af      R/
+	mov	a,6ah		; 0745   e5 6a      ej
+	jnb	acc.7,X0751	; 0747   30 e7 07   0g.
+	setb	21h.4		; 074a   d2 0c      R.
+	mov	dptr,#X0013	; 074c   90 00 13   ...
+	sjmp	X0756		; 074f   80 05      ..
+;
+X0751:	clr	21h.4		; 0751   c2 0c      B.
+	mov	dptr,#X0005	; 0753   90 00 05   ...
+X0756:	movx	a,@dptr		; 0756   e0         `
+	mov	35h,a		; 0757   f5 35      u5
+	inc	dptr		; 0759   a3         #
+	movx	a,@dptr		; 075a   e0         `
+	mov	32h,a		; 075b   f5 32      u2
+	mov	a,6ah		; 075d   e5 6a      ej
+	jnb	acc.4,X0772	; 075f   30 e4 10   0d.
+	mov	a,5dh		; 0762   e5 5d      e]
+	add	a,ACC		; 0764   25 e0      %`
+	mov	5dh,a		; 0766   f5 5d      u]
+	mov	a,5ch		; 0768   e5 5c      e\
+	rlc	a		; 076a   33         3
+	mov	5ch,a		; 076b   f5 5c      u\
+	jnb	cy,X079d	; 076d   30 d7 2d   0W-
+	sjmp	X0797		; 0770   80 25      .%
+;
+X0772:	jnb	21h.4,X079d	; 0772   30 0c 28   0.(
+	mov	a,5dh		; 0775   e5 5d      e]
+	add	a,ACC		; 0777   25 e0      %`
+	mov	5dh,a		; 0779   f5 5d      u]
+	mov	a,5ch		; 077b   e5 5c      e\
+	rlc	a		; 077d   33         3
+	mov	5ch,a		; 077e   f5 5c      u\
+	jnb	cy,X0789	; 0780   30 d7 06   0W.
+	mov	a,#0xff		; 0783   74 ff      t.
+	mov	5ch,a		; 0785   f5 5c      u\
+	mov	5dh,a		; 0787   f5 5d      u]
+X0789:	mov	a,5dh		; 0789   e5 5d      e]
+	add	a,ACC		; 078b   25 e0      %`
+	mov	5dh,a		; 078d   f5 5d      u]
+	mov	a,5ch		; 078f   e5 5c      e\
+	rlc	a		; 0791   33         3
+	mov	5ch,a		; 0792   f5 5c      u\
+	jnb	cy,X079d	; 0794   30 d7 06   0W.
+X0797:	mov	a,#0xff		; 0797   74 ff      t.
+	mov	5ch,a		; 0799   f5 5c      u\
+	mov	5dh,a		; 079b   f5 5d      u]
+X079d:	jb	22h.1,X07bd	; 079d   20 11 1d    ..
+	mov	a,5ch		; 07a0   e5 5c      e\
+	mov	r7,a		; 07a2   ff         .
+	mov	a,35h		; 07a3   e5 35      e5
+	inc	a		; 07a5   04         .
+	mov	r6,a		; 07a6   fe         ~
+	mov	a,r7		; 07a7   ef         o
+	setb	c		; 07a8   d3         S
+	subb	a,r6		; 07a9   9e         .
+X07aa:	jc	X07af		; 07aa   40 03      @.
+	ljmp	X05b9		; 07ac   02 05 b9   ..9
+;
+X07af:	clr	c		; 07af   c3         C
+	mov	a,32h		; 07b0   e5 32      e2
+	subb	a,#0x1		; 07b2   94 01      ..
+	mov	r6,a		; 07b4   fe         ~
+	mov	a,r7		; 07b5   ef         o
+	clr	c		; 07b6   c3         C
+	subb	a,r6		; 07b7   9e         .
+	jnc	X07bd		; 07b8   50 03      P.
+	ljmp	X05b9		; 07ba   02 05 b9   ..9
+;
+X07bd:	jnb	ma1,X07bd	; 07bd   30 ed fd   0m}
+	mov	r7,I2CLK	; 07c0   af be      />
+	mov	a,r7		; 07c2   ef         o
+X07c3:	mov	r5,I2STAT	; 07c3   ad bd      -=
+	mov	54h,a		; 07c5   f5 54      uT
+	mov	a,r5		; 07c7   ed         m
+	mov	55h,a		; 07c8   f5 55      uU
+	clr	a		; 07ca   e4         d
+	mov	I2CLK,a		; 07cb   f5 be      u>
+	mov	I2STAT,a	; 07cd   f5 bd      u=
+	clr	ma1		; 07cf   c2 ed      Bm
+	setb	ma0		; 07d1   d2 ec      Rl
+	mov	rb2r0,54h	; 07d3   85 54 10   .T.
+	mov	rb2r1,55h	; 07d6   85 55 11   .U.
+	mov	6bh,rb2r0	; 07d9   85 10 6b   ..k
+	mov	6ch,rb2r1	; 07dc   85 11 6c   ..l
+	mov	6fh,6bh		; 07df   85 6b 6f   .ko
+	mov	70h,6ch		; 07e2   85 6c 70   .lp
+X07e5:	mov	dptr,#X0018	; 07e5   90 00 18   ...
+	movx	a,@dptr		; 07e8   e0         `
+	add	a,#0x0		; 07e9   24 00      $.
+	mov	30h,a		; 07eb   f5 30      u0
+	mov	dptr,#X0017	; 07ed   90 00 17   ...
+	movx	a,@dptr		; 07f0   e0         `
+	addc	a,#0x80		; 07f1   34 80      4.
+	mov	2fh,a		; 07f3   f5 2f      u/
+	clr	c		; 07f5   c3         C
+	mov	a,35h		; 07f6   e5 35      e5
+	subb	a,32h		; 07f8   95 32      .2
+	mov	r3,a		; 07fa   fb         {
+	clr	a		; 07fb   e4         d
+	subb	a,#0x0		; 07fc   94 00      ..
+	mov	r2,a		; 07fe   fa         z
+	mov	a,50h		; 07ff   e5 50      eP
+	mov	r7,#0x0		; 0801   7f 00      ..
+	mov	r6,a		; 0803   fe         ~
+	mov	r5,rb0r3	; 0804   ad 03      -.
+	mov	r4,rb0r2	; 0806   ac 02      ,.
+X0808:	lcall	X17a5		; 0808   12 17 a5   ..%
+	mov	5ah,r6		; 080b   8e 5a      .Z
+	mov	5bh,r7		; 080d   8f 5b      .[
+	mov	a,56h		; 080f   e5 56      eV
+	mov	r7,#0x0		; 0811   7f 00      ..
+	mov	r6,a		; 0813   fe         ~
+	mov	r5,rb0r3	; 0814   ad 03      -.
+	mov	r4,rb0r2	; 0816   ac 02      ,.
+	lcall	X17a5		; 0818   12 17 a5   ..%
+	mov	62h,r6		; 081b   8e 62      .b
+	mov	63h,r7		; 081d   8f 63      .c
+	mov	a,35h		; 081f   e5 35      e5
+	add	a,32h		; 0821   25 32      %2
+	mov	r7,a		; 0823   ff         .
+	clr	a		; 0824   e4         d
+	rlc	a		; 0825   33         3
+	mov	c,acc.7		; 0826   a2 e7      "g
+	rrc	a		; 0828   13         .
+	mov	a,r7		; 0829   ef         o
+	rrc	a		; 082a   13         .
+	mov	64h,a		; 082b   f5 64      ud
+	mov	r7,5dh		; 082d   af 5d      /]
+	mov	r6,5ch		; 082f   ae 5c      .\
+	lcall	X1672		; 0831   12 16 72   ..r
+	mov	rb2r2,r6	; 0834   8e 12      ..
+	mov	rb2r3,r7	; 0836   8f 13      ..
+	mov	4bh,rb2r2	; 0838   85 12 4b   ..K
+	mov	4ch,rb2r3	; 083b   85 13 4c   ..L
+	mov	3dh,6bh		; 083e   85 6b 3d   .k=
+	mov	3eh,6ch		; 0841   85 6c 3e   .l>
+	mov	3fh,6bh		; 0844   85 6b 3f   .k?
+	mov	40h,6ch		; 0847   85 6c 40   .l@
+	clr	a		; 084a   e4         d
+	mov	33h,a		; 084b   f5 33      u3
+	mov	34h,a		; 084d   f5 34      u4
+	mov	36h,a		; 084f   f5 36      u6
+	mov	37h,a		; 0851   f5 37      u7
+	mov	4eh,a		; 0853   f5 4e      uN
+	mov	4fh,a		; 0855   f5 4f      uO
+	mov	42h,6bh		; 0857   85 6b 42   .kB
+	mov	43h,6ch		; 085a   85 6c 43   .lC
+	mov	51h,a		; 085d   f5 51      uQ
+	mov	52h,a		; 085f   f5 52      uR
+	mov	a,46h		; 0861   e5 46      eF
+	jnz	X0869		; 0863   70 04      p.
+	clr	20h.4		; 0865   c2 04      B.
+	sjmp	X086d		; 0867   80 04      ..
+;
+X0869:	mov	c,21h.7		; 0869   a2 0f      ".
+	mov	20h.4,c		; 086b   92 04      ..
+X086d:	mov	39h,53h		; 086d   85 53 39   .S9
+	jb	21h.7,X0876	; 0870   20 0f 03    ..
+	ljmp	X0bb2		; 0873   02 0b b2   ..2
+;
+X0876:	mov	a,3ch		; 0876   e5 3c      e<
+	jb	acc.0,X087e	; 0878   20 e0 03    `.
+	ljmp	X0bb2		; 087b   02 0b b2   ..2
+;
+X087e:	mov	rb2r4,#0x2	; 087e   75 14 02   u..
+	mov	rb2r5,#0x58	; 0881   75 15 58   u.X
+X0884:	mov	r7,#0xab	; 0884   7f ab      .+
+	mov	r6,#0x0		; 0886   7e 00      ~.
+	lcall	X1829		; 0888   12 18 29   ..)
+	clr	mastrq		; 088b   c2 de      B^
+	mov	a,rb2r5		; 088d   e5 15      e.
+X088f:	cpl	a		; 088f   f4         t
+	mov	PMEN,a		; 0890   f5 fb      u{
+	mov	a,rb2r4		; 0892   e5 14      e.
+	cpl	a		; 0894   f4         t
+	mov	PMD,a		; 0895   f5 fc      u|
+	setb	mastrq		; 0897   d2 de      R^
+	mov	a,rb2r5		; 0899   e5 15      e.
+	dec	rb2r5		; 089b   15 15      ..
+	jnz	X08a1		; 089d   70 02      p.
+	dec	rb2r4		; 089f   15 14      ..
+X08a1:	setb	c		; 08a1   d3         S
+	mov	a,rb2r5		; 08a2   e5 15      e.
+	subb	a,#0x2c		; 08a4   94 2c      .,
+	mov	a,rb2r4		; 08a6   e5 14      e.
+	subb	a,#0x1		; 08a8   94 01      ..
+	jnc	X0884		; 08aa   50 d8      PX
+	mov	r7,#0x32	; 08ac   7f 32      .2
+	lcall	X195e		; 08ae   12 19 5e   ..^
+	mov	rb2r4,#0x2	; 08b1   75 14 02   u..
+	mov	rb2r5,#0x58	; 08b4   75 15 58   u.X
+X08b7:	mov	r7,#0xab	; 08b7   7f ab      .+
+	mov	r6,#0x0		; 08b9   7e 00      ~.
+	lcall	X1829		; 08bb   12 18 29   ..)
+	clr	mastrq		; 08be   c2 de      B^
+	mov	a,rb2r5		; 08c0   e5 15      e.
+	cpl	a		; 08c2   f4         t
+X08c3:	mov	PMEN,a		; 08c3   f5 fb      u{
+	mov	a,rb2r4		; 08c5   e5 14      e.
+	cpl	a		; 08c7   f4         t
+	mov	PMD,a		; 08c8   f5 fc      u|
+	setb	mastrq		; 08ca   d2 de      R^
+	mov	a,rb2r5		; 08cc   e5 15      e.
+	dec	rb2r5		; 08ce   15 15      ..
+	jnz	X08d4		; 08d0   70 02      p.
+	dec	rb2r4		; 08d2   15 14      ..
+X08d4:	setb	c		; 08d4   d3         S
+	mov	a,rb2r5		; 08d5   e5 15      e.
+	subb	a,#0x2c		; 08d7   94 2c      .,
+	mov	a,rb2r4		; 08d9   e5 14      e.
+	subb	a,#0x1		; 08db   94 01      ..
+	jnc	X08b7		; 08dd   50 d8      PX
+	mov	r7,#0x32	; 08df   7f 32      .2
+	lcall	X195e		; 08e1   12 19 5e   ..^
+	ljmp	X0bb2		; 08e4   02 0b b2   ..2
+;
+X08e7:	mov	a,5ch		; 08e7   e5 5c      e\
+	clr	c		; 08e9   c3         C
+	subb	a,#0x2		; 08ea   94 02      ..
+	jc	X08f0		; 08ec   40 02      @.
+	inc	rb2r7		; 08ee   05 17      ..
+X08f0:	clr	a		; 08f0   e4         d
+	mov	rb2r7,a		; 08f1   f5 17      u.
+	mov	a,rb2r7		; 08f3   e5 17      e.
+	setb	c		; 08f5   d3         S
+	subb	a,#0x1		; 08f6   94 01      ..
+	jnc	X08fd		; 08f8   50 03      P.
+	ljmp	X05b9		; 08fa   02 05 b9   ..9
+;
+X08fd:	mov	CKCON,#0xc	; 08fd   75 8e 0c   u..
+	mov	CKCON,#0x8	; 0900   75 8e 08   u..
+	mov	TMOD,#0x22	; 0903   75 89 22   u."
+	clr	tr1		; 0906   c2 8e      B.
+	clr	tf1		; 0908   c2 8f      B.
+	mov	TH1,#0x2b	; 090a   75 8d 2b   u.+
+	mov	TL1,#0x2b	; 090d   75 8b 2b   u.+
+	clr	et0		; 0910   c2 a9      B)
+	clr	ex0		; 0912   c2 a8      B(
+	orl	ADCCON1,#0x1	; 0914   43 e1 01   Ca.
+	setb	tr1		; 0917   d2 8e      R.
+	mov	PWM2H,#0xcf	; 0919   75 d4 cf   uTO
+	mov	CKEN,#0x7	; 091c   75 97 07   u..
+X091f:	mov	IAPTRG,#0x2	; 091f   75 a4 02   u$.
+	setb	p0.4		; 0922   d2 84      R.
+	setb	ren		; 0924   d2 9c      R.
+	lcall	X15c4		; 0926   12 15 c4   ..D
+	mov	rb2r7,r7	; 0929   8f 17      ..
+	mov	a,rb2r7		; 092b   e5 17      e.
+	cjne	a,#0x40,X0935	; 092d   b4 40 05   4@.
+	mov	EIP,#0x10	; 0930   75 ef 10   uo.
+X0933:	sjmp	X0933		; 0933   80 fe      .~
+;
+X0935:	mov	dptr,#X0044	; 0935   90 00 44   ..D
+	movx	a,@dptr		; 0938   e0         `
+	xrl	a,#0x8a		; 0939   64 8a      d.
+	jnz	X0993		; 093b   70 56      pV
+	mov	44h,#0x1	; 093d   75 44 01   uD.
+	mov	dptr,#X0043	; 0940   90 00 43   ..C
+	mov	a,#0x6		; 0943   74 06      t.
+	movx	@dptr,a		; 0945   f0         p
+	add	a,44h		; 0946   25 44      %D
+	mov	44h,a		; 0948   f5 44      uD
+	clr	a		; 094a   e4         d
+	inc	dptr		; 094b   a3         #
+	movx	@dptr,a		; 094c   f0         p
+	inc	dptr		; 094d   a3         #
+	mov	a,#0x34		; 094e   74 34      t4
+	movx	@dptr,a		; 0950   f0         p
+	add	a,44h		; 0951   25 44      %D
+	mov	44h,a		; 0953   f5 44      uD
+	inc	dptr		; 0955   a3         #
+	mov	a,#0x11		; 0956   74 11      t.
+	movx	@dptr,a		; 0958   f0         p
+	add	a,44h		; 0959   25 44      %D
+	mov	44h,a		; 095b   f5 44      uD
+	inc	dptr		; 095d   a3         #
+	mov	a,79h		; 095e   e5 79      ey
+	movx	@dptr,a		; 0960   f0         p
+	add	a,44h		; 0961   25 44      %D
+	mov	44h,a		; 0963   f5 44      uD
+	mov	a,6dh		; 0965   e5 6d      em
+	lcall	X1953		; 0967   12 19 53   ..S
+	mov	IAPTRG,#0x12	; 096a   75 a4 12   u$.
+	setb	p0.4		; 096d   d2 84      R.
+	clr	ren		; 096f   c2 9c      B.
+	clr	a		; 0971   e4         d
+	mov	rb2r7,a		; 0972   f5 17      u.
+X0974:	lcall	X19b6		; 0974   12 19 b6   ..6
+	inc	rb2r7		; 0977   05 17      ..
+	mov	a,rb2r7		; 0979   e5 17      e.
+	clr	c		; 097b   c3         C
+	subb	a,#0xa		; 097c   94 0a      ..
+	jc	X0974		; 097e   40 f4      @t
+	mov	IAPTRG,#0x2	; 0980   75 a4 02   u$.
+	setb	p0.4		; 0983   d2 84      R.
+X0985:	setb	ren		; 0985   d2 9c      R.
+X0987:	jnb	p0.5,X098e	; 0987   30 85 04   0..
+	cpl	p0.1		; 098a   b2 81      2.
+	sjmp	X0987		; 098c   80 f9      .y
+;
+X098e:	mov	EIP,#0x10	; 098e   75 ef 10   uo.
+X0991:	sjmp	X0991		; 0991   80 fe      .~
+;
+X0993:	mov	dptr,#X0044	; 0993   90 00 44   ..D
+	movx	a,@dptr		; 0996   e0         `
+	xrl	a,#0xcd		; 0997   64 cd      dM
+	jz	X099e		; 0999   60 03      `.
+	ljmp	X0a3f		; 099b   02 0a 3f   ..?
+;
+X099e:	mov	44h,#0x1	; 099e   75 44 01   uD.
+	mov	dptr,#X0046	; 09a1   90 00 46   ..F
+	movx	a,@dptr		; 09a4   e0         `
+	mov	r7,a		; 09a5   ff         .
+	mov	rb3r3,a		; 09a6   f5 1b      u.
+	mov	dptr,#X0045	; 09a8   90 00 45   ..E
+	movx	a,@dptr		; 09ab   e0         `
+X09ac:	mov	39h,a		; 09ac   f5 39      u9
+	mov	a,r7		; 09ae   ef         o
+	add	a,#0x2		; 09af   24 02      $.
+	mov	dptr,#X0043	; 09b1   90 00 43   ..C
+	movx	@dptr,a		; 09b4   f0         p
+	add	a,44h		; 09b5   25 44      %D
+	mov	44h,a		; 09b7   f5 44      uD
+	inc	dptr		; 09b9   a3         #
+	mov	a,39h		; 09ba   e5 39      e9
+	movx	@dptr,a		; 09bc   f0         p
+	add	a,44h		; 09bd   25 44      %D
+	mov	44h,a		; 09bf   f5 44      uD
+	mov	r7,#0x1		; 09c1   7f 01      ..
+	lcall	X195e		; 09c3   12 19 5e   ..^
+	mov	IAPTRG,#0x12	; 09c6   75 a4 12   u$.
+	setb	p0.4		; 09c9   d2 84      R.
+	clr	ren		; 09cb   c2 9c      B.
+	clr	a		; 09cd   e4         d
+	mov	rb2r7,a		; 09ce   f5 17      u.
+X09d0:	lcall	X19b6		; 09d0   12 19 b6   ..6
+	inc	rb2r7		; 09d3   05 17      ..
+	mov	a,rb2r7		; 09d5   e5 17      e.
+	clr	c		; 09d7   c3         C
+	subb	a,#0x5		; 09d8   94 05      ..
+	jc	X09d0		; 09da   40 f4      @t
+	mov	rb3r0,#0x0	; 09dc   75 18 00   u..
+	mov	rb3r1,#0x0	; 09df   75 19 00   u..
+	inc	rb3r1		; 09e2   05 19      ..
+X09e4:	mov	a,rb3r1		; 09e4   e5 19      e.
+	jnz	X09ea		; 09e6   70 02      p.
+	inc	rb3r0		; 09e8   05 18      ..
+X09ea:	add	a,39h		; 09ea   25 39      %9
+	mov	rb3r1,a		; 09ec   f5 19      u.
+	clr	a		; 09ee   e4         d
+	addc	a,rb3r0		; 09ef   35 18      5.
+	mov	rb3r0,a		; 09f1   f5 18      u.
+	mov	a,rb3r3		; 09f3   e5 1b      e.
+	setb	c		; 09f5   d3         S
+	subb	a,#0x3b		; 09f6   94 3b      .;
+	jc	X09fd		; 09f8   40 03      @.
+	mov	rb3r3,#0x3b	; 09fa   75 1b 3b   u.;
+X09fd:	clr	a		; 09fd   e4         d
+	mov	rb2r7,a		; 09fe   f5 17      u.
+X0a00:	mov	a,rb2r7		; 0a00   e5 17      e.
+	clr	c		; 0a02   c3         C
+	subb	a,rb3r3		; 0a03   95 1b      ..
+	jnc	X0a25		; 0a05   50 1e      P.
+	mov	DPL,rb3r1	; 0a07   85 19 82   ...
+X0a0a:	mov	DPH,rb3r0	; 0a0a   85 18 83   ...
+	movx	a,@dptr		; 0a0d   e0         `
+	mov	41h,a		; 0a0e   f5 41      uA
+	add	a,44h		; 0a10   25 44      %D
+	mov	44h,a		; 0a12   f5 44      uD
+	inc	rb3r1		; 0a14   05 19      ..
+	mov	a,rb3r1		; 0a16   e5 19      e.
+	jnz	X0a1c		; 0a18   70 02      p.
+	inc	rb3r0		; 0a1a   05 18      ..
+X0a1c:	mov	r7,41h		; 0a1c   af 41      /A
+	lcall	X19c3		; 0a1e   12 19 c3   ..C
+	inc	rb2r7		; 0a21   05 17      ..
+	sjmp	X0a00		; 0a23   80 db      .[
+;
+X0a25:	mov	a,44h		; 0a25   e5 44      eD
+	cpl	a		; 0a27   f4         t
+	mov	r7,a		; 0a28   ff         .
+	lcall	X19c3		; 0a29   12 19 c3   ..C
+	mov	IAPTRG,#0x2	; 0a2c   75 a4 02   u$.
+	setb	p0.4		; 0a2f   d2 84      R.
+	setb	ren		; 0a31   d2 9c      R.
+X0a33:	jnb	p0.5,X0a3a	; 0a33   30 85 04   0..
+	cpl	p0.1		; 0a36   b2 81      2.
+	sjmp	X0a33		; 0a38   80 f9      .y
+;
+X0a3a:	mov	EIP,#0x10	; 0a3a   75 ef 10   uo.
+X0a3d:	sjmp	X0a3d		; 0a3d   80 fe      .~
+;
+X0a3f:	mov	dptr,#X0044	; 0a3f   90 00 44   ..D
+	movx	a,@dptr		; 0a42   e0         `
+	xrl	a,#0xcb		; 0a43   64 cb      dK
+	jz	X0a4a		; 0a45   60 03      `.
+	ljmp	X0b08		; 0a47   02 0b 08   ...
+;
+X0a4a:	mov	a,rb2r7		; 0a4a   e5 17      e.
+	anl	a,#0xc0		; 0a4c   54 c0      T@
+	jz	X0a53		; 0a4e   60 03      `.
+	ljmp	X0af5		; 0a50   02 0a f5   ..u
+;
+X0a53:	mov	dptr,#X0043	; 0a53   90 00 43   ..C
+	movx	a,@dptr		; 0a56   e0         `
+	add	a,#0xfd		; 0a57   24 fd      $}
+	mov	rb3r3,a		; 0a59   f5 1b      u.
+	setb	c		; 0a5b   d3         S
+	subb	a,#0x2c		; 0a5c   94 2c      .,
+	jc	X0a63		; 0a5e   40 03      @.
+	mov	rb3r3,#0x2c	; 0a60   75 1b 2c   u.,
+X0a63:	mov	rb3r0,#0x0	; 0a63   75 18 00   u..
+	mov	rb3r1,#0x0	; 0a66   75 19 00   u..
+	inc	rb3r1		; 0a69   05 19      ..
+	mov	a,rb3r1		; 0a6b   e5 19      e.
+	jnz	X0a71		; 0a6d   70 02      p.
+	inc	rb3r0		; 0a6f   05 18      ..
+X0a71:	mov	dptr,#X0045	; 0a71   90 00 45   ..E
+	movx	a,@dptr		; 0a74   e0         `
+	mov	rb2r7,a		; 0a75   f5 17      u.
+	mov	a,rb2r7		; 0a77   e5 17      e.
+	jnz	X0aa6		; 0a79   70 2b      p+
+	mov	rb2r7,a		; 0a7b   f5 17      u.
+X0a7d:	mov	a,rb2r7		; 0a7d   e5 17      e.
+	clr	c		; 0a7f   c3         C
+	subb	a,rb3r3		; 0a80   95 1b      ..
+	jnc	X0af2		; 0a82   50 6e      Pn
+	mov	a,#0x46		; 0a84   74 46      tF
+	add	a,rb2r7		; 0a86   25 17      %.
+	mov	DPL,a		; 0a88   f5 82      u.
+	clr	a		; 0a8a   e4         d
+	addc	a,#0x0		; 0a8b   34 00      4.
+	mov	DPH,a		; 0a8d   f5 83      u.
+	movx	a,@dptr		; 0a8f   e0         `
+	mov	r7,a		; 0a90   ff         .
+	inc	rb3r1		; 0a91   05 19      ..
+	mov	a,rb3r1		; 0a93   e5 19      e.
+X0a95:	mov	r4,rb3r0	; 0a95   ac 18      ,.
+	jnz	X0a9b		; 0a97   70 02      p.
+	inc	rb3r0		; 0a99   05 18      ..
+X0a9b:	dec	a		; 0a9b   14         .
+	mov	DPL,a		; 0a9c   f5 82      u.
+	mov	DPH,r4		; 0a9e   8c 83      ..
+	mov	a,r7		; 0aa0   ef         o
+	movx	@dptr,a		; 0aa1   f0         p
+	inc	rb2r7		; 0aa2   05 17      ..
+	sjmp	X0a7d		; 0aa4   80 d7      .W
+;
+X0aa6:	mov	r7,rb2r7	; 0aa6   af 17      /.
+	mov	r6,#0x0		; 0aa8   7e 00      ~.
+	mov	a,rb3r3		; 0aaa   e5 1b      e.
+	add	a,r7		; 0aac   2f         /
+X0aad:	mov	r5,a		; 0aad   fd         }
+	clr	a		; 0aae   e4         d
+	rlc	a		; 0aaf   33         3
+	mov	r4,a		; 0ab0   fc         |
+	clr	c		; 0ab1   c3         C
+	mov	a,r5		; 0ab2   ed         m
+	subb	a,#0x2c		; 0ab3   94 2c      .,
+	mov	a,r4		; 0ab5   ec         l
+	xrl	a,#0x80		; 0ab6   64 80      d.
+	subb	a,#0x80		; 0ab8   94 80      ..
+	jnc	X0af2		; 0aba   50 36      P6
+	mov	a,r7		; 0abc   ef         o
+	add	a,rb3r1		; 0abd   25 19      %.
+	mov	rb3r1,a		; 0abf   f5 19      u.
+	mov	a,r6		; 0ac1   ee         n
+	addc	a,rb3r0		; 0ac2   35 18      5.
+	mov	rb3r0,a		; 0ac4   f5 18      u.
+	clr	a		; 0ac6   e4         d
+	mov	rb2r7,a		; 0ac7   f5 17      u.
+X0ac9:	mov	a,rb2r7		; 0ac9   e5 17      e.
+	clr	c		; 0acb   c3         C
+	subb	a,rb3r3		; 0acc   95 1b      ..
+	jnc	X0af2		; 0ace   50 22      P"
+	mov	a,#0x46		; 0ad0   74 46      tF
+	add	a,rb2r7		; 0ad2   25 17      %.
+	mov	DPL,a		; 0ad4   f5 82      u.
+	clr	a		; 0ad6   e4         d
+	addc	a,#0x0		; 0ad7   34 00      4.
+	mov	DPH,a		; 0ad9   f5 83      u.
+	movx	a,@dptr		; 0adb   e0         `
+	mov	r7,a		; 0adc   ff         .
+	inc	rb3r1		; 0add   05 19      ..
+	mov	a,rb3r1		; 0adf   e5 19      e.
+	mov	r4,rb3r0	; 0ae1   ac 18      ,.
+	jnz	X0ae7		; 0ae3   70 02      p.
+X0ae5:	inc	rb3r0		; 0ae5   05 18      ..
+X0ae7:	dec	a		; 0ae7   14         .
+	mov	DPL,a		; 0ae8   f5 82      u.
+	mov	DPH,r4		; 0aea   8c 83      ..
+	mov	a,r7		; 0aec   ef         o
+	movx	@dptr,a		; 0aed   f0         p
+	inc	rb2r7		; 0aee   05 17      ..
+	sjmp	X0ac9		; 0af0   80 d7      .W
+;
+X0af2:	lcall	X1894		; 0af2   12 18 94   ...
+X0af5:	mov	IAPTRG,#0x2	; 0af5   75 a4 02   u$.
+	setb	p0.4		; 0af8   d2 84      R.
+	setb	ren		; 0afa   d2 9c      R.
+X0afc:	jnb	p0.5,X0b03	; 0afc   30 85 04   0..
+	cpl	p0.1		; 0aff   b2 81      2.
+	sjmp	X0afc		; 0b01   80 f9      .y
+;
+X0b03:	mov	EIP,#0x10	; 0b03   75 ef 10   uo.
+X0b06:	sjmp	X0b06		; 0b06   80 fe      .~
+;
+X0b08:	mov	dptr,#X0044	; 0b08   90 00 44   ..D
+X0b0b:	movx	a,@dptr		; 0b0b   e0         `
+	xrl	a,#0x5a		; 0b0c   64 5a      dZ
+	jz	X0b13		; 0b0e   60 03      `.
+	ljmp	X0ba0		; 0b10   02 0b a0   .. 
+;
+X0b13:	mov	dptr,#X0019	; 0b13   90 00 19   ...
+	movx	a,@dptr		; 0b16   e0         `
+	mov	rb2r0,a		; 0b17   f5 10      u.
+	inc	dptr		; 0b19   a3         #
+	movx	a,@dptr		; 0b1a   e0         `
+	mov	rb2r1,a		; 0b1b   f5 11      u.
+	mov	rb3r0,#0x0	; 0b1d   75 18 00   u..
+	mov	rb3r1,#0x0	; 0b20   75 19 00   u..
+	clr	a		; 0b23   e4         d
+	mov	rb2r7,a		; 0b24   f5 17      u.
+X0b26:	mov	a,rb2r7		; 0b26   e5 17      e.
+	add	a,#0x90		; 0b28   24 90      $.
+	mov	r7,a		; 0b2a   ff         .
+	clr	a		; 0b2b   e4         d
+	addc	a,#0x1f		; 0b2c   34 1f      4.
+	mov	r6,a		; 0b2e   fe         ~
+	lcall	X19e4		; 0b2f   12 19 e4   ..d
+	mov	DPL,rb3r1	; 0b32   85 19 82   ...
+	mov	DPH,rb3r0	; 0b35   85 18 83   ...
+	mov	a,r7		; 0b38   ef         o
+	movx	@dptr,a		; 0b39   f0         p
+	cpl	p0.1		; 0b3a   b2 81      2.
+	inc	rb3r1		; 0b3c   05 19      ..
+	mov	a,rb3r1		; 0b3e   e5 19      e.
+	jnz	X0b44		; 0b40   70 02      p.
+	inc	rb3r0		; 0b42   05 18      ..
+X0b44:	inc	rb2r7		; 0b44   05 17      ..
+	mov	a,rb2r7		; 0b46   e5 17      e.
+	clr	c		; 0b48   c3         C
+	subb	a,#0x2c		; 0b49   94 2c      .,
+	jc	X0b26		; 0b4b   40 d9      @Y
+	inc	rb2r1		; 0b4d   05 11      ..
+	mov	a,rb2r1		; 0b4f   e5 11      e.
+	jnz	X0b55		; 0b51   70 02      p.
+	inc	rb2r0		; 0b53   05 10      ..
+X0b55:	mov	dptr,#X0019	; 0b55   90 00 19   ...
+	mov	a,rb2r0		; 0b58   e5 10      e.
+	movx	@dptr,a		; 0b5a   f0         p
+	inc	dptr		; 0b5b   a3         #
+	mov	a,rb2r1		; 0b5c   e5 11      e.
+	movx	@dptr,a		; 0b5e   f0         p
+	lcall	X1894		; 0b5f   12 18 94   ...
+	mov	44h,#0x1	; 0b62   75 44 01   uD.
+	mov	dptr,#X0043	; 0b65   90 00 43   ..C
+	mov	a,#0x3		; 0b68   74 03      t.
+	movx	@dptr,a		; 0b6a   f0         p
+	add	a,44h		; 0b6b   25 44      %D
+	mov	44h,a		; 0b6d   f5 44      uD
+	clr	a		; 0b6f   e4         d
+	inc	dptr		; 0b70   a3         #
+	movx	@dptr,a		; 0b71   f0         p
+	mov	a,#0xaa		; 0b72   74 aa      t*
+	lcall	X1953		; 0b74   12 19 53   ..S
+	mov	IAPTRG,#0x12	; 0b77   75 a4 12   u$.
+	setb	p0.4		; 0b7a   d2 84      R.
+	clr	ren		; 0b7c   c2 9c      B.
+	clr	a		; 0b7e   e4         d
+	mov	rb2r7,a		; 0b7f   f5 17      u.
+X0b81:	lcall	X19b6		; 0b81   12 19 b6   ..6
+	inc	rb2r7		; 0b84   05 17      ..
+	mov	a,rb2r7		; 0b86   e5 17      e.
+	clr	c		; 0b88   c3         C
+	subb	a,#0x7		; 0b89   94 07      ..
+	jc	X0b81		; 0b8b   40 f4      @t
+	mov	IAPTRG,#0x2	; 0b8d   75 a4 02   u$.
+	setb	p0.4		; 0b90   d2 84      R.
+	setb	ren		; 0b92   d2 9c      R.
+X0b94:	jnb	p0.5,X0b9b	; 0b94   30 85 04   0..
+	cpl	p0.1		; 0b97   b2 81      2.
+	sjmp	X0b94		; 0b99   80 f9      .y
+;
+X0b9b:	mov	EIP,#0x10	; 0b9b   75 ef 10   uo.
+X0b9e:	sjmp	X0b9e		; 0b9e   80 fe      .~
+;
+X0ba0:	jb	p0.5,X0baa	; 0ba0   20 85 07    ..
+	cpl	p0.1		; 0ba3   b2 81      2.
+	mov	CKEN,#0xa5	; 0ba5   75 97 a5   u.%
+	sjmp	X0ba0		; 0ba8   80 f6      .v
+;
+X0baa:	mov	r7,#0x1		; 0baa   7f 01      ..
+	lcall	X195e		; 0bac   12 19 5e   ..^
+	ljmp	X091f		; 0baf   02 09 1f   ...
+;
+X0bb2:	clr	mastrq		; 0bb2   c2 de      B^
+	mov	PMEN,#0xff	; 0bb4   75 fb ff   u{.
+	mov	PMD,#0xff	; 0bb7   75 fc ff   u|.
+	setb	mastrq		; 0bba   d2 de      R^
+	clr	a		; 0bbc   e4         d
+	mov	CKEN,a		; 0bbd   f5 97      u.
+	mov	75h,a		; 0bbf   f5 75      uu
+	mov	41h,a		; 0bc1   f5 41      uA
+X0bc3:	nop			; 0bc3   00         .
+	nop			; 0bc4   00         .
+	cpl	p0.1		; 0bc5   b2 81      2.
+	mov	r7,#0x2		; 0bc7   7f 02      ..
+	lcall	X195e		; 0bc9   12 19 5e   ..^
+	cpl	p0.1		; 0bcc   b2 81      2.
+X0bce:	mov	a,SFRS		; 0bce   e5 91      e.
+	jb	acc.7,X0bd6	; 0bd0   20 e7 03    g.
+	ljmp	X1362		; 0bd3   02 13 62   ..b
+;
+X0bd6:	mov	CKEN,#0xa5	; 0bd6   75 97 a5   u.%
+	mov	SFRS,#0x4	; 0bd9   75 91 04   u..
+	mov	a,75h		; 0bdc   e5 75      eu
+	cjne	a,#0x1,X0be7	; 0bde   b4 01 06   4..
+	inc	41h		; 0be1   05 41      .A
+	cpl	p0.1		; 0be3   b2 81      2.
+X0be5:	sjmp	X0bea		; 0be5   80 03      ..
+;
+X0be7:	clr	a		; 0be7   e4         d
+	mov	41h,a		; 0be8   f5 41      uA
+X0bea:	mov	75h,#0x1	; 0bea   75 75 01   uu.
+	mov	a,41h		; 0bed   e5 41      eA
+	clr	c		; 0bef   c3         C
+	subb	a,#0xe		; 0bf0   94 0e      ..
+	jc	X0bff		; 0bf2   40 0b      @.
+	clr	a		; 0bf4   e4         d
+	mov	C1L,a		; 0bf5   f5 e6      uf
+	mov	PWM3H,#0x7f	; 0bf7   75 d5 7f   uU.
+	mov	P1,a		; 0bfa   f5 90      u.
+	ljmp	X08fd		; 0bfc   02 08 fd   ..}
+;
+X0bff:	jnb	ma1,X0bff	; 0bff   30 ed fd   0m}
+	mov	r7,I2CLK	; 0c02   af be      />
+	mov	a,r7		; 0c04   ef         o
+	mov	r5,I2STAT	; 0c05   ad bd      -=
+	mov	54h,a		; 0c07   f5 54      uT
+	mov	a,r5		; 0c09   ed         m
+	mov	55h,a		; 0c0a   f5 55      uU
+X0c0c:	mov	I2DAT,#0x1b	; 0c0c   75 bc 1b   u<.
+	mov	P1M1,#0xc5	; 0c0f   75 b3 c5   u3E
+	mov	SADDR_1,#0x2	; 0c12   75 bb 02   u;.
+	clr	a		; 0c15   e4         d
+	mov	I2CLK,a		; 0c16   f5 be      u>
+	mov	I2STAT,a	; 0c18   f5 bd      u=
+	clr	ma1		; 0c1a   c2 ed      Bm
+	setb	ma0		; 0c1c   d2 ec      Rl
+	jnb	20h.3,X0c29	; 0c1e   30 03 08   0..
+	mov	31h,a		; 0c21   f5 31      u1
+	clr	20h.3		; 0c23   c2 03      B.
+	clr	20h.5		; 0c25   c2 05      B.
+	sjmp	X0c38		; 0c27   80 0f      ..
+;
+X0c29:	mov	a,31h		; 0c29   e5 31      e1
+	setb	c		; 0c2b   d3         S
+	subb	a,67h		; 0c2c   95 67      .g
+	jc	X0c36		; 0c2e   40 06      @.
+	setb	20h.5		; 0c30   d2 05      R.
+	clr	20h.2		; 0c32   c2 02      B.
+	sjmp	X0c38		; 0c34   80 02      ..
+;
+X0c36:	inc	31h		; 0c36   05 31      .1
+X0c38:	jnb	20h.4,X0c87	; 0c38   30 04 4c   0.L
+	clr	a		; 0c3b   e4         d
+	mov	36h,a		; 0c3c   f5 36      u6
+	mov	37h,a		; 0c3e   f5 37      u7
+	mov	r7,46h		; 0c40   af 46      /F
+	mov	r6,a		; 0c42   fe         ~
+	mov	a,4ch		; 0c43   e5 4c      eL
+	add	a,r7		; 0c45   2f         /
+	mov	r5,a		; 0c46   fd         }
+	mov	a,r6		; 0c47   ee         n
+	addc	a,4bh		; 0c48   35 4b      5K
+	mov	r4,a		; 0c4a   fc         |
+	setb	c		; 0c4b   d3         S
+	mov	a,70h		; 0c4c   e5 70      ep
+	subb	a,r5		; 0c4e   9d         .
+	mov	a,6fh		; 0c4f   e5 6f      eo
+	subb	a,r4		; 0c51   9c         .
+	jc	X0c61		; 0c52   40 0d      @.
+	mov	a,70h		; 0c54   e5 70      ep
+	subb	a,r7		; 0c56   9f         .
+	mov	70h,a		; 0c57   f5 70      up
+	mov	a,6fh		; 0c59   e5 6f      eo
+	subb	a,r6		; 0c5b   9e         .
+	mov	6fh,a		; 0c5c   f5 6f      uo
+	ljmp	X0cf9		; 0c5e   02 0c f9   ..y
+;
+X0c61:	mov	r7,46h		; 0c61   af 46      /F
+	mov	r6,#0x0		; 0c63   7e 00      ~.
+	clr	c		; 0c65   c3         C
+	mov	a,4ch		; 0c66   e5 4c      eL
+	subb	a,r7		; 0c68   9f         .
+	mov	r5,a		; 0c69   fd         }
+	mov	a,4bh		; 0c6a   e5 4b      eK
+	subb	a,r6		; 0c6c   9e         .
+	mov	r4,a		; 0c6d   fc         |
+	setb	c		; 0c6e   d3         S
+	mov	a,70h		; 0c6f   e5 70      ep
+	subb	a,r5		; 0c71   9d         .
+	mov	a,6fh		; 0c72   e5 6f      eo
+	subb	a,r4		; 0c74   9c         .
+	jc	X0c7b		; 0c75   40 04      @.
+	clr	20h.4		; 0c77   c2 04      B.
+	sjmp	X0cf9		; 0c79   80 7e      .~
+;
+X0c7b:	mov	a,r7		; 0c7b   ef         o
+	add	a,70h		; 0c7c   25 70      %p
+	mov	70h,a		; 0c7e   f5 70      up
+	mov	a,r6		; 0c80   ee         n
+	addc	a,6fh		; 0c81   35 6f      5o
+	mov	6fh,a		; 0c83   f5 6f      uo
+	sjmp	X0cf9		; 0c85   80 72      .r
+;
+X0c87:	mov	a,37h		; 0c87   e5 37      e7
+;
+	db	'E6`l0'					; 0c89
+	dw	X0e24		; 0c8e   0e 24      .$
+;
+	db	0xae,0x36,0xe5,0x37,0x25,0x71,0xf5	; 0c90 .6e7%qu
+	dw	X0bee		; 0c97   0b ee      .n
+;
+	db	0x35,0x70,0xf5				; 0c99 5pu
+	dw	X0ae4		; 0c9c   0a e4      .d
+;
+	db	0x35,0x6f,0xf5				; 0c9e 5ou
+	dw	X09e4		; 0ca1   09 e4      .d
+;
+	db	0x35,0x6e,0xf5				; 0ca3 5nu
+	dw	X08d3		; 0ca6   08 d3      .S
+	db	0xe5					; 0ca8 e
+	dw	X0a95		; 0ca9   0a 95      ..
+;
+	db	0x43,0xe5				; 0cab Ce
+	dw	X0995		; 0cad   09 95      ..
+;
+	db	0x42,0x40,0x37,0x80,0x2a,0xae,0x36,0xaf	; 0caf B@7.*.6/
+	db	0x37,0xab				; 0cb7 7+
+	dw	X07aa		; 0cb9   07 aa      .*
+	dw	X06c3		; 0cbb   06 c3      .C
+;
+	db	0xe5,0x71,0x9b,0xf5			; 0cbd eq.u
+	dw	X0be5		; 0cc1   0b e5      .e
+;
+	db	0x70,0x9a,0xf5				; 0cc3 p.u
+	dw	X0ae5		; 0cc6   0a e5      .e
+;
+	db	0x6f,0x94,0x0,0xf5			; 0cc8 o..u
+	dw	X09e5		; 0ccc   09 e5      .e
+;
+	db	0x6e,0x94,0x0,0xf5			; 0cce n..u
+	dw	X08c3		; 0cd2   08 c3      .C
+	db	0xe5					; 0cd4 e
+	dw	X0a95		; 0cd5   0a 95      ..
+;
+	db	0x43,0xe5				; 0cd7 Ce
+	dw	X0995		; 0cd9   09 95      ..
+;
+	db	0x42,0x50				; 0cdb BP
+	dw	X0b85		; 0cdd   0b 85      ..
+	db	0x42					; 0cdf B
+	dw	X0985		; 0ce0   09 85      ..
+	db	0x43					; 0ce2 C
+	dw	X0ae4		; 0ce3   0a e4      .d
+;
+	db	0xf5,0x36,0xf5,0x37,0xaf		; 0ce5 u6u7/
+	dw	X0bae		; 0cea   0b ae      ..
+	dw	X0aad		; 0cec   0a ad      .-
+	dw	X09ac		; 0cee   09 ac      .,
+	dw	X088f		; 0cf0   08 8f      ..
+;
+	db	0x71,0x8e,0x70,0x8d,0x6f,0x8c,0x6e	; 0cf2 q.p.o.n
+;
+X0cf9:	jnb	20h.5,X0d2f	; 0cf9   30 05 33   0.3
+	mov	a,6ah		; 0cfc   e5 6a      ej
+	jnb	acc.3,X0d2f	; 0cfe   30 e3 2e   0c.
+	jnb	acc.6,X0d2f	; 0d01   30 e6 2b   0f+
+	mov	a,4ah		; 0d04   e5 4a      eJ
+	setb	c		; 0d06   d3         S
+	subb	a,35h		; 0d07   95 35      .5
+	jc	X0d0e		; 0d09   40 03      @.
+	mov	4ah,35h		; 0d0b   85 35 4a   .5J
+X0d0e:	mov	a,4ah		; 0d0e   e5 4a      eJ
+	clr	c		; 0d10   c3         C
+	subb	a,32h		; 0d11   95 32      .2
+	jnc	X0d18		; 0d13   50 03      P.
+	mov	4ah,32h		; 0d15   85 32 4a   .2J
+X0d18:	mov	rb2r0,#0x0	; 0d18   75 10 00   u..
+	mov	rb2r1,4ah	; 0d1b   85 4a 11   .J.
+	mov	a,rb2r1		; 0d1e   e5 11      e.
+	mov	rb2r1,#0x0	; 0d20   75 11 00   u..
+	mov	rb2r0,a		; 0d23   f5 10      u.
+	mov	r7,rb2r1	; 0d25   af 11      /.
+	mov	r6,a		; 0d27   fe         ~
+	lcall	X1672		; 0d28   12 16 72   ..r
+	mov	6fh,r6		; 0d2b   8e 6f      .o
+	mov	70h,r7		; 0d2d   8f 70      .p
+X0d2f:	inc	38h		; 0d2f   05 38      .8
+	anl	38h,#0x7	; 0d31   53 38 07   S8.
+	mov	6bh,54h		; 0d34   85 54 6b   .Tk
+	mov	6ch,55h		; 0d37   85 55 6c   .Ul
+	clr	c		; 0d3a   c3         C
+	mov	a,70h		; 0d3b   e5 70      ep
+	subb	a,6ch		; 0d3d   95 6c      .l
+	mov	52h,a		; 0d3f   f5 52      uR
+	mov	a,6fh		; 0d41   e5 6f      eo
+	subb	a,6bh		; 0d43   95 6b      .k
+	mov	51h,a		; 0d45   f5 51      uQ
+	mov	20h.0,c		; 0d47   92 00      ..
+	jnb	cy,X0d52	; 0d49   30 d7 06   0W.
+	xrl	52h,#0xff	; 0d4c   63 52 ff   cR.
+	xrl	51h,#0xff	; 0d4f   63 51 ff   cQ.
+X0d52:	mov	a,36h		; 0d52   e5 36      e6
+	add	a,ACC		; 0d54   25 e0      %`
+	mov	r7,a		; 0d56   ff         .
+	clr	a		; 0d57   e4         d
+	rlc	a		; 0d58   33         3
+	mov	r6,a		; 0d59   fe         ~
+	setb	c		; 0d5a   d3         S
+	mov	a,77h		; 0d5b   e5 77      ew
+	subb	a,r7		; 0d5d   9f         .
+	mov	a,76h		; 0d5e   e5 76      ev
+	subb	a,r6		; 0d60   9e         .
+	jc	X0d8d		; 0d61   40 2a      @*
+	mov	a,52h		; 0d63   e5 52      eR
+	subb	a,53h		; 0d65   95 53      .S
+	mov	a,51h		; 0d67   e5 51      eQ
+	subb	a,#0x0		; 0d69   94 00      ..
+	jnc	X0d8d		; 0d6b   50 20      P 
+	mov	a,77h		; 0d6d   e5 77      ew
+	subb	a,#0x3		; 0d6f   94 03      ..
+	mov	a,76h		; 0d71   e5 76      ev
+	subb	a,#0x0		; 0d73   94 00      ..
+	jc	X0d8d		; 0d75   40 16      @.
+	mov	a,77h		; 0d77   e5 77      ew
+	subb	a,r7		; 0d79   9f         .
+	mov	r7,a		; 0d7a   ff         .
+	mov	a,76h		; 0d7b   e5 76      ev
+	subb	a,r6		; 0d7d   9e         .
+	mov	r6,a		; 0d7e   fe         ~
+	mov	a,r7		; 0d7f   ef         o
+	mov	r0,#0x3		; 0d80   78 03      x.
+X0d82:	clr	c		; 0d82   c3         C
+	rlc	a		; 0d83   33         3
+	xch	a,r6		; 0d84   ce         N
+	rlc	a		; 0d85   33         3
+	xch	a,r6		; 0d86   ce         N
+	djnz	r0,X0d82	; 0d87   d8 f9      Xy
+	mov	4fh,a		; 0d89   f5 4f      uO
+	mov	4eh,r6		; 0d8b   8e 4e      .N
+X0d8d:	clr	c		; 0d8d   c3         C
+	mov	a,6ch		; 0d8e   e5 6c      el
+	subb	a,40h		; 0d90   95 40      .@
+	mov	r7,a		; 0d92   ff         .
+	mov	a,6bh		; 0d93   e5 6b      ek
+	subb	a,3fh		; 0d95   95 3f      .?
+	mov	r5,rb0r7	; 0d97   ad 07      -.
+	mov	r4,a		; 0d99   fc         |
+	mov	21h.2,c		; 0d9a   92 0a      ..
+	jnb	cy,X0daa	; 0d9c   30 d7 0b   0W.
+	clr	c		; 0d9f   c3         C
+	clr	a		; 0da0   e4         d
+	subb	a,r5		; 0da1   9d         .
+	mov	77h,a		; 0da2   f5 77      uw
+	clr	a		; 0da4   e4         d
+	subb	a,r4		; 0da5   9c         .
+	mov	76h,a		; 0da6   f5 76      uv
+	sjmp	X0dae		; 0da8   80 04      ..
+;
+X0daa:	mov	76h,r4		; 0daa   8c 76      .v
+	mov	77h,r5		; 0dac   8d 77      .w
+X0dae:	mov	a,34h		; 0dae   e5 34      e4
+	mov	r6,33h		; 0db0   ae 33      .3
+	mov	r0,#0x3		; 0db2   78 03      x.
+X0db4:	xch	a,r6		; 0db4   ce         N
+	mov	c,acc.7		; 0db5   a2 e7      "g
+	rrc	a		; 0db7   13         .
+	xch	a,r6		; 0db8   ce         N
+	rrc	a		; 0db9   13         .
+	djnz	r0,X0db4	; 0dba   d8 f8      Xx
+	mov	r7,a		; 0dbc   ff         .
+	clr	c		; 0dbd   c3         C
+	mov	a,34h		; 0dbe   e5 34      e4
+	subb	a,r7		; 0dc0   9f         .
+	xch	a,r7		; 0dc1   cf         O
+	mov	a,33h		; 0dc2   e5 33      e3
+	subb	a,r6		; 0dc4   9e         .
+	xch	a,r7		; 0dc5   cf         O
+	add	a,r5		; 0dc6   2d         -
+	mov	34h,a		; 0dc7   f5 34      u4
+	mov	a,r7		; 0dc9   ef         o
+	addc	a,r4		; 0dca   3c         <
+	mov	33h,a		; 0dcb   f5 33      u3
+	mov	3fh,3dh		; 0dcd   85 3d 3f   .=?
+	mov	40h,3eh		; 0dd0   85 3e 40   .>@
+	mov	3dh,6bh		; 0dd3   85 6b 3d   .k=
+	mov	3eh,6ch		; 0dd6   85 6c 3e   .l>
+	mov	r7,a		; 0dd9   ff         .
+	mov	a,r7		; 0dda   ef         o
+	jnb	acc.7,X0ded	; 0ddb   30 e7 0f   0g.
+	setb	20h.1		; 0dde   d2 01      R.
+	clr	c		; 0de0   c3         C
+	clr	a		; 0de1   e4         d
+	subb	a,34h		; 0de2   95 34      .4
+	mov	58h,a		; 0de4   f5 58      uX
+	clr	a		; 0de6   e4         d
+	subb	a,33h		; 0de7   95 33      .3
+	mov	57h,a		; 0de9   f5 57      uW
+	sjmp	X0df5		; 0deb   80 08      ..
+;
+X0ded:	clr	20h.1		; 0ded   c2 01      B.
+	mov	57h,33h		; 0def   85 33 57   .3W
+	mov	58h,34h		; 0df2   85 34 58   .4X
+;
+X0df5:	db	'e'+80h					; 0df5 e
+	db	'7E6`E'					; 0df6
+	db	0xe5,0x46,0x30,0xe0,0x40,0xe5,0x37,0xae	; 0dfb eF0`@e7.
+	db	0x36,0x78				; 0e03 6x
+	dw	X07ce		; 0e05   07 ce      .N
+	db	0xc3					; 0e07 C
+	dw	X13ce		; 0e08   13 ce      .N
+	dw	X13d8		; 0e0a   13 d8      .X
+;
+	db	0xf9,0xf5				; 0e0c yu
+	dw	X118e		; 0e0e   11 8e      ..
+	dw	X1030		; 0e10   10 30      .0
+	db	0xe					; 0e12 .
+	dw	X0bc3		; 0e13   0b c3      .C
+;
+	db	0xed,0x95				; 0e15 m.
+	dw	X11fd		; 0e17   11 fd      .}
+;
+	db	0xec,0x95				; 0e19 l.
+	dw	X10fc		; 0e1b   10 fc      .|
+	db	0x80					; 0e1d .
+	dw	X08e5		; 0e1e   08 e5      .e
+	dw	X112d		; 0e20   11 2d      .-
+;
+	db	0xfd					; 0e22 }
+;
+	mov	a,rb2r0		; 0e23   e5 10      e.
+	addc	a,r4		; 0e25   3c         <
+	mov	r4,a		; 0e26   fc         |
+	mov	a,r4		; 0e27   ec         l
+	jnb	acc.7,X0e38	; 0e28   30 e7 0d   0g.
+	setb	21h.5		; 0e2b   d2 0d      R.
+	clr	c		; 0e2d   c3         C
+	clr	a		; 0e2e   e4         d
+	subb	a,r5		; 0e2f   9d         .
+	mov	2dh,a		; 0e30   f5 2d      u-
+	clr	a		; 0e32   e4         d
+	subb	a,r4		; 0e33   9c         .
+	mov	2ch,a		; 0e34   f5 2c      u,
+	sjmp	X0e4a		; 0e36   80 12      ..
+;
+X0e38:	clr	21h.5		; 0e38   c2 0d      B.
+	mov	2ch,r4		; 0e3a   8c 2c      .,
+	mov	2dh,r5		; 0e3c   8d 2d      .-
+	sjmp	X0e4a		; 0e3e   80 0a      ..
+;
+	db	0x85,0x76,0x2c,0x85,0x77,0x2d,0xa2	; 0e40 .v,.w-"
+	dw	X0a92		; 0e47   0a 92      ..
+;
+	db	0xd					; 0e49 .
+X0e4a:	db	'e'+80h					; 0e4a e
+	db	'7E6`E'					; 0e4b
+	db	0xe5,0x36,0xc4,0xf8,0x54,0xf0,0xc8,0x68	; 0e50 e6DxTpHh
+	db	0xf5					; 0e58 u
+	dw	X10e5		; 0e59   10 e5      .e
+;
+	db	0x37,0xc4,0x54				; 0e5b 7DT
+	dw	X0f48		; 0e5e   0f 48      .H
+	db	0xf5					; 0e60 u
+	dw	X1130		; 0e61   11 30      .0
+	db	0xe					; 0e63 .
+	dw	X0dc3		; 0e64   0d c3      .C
+;
+	db	0xe5,0x34,0x95				; 0e66 e4.
+	dw	X11fd		; 0e69   11 fd      .}
+;
+	db	0xe5,0x33,0x95				; 0e6b e3.
+	dw	X10fc		; 0e6e   10 fc      .|
+	db	0x80					; 0e70 .
+	dw	X0ae5		; 0e71   0a e5      .e
+;
+	db	0x34,0x25				; 0e73 4%
+	dw	X11fd		; 0e75   11 fd      .}
+;
+	db	0xe5,0x33,0x35				; 0e77 e35
+	dw	X10fc		; 0e7a   10 fc      .|
+;
+	db	0xec,0x30,0xe7				; 0e7c l0g
+	dw	X0dd2		; 0e7f   0d d2      .R
+	dw	X07c3		; 0e81   07 c3      .C
+;
+	db	0xe4,0x9d,0xf5,0x69,0xe4,0x9c,0xf5,0x68	; 0e83 d.uid.uh
+	db	0x80					; 0e8b .
+	dw	X12c2		; 0e8c   12 c2      .B
+	dw	X078c		; 0e8e   07 8c      ..
+;
+	db	0x68,0x8d,0x69,0x80			; 0e90 h.i.
+	dw	X0a85		; 0e94   0a 85      ..
+;
+	db	0x57,0x68,0x85,0x58,0x69,0xa2,0x1,0x92	; 0e96 Wh.Xi"..
+	dw	X07e5		; 0e9e   07 e5      .e
+;
+	db	0x6a,0x20,0xe6				; 0ea0 j f
+	dw	X0630		; 0ea3   06 30      .0
+	dw	X0503		; 0ea5   05 03      ..
+	db	0x2					; 0ea7 .
+	dw	X12de		; 0ea8   12 de      .^
+;
+	db	0xc3,0xe5,0x52,0x95,0x39,0xe5,0x51,0x94	; 0eaa CeR.9eQ.
+	db	0x0,0x50,0x3,0x2			; 0eb2 .P..
+	dw	X101f		; 0eb6   10 1f      ..
+;
+	db	0xe5,0x39				; 0eb8 e9
+	dw	X13ff		; 0eba   13 ff      ..
+;
+	db	0xc3,0xe5,0x52,0x9f,0xf5,0x52,0xe5,0x51	; 0ebc CeR.uReQ
+	db	0x94,0x0,0xf5,0x51,0xe5,0x53		; 0ec4 ..uQeS
+	dw	X1313		; 0eca   13 13      ..
+;
+	db	0x54,0x3f,0xff,0xc3,0xe5,0x53,0x9f,0xf5	; 0ecc T?.CeS.u
+	db	0x39,0x85,0x45				; 0ed4 9.E
+	dw	X16ab		; 0ed7   16 ab      .+
+;
+	db	0x49,0x85,0x2c				; 0ed9 I.,
+	dw	X1085		; 0edc   10 85      ..
+	db	0x2d					; 0ede -
+	dw	X11e5		; 0edf   11 e5      .e
+	dw	X16c3		; 0ee1   16 c3      .C
+;
+	db	0x94,0x20,0x40				; 0ee3 . @
+	dw	X11e5		; 0ee6   11 e5      .e
+	dw	X1125		; 0ee8   11 25      .%
+;
+	db	0xe0,0xf5				; 0eea `u
+	dw	X11e5		; 0eec   11 e5      .e
+	dw	X1033		; 0eee   10 33      .3
+	db	0xf5					; 0ef0 u
+	dw	X10e5		; 0ef1   10 e5      .e
+	dw	X16c3		; 0ef3   16 c3      .C
+	dw	X13f5		; 0ef5   13 f5      .u
+	dw	X16e5		; 0ef7   16 e5      .e
+	dw	X16c3		; 0ef9   16 c3      .C
+;
+	db	0x94,0x20,0x40				; 0efb . @
+	dw	X11e5		; 0efe   11 e5      .e
+	dw	X1125		; 0f00   11 25      .%
+;
+	db	0xe0,0xf5				; 0f02 `u
+	dw	X11e5		; 0f04   11 e5      .e
+	dw	X1033		; 0f06   10 33      .3
+	db	0xf5					; 0f08 u
+	dw	X10e5		; 0f09   10 e5      .e
+	dw	X16c3		; 0f0b   16 c3      .C
+	dw	X13f5		; 0f0d   13 f5      .u
+	dw	X1605		; 0f0f   16 05      ..
+	dw	X11e5		; 0f11   11 e5      .e
+	dw	X1170		; 0f13   11 70      .p
+	db	0x2					; 0f15 .
+	dw	X0510		; 0f16   05 10      ..
+	db	0xa2					; 0f18 "
+	dw	X0d30		; 0f19   0d 30      .0
+;
+	db	0x0,0x1,0xb3,0x50			; 0f1b ..3P
+	dw	X1330		; 0f1f   13 30      .0
+	db	0x2					; 0f21 .
+	dw	X0875		; 0f22   08 75      .u
+	dw	X1000		; 0f24   10 00      ..
+	db	0x75					; 0f26 u
+	dw	X1106		; 0f27   11 06      ..
+	db	0x80					; 0f29 .
+	dw	X1785		; 0f2a   17 85      ..
+	db	0x51					; 0f2c Q
+	dw	X1085		; 0f2d   10 85      ..
+	db	0x52					; 0f2f R
+	dw	X1180		; 0f30   11 80      ..
+	dw	X0fac		; 0f32   0f ac      .,
+	dw	X10ad		; 0f34   10 ad      .-
+	dw	X11ae		; 0f36   11 ae      ..
+;
+	db	0x51,0xaf,0x52				; 0f38 Q/R
+	dw	X1217		; 0f3b   12 17      ..
+;
+	db	0xa5,0x8e				; 0f3d %.
+	dw	X108f		; 0f3f   10 8f      ..
+	dw	X11e5		; 0f41   11 e5      .e
+	dw	X1070		; 0f43   10 70      .p
+	dw	X0585		; 0f45   05 85      ..
+;
+	db	0x11					; 0f47 .
+X0f48:	db	0x17,0x80,0x3,0x75			; 0f48 ...u
+	dw	X17ff		; 0f4c   17 ff      ..
+;
+	db	0xe5,0x17,0x90,0x1b,0x0,0x93,0xf5,0x17	; 0f4e e.....u.
+	db	0xc3,0x94,0x4,0x40,0x15,0xe5,0x17,0x24	; 0f56 C..@.e.$
+	db	0xfc,0x25,0xe0,0xff,0xc3,0xe5,0x16,0x9f	; 0f5e |%`.Ce..
+	db	0xf5,0x16,0x30,0xd7,0x10,0xe4,0xf5,0x16	; 0f66 u.0W.du.
+	db	0x80,0xb,0xc3,0x74,0x4,0x95,0x17,0x25	; 0f6e ..Ct...%
+	db	0xe0,0x25,0x16,0xf5,0x16,0xe5,0x17,0x8b	; 0f76 `%.u.e..
+	db	0xf0,0xa4,0x85,0xf0,0x10,0xf5,0x11,0xae	; 0f7e p$.p.u..
+	db	0x10,0x78,0x2,0xce,0xc3,0x13,0xce,0x13	; 0f86 .x.NC.N.
+	db	0xd8,0xf9,0xf5,0x11,0x8e,0x10,0xe5,0x10	; 0f8e Xyu...e.
+	db	0x60,0x5,0x75,0x17,0xff,0x80,0x3,0x85	; 0f96 `.u.....
+	db	0x11,0x17,0x74,0x10,0xd3,0x95,0x49,0x40	; 0f9e ..t.S.I@
+	db	0x4,0xab,0x49,0x80,0x2,0x7b		; 0fa6 .+I..{
+X0fac:	db	0x10,0xeb,0xc3,0x95,0x17,0x40,0x2,0xab	; 0fac .kC..@.+
+	db	0x17,0xc3,0xe5,0x17,0x95,0x4f,0xf5,0x17	; 0fb4 .Ce..Ou.
+	db	0x20,0xd7,0x4,0xc3,0x9b,0x50,0x2,0x8b	; 0fbc  W.C.P..
+	db	0x17,0xe5,0x6a,0x30,0xe5,0x4,0x7b,0x50	; 0fc4 .ej0e.{P
+	db	0x80,0x2,0x7b,0x40,0xe5,0x17,0xd3,0x9b	; 0fcc ..{@e.S.
+	db	0x40,0x2,0x8b,0x17,0xe5,0x59,0xd3,0x95	; 0fd4 @...eYS.
+	db	0x17,0x40,0x4,0x15,0x59,0x80,0x9,0xe5	; 0fdc .@..Y..e
+	db	0x59,0xc3,0x95,0x17,0x50,0x5,0x5,0x59	; 0fe4 YC..P..Y
+	db	0x85,0x59,0x17,0xad,0x52,0xac,0x51,0xaf	; 0fec .Y.-R,Q/
+	db	0x17,0x30,0x0,0x8,0x12,0x19,0xcd,0x12	; 0ff4 .0....M.
+	db	0x18,0x7,0x80,0x3			; 0ffc ....
+X1000:	db	0x12,0x19,0xcd,0x8f,0xb,0x8e,0xa,0x8d	; 1000 ..M.....
+	db	0x9,0x8c,0x8,0xe5,0x38,0x70,0x33,'e'+80h	; 1008 ...e8p3e
+	db	'OEN`-'					; 1010
+	db	0xe5,0x4f				; 1015 eO
+	dw	X154f		; 1017   15 4f      .O
+;
+	db	0x70,0x27				; 1019 p'
+	dw	X154e		; 101b   15 4e      .N
+;
+	db	0x80,0x23				; 101d .#
+;
+X101f:	clr	a		; 101f   e4         d
+X1020:	mov	51h,a		; 1020   f5 51      uQ
+	mov	52h,a		; 1022   f5 52      uR
+	mov	rb1r3,a		; 1024   f5 0b      u.
+	mov	rb1r2,a		; 1026   f5 0a      u.
+	mov	rb1r1,a		; 1028   f5 09      u.
+	mov	rb1r0,a		; 102a   f5 08      u.
+	jb	20h.2,X1042	; 102c   20 02 13    ..
+	mov	39h,53h		; 102f   85 53 39   .S9
+	clr	c		; 1032   c3         C
+X1033:	mov	a,69h		; 1033   e5 69      ei
+	subb	a,#0xc		; 1035   94 0c      ..
+	mov	a,68h		; 1037   e5 68      eh
+	subb	a,#0x0		; 1039   94 00      ..
+	jnc	X1042		; 103b   50 05      P.
+	clr	a		; 103d   e4         d
+	mov	68h,a		; 103e   f5 68      uh
+X1040:	mov	69h,a		; 1040   f5 69      ui
+X1042:	mov	a,69h		; 1042   e5 69      ei
+	orl	a,68h		; 1044   45 68      Eh
+	jnz	X104b		; 1046   70 03      p.
+	jnb	20h.2,X10b4	; 1048   30 02 69   0.i
+X104b:	clr	c		; 104b   c3         C
+	mov	a,rb2r6		; 104c   e5 16      e.
+	subb	a,4fh		; 104e   95 4f      .O
+	mov	rb2r6,a		; 1050   f5 16      u.
+	jb	cy,X105a	; 1052   20 d7 05    W.
+	clr	c		; 1055   c3         C
+	subb	a,#0x10		; 1056   94 10      ..
+	jnc	X105d		; 1058   50 03      P.
+X105a:	mov	rb2r6,#0x10	; 105a   75 16 10   u..
+X105d:	mov	a,78h		; 105d   e5 78      ex
+	setb	c		; 105f   d3         S
+	subb	a,rb2r6		; 1060   95 16      ..
+	jc	X1068		; 1062   40 04      @.
+	dec	78h		; 1064   15 78      .x
+	sjmp	X1071		; 1066   80 09      ..
+;
+X1068:	mov	a,78h		; 1068   e5 78      ex
+	clr	c		; 106a   c3         C
+	subb	a,rb2r6		; 106b   95 16      ..
+	jnc	X1074		; 106d   50 05      P.
+	inc	78h		; 106f   05 78      .x
+X1071:	mov	rb2r6,78h	; 1071   85 78 16   .x.
+X1074:	mov	r5,69h		; 1074   ad 69      -i
+	mov	r4,68h		; 1076   ac 68      ,h
+	mov	r7,rb2r6	; 1078   af 16      /.
+	jnb	20h.7,X1096	; 107a   30 07 19   0..
+	lcall	X19cd		; 107d   12 19 cd   ..M
+	mov	a,rb1r3		; 1080   e5 0b      e.
+	add	a,r7		; 1082   2f         /
+	mov	rb1r3,a		; 1083   f5 0b      u.
+X1085:	mov	a,rb1r2		; 1085   e5 0a      e.
+	addc	a,r6		; 1087   3e         >
+	mov	rb1r2,a		; 1088   f5 0a      u.
+	mov	a,rb1r1		; 108a   e5 09      e.
+	addc	a,r5		; 108c   3d         =
+	mov	rb1r1,a		; 108d   f5 09      u.
+X108f:	mov	a,rb1r0		; 108f   e5 08      e.
+	addc	a,r4		; 1091   3c         <
+	mov	rb1r0,a		; 1092   f5 08      u.
+	sjmp	X10b4		; 1094   80 1e      ..
+;
+X1096:	lcall	X19cd		; 1096   12 19 cd   ..M
+	mov	r0,rb0r4	; 1099   a8 04      (.
+	mov	r1,rb0r5	; 109b   a9 05      ).
+	mov	r2,rb0r6	; 109d   aa 06      *.
+	clr	c		; 109f   c3         C
+	mov	a,rb1r3		; 10a0   e5 0b      e.
+	subb	a,r7		; 10a2   9f         .
+	mov	rb1r3,a		; 10a3   f5 0b      u.
+	mov	a,rb1r2		; 10a5   e5 0a      e.
+	subb	a,r2		; 10a7   9a         .
+	mov	rb1r2,a		; 10a8   f5 0a      u.
+	mov	a,rb1r1		; 10aa   e5 09      e.
+	subb	a,r1		; 10ac   99         .
+X10ad:	mov	rb1r1,a		; 10ad   f5 09      u.
+	mov	a,rb1r0		; 10af   e5 08      e.
+	subb	a,r0		; 10b1   98         .
+	mov	rb1r0,a		; 10b2   f5 08      u.
+X10b4:	mov	r3,rb1r3	; 10b4   ab 0b      +.
+	mov	r2,rb1r2	; 10b6   aa 0a      *.
+	mov	r1,rb1r1	; 10b8   a9 09      ).
+	mov	r0,rb1r0	; 10ba   a8 08      (.
+	clr	c		; 10bc   c3         C
+	mov	a,rb1r7		; 10bd   e5 0f      e.
+	subb	a,r3		; 10bf   9b         .
+	mov	r7,a		; 10c0   ff         .
+	mov	a,rb1r6		; 10c1   e5 0e      e.
+	subb	a,r2		; 10c3   9a         .
+	mov	r6,a		; 10c4   fe         ~
+	mov	a,rb1r5		; 10c5   e5 0d      e.
+	subb	a,r1		; 10c7   99         .
+	mov	r5,a		; 10c8   fd         }
+	mov	a,rb1r4		; 10c9   e5 0c      e.
+	subb	a,r0		; 10cb   98         .
+	mov	r4,a		; 10cc   fc         |
+	mov	r0,#0x2		; 10cd   78 02      x.
+	lcall	X1815		; 10cf   12 18 15   ...
+	mov	r0,rb0r4	; 10d2   a8 04      (.
+	mov	r1,rb0r5	; 10d4   a9 05      ).
+	mov	r2,rb0r6	; 10d6   aa 06      *.
+	clr	c		; 10d8   c3         C
+	mov	a,rb1r7		; 10d9   e5 0f      e.
+	subb	a,r7		; 10db   9f         .
+	mov	rb1r7,a		; 10dc   f5 0f      u.
+	mov	a,rb1r6		; 10de   e5 0e      e.
+	subb	a,r2		; 10e0   9a         .
+	mov	rb1r6,a		; 10e1   f5 0e      u.
+	mov	a,rb1r5		; 10e3   e5 0d      e.
+X10e5:	subb	a,r1		; 10e5   99         .
+	mov	rb1r5,a		; 10e6   f5 0d      u.
+	mov	a,rb1r4		; 10e8   e5 0c      e.
+	subb	a,r0		; 10ea   98         .
+	mov	rb1r4,a		; 10eb   f5 0c      u.
+	mov	c,21h.0		; 10ed   a2 08      ".
+	mov	21h.1,c		; 10ef   92 09      ..
+	jnb	acc.7,X1104	; 10f1   30 e7 10   0g.
+	setb	21h.0		; 10f4   d2 08      R.
+	mov	r7,rb1r7	; 10f6   af 0f      /.
+	mov	r6,rb1r6	; 10f8   ae 0e      ..
+	mov	r5,rb1r5	; 10fa   ad 0d      -.
+X10fc:	mov	r4,a		; 10fc   fc         |
+	lcall	X17fa		; 10fd   12 17 fa   ..z
+	mov	rb1r3,r7	; 1100   8f 0b      ..
+	sjmp	X110f		; 1102   80 0b      ..
+;
+X1104:	clr	21h.0		; 1104   c2 08      B.
+X1106:	mov	r6,rb1r6	; 1106   ae 0e      ..
+	mov	r5,rb1r5	; 1108   ad 0d      -.
+	mov	r4,rb1r4	; 110a   ac 0c      ,.
+	mov	rb1r3,rb1r7	; 110c   85 0f 0b   ...
+X110f:	mov	rb1r2,r6	; 110f   8e 0a      ..
+	mov	rb1r1,r5	; 1111   8d 09      ..
+	mov	rb1r0,r4	; 1113   8c 08      ..
+	mov	a,rb1r1		; 1115   e5 09      e.
+	orl	a,rb1r0		; 1117   45 08      E.
+	jnz	X112f		; 1119   70 14      p.
+	mov	a,rb1r2		; 111b   e5 0a      e.
+	swap	a		; 111d   c4         D
+	mov	r0,a		; 111e   f8         x
+	anl	a,#0xf0		; 111f   54 f0      Tp
+	xch	a,r0		; 1121   c8         H
+	xrl	a,r0		; 1122   68         h
+	mov	rb2r4,a		; 1123   f5 14      u.
+X1125:	mov	a,rb1r3		; 1125   e5 0b      e.
+	swap	a		; 1127   c4         D
+	anl	a,#0xf		; 1128   54 0f      T.
+	orl	a,r0		; 112a   48         H
+	mov	rb2r5,a		; 112b   f5 15      u.
+X112d:	sjmp	X1135		; 112d   80 06      ..
+;
+X112f:	mov	rb2r4,#0x7f	; 112f   75 14 7f   u..
+	mov	rb2r5,#0xff	; 1132   75 15 ff   u..
+X1135:	mov	c,21h.0		; 1135   a2 08      ".
+	jnb	20h.0,X113b	; 1137   30 00 01   0..
+	cpl	c		; 113a   b3         3
+X113b:	jc	X1143		; 113b   40 06      @.
+	mov	a,rb2r5		; 113d   e5 15      e.
+	orl	a,rb2r4		; 113f   45 14      E.
+	jnz	X1158		; 1141   70 15      p.
+X1143:	jb	20h.2,X118e	; 1143   20 02 48    .H
+	clr	c		; 1146   c3         C
+	mov	a,rb2r5		; 1147   e5 15      e.
+	subb	a,#0x40		; 1149   94 40      .@
+	mov	a,rb2r4		; 114b   e5 14      e.
+	subb	a,#0x0		; 114d   94 00      ..
+	jnc	X118e		; 114f   50 3d      P=
+	clr	a		; 1151   e4         d
+	mov	rb2r4,a		; 1152   f5 14      u.
+	mov	rb2r5,a		; 1154   f5 15      u.
+	sjmp	X118e		; 1156   80 36      .6
+;
+X1158:	mov	a,77h		; 1158   e5 77      ew
+	swap	a		; 115a   c4         D
+	mov	r0,a		; 115b   f8         x
+	anl	a,#0xf		; 115c   54 0f      T.
+	xch	a,r0		; 115e   c8         H
+	xrl	a,r0		; 115f   68         h
+	mov	r7,a		; 1160   ff         .
+	mov	a,76h		; 1161   e5 76      ev
+	swap	a		; 1163   c4         D
+	anl	a,#0xf0		; 1164   54 f0      Tp
+	orl	a,r0		; 1166   48         H
+	mov	r6,a		; 1167   fe         ~
+	mov	a,4fh		; 1168   e5 4f      eO
+	add	a,r7		; 116a   2f         /
+	mov	r7,a		; 116b   ff         .
+	mov	a,4eh		; 116c   e5 4e      eN
+	addc	a,r6		; 116e   3e         >
+	mov	r6,a		; 116f   fe         ~
+X1170:	clr	c		; 1170   c3         C
+	mov	a,4dh		; 1171   e5 4d      eM
+	subb	a,r7		; 1173   9f         .
+	mov	rb2r1,a		; 1174   f5 11      u.
+	clr	a		; 1176   e4         d
+	subb	a,r6		; 1177   9e         .
+	mov	rb2r0,a		; 1178   f5 10      u.
+	jnb	cy,X1182	; 117a   30 d7 05   0W.
+	clr	a		; 117d   e4         d
+	mov	rb2r0,a		; 117e   f5 10      u.
+X1180:	mov	rb2r1,a		; 1180   f5 11      u.
+X1182:	mov	a,rb2r1		; 1182   e5 11      e.
+	add	a,rb2r5		; 1184   25 15      %.
+	mov	rb2r5,a		; 1186   f5 15      u.
+	mov	a,rb2r0		; 1188   e5 10      e.
+	addc	a,rb2r4		; 118a   35 14      5.
+	mov	rb2r4,a		; 118c   f5 14      u.
+X118e:	mov	a,rb2r5		; 118e   e5 15      e.
+	mov	B,2eh		; 1190   85 2e f0   ..p
+	mul	ab		; 1193   a4         $
+	mov	a,B		; 1194   e5 f0      ep
+	mov	r5,a		; 1196   fd         }
+	mov	r4,#0x0		; 1197   7c 00      |.
+	mov	a,rb2r4		; 1199   e5 14      e.
+	mov	B,2eh		; 119b   85 2e f0   ..p
+	mul	ab		; 119e   a4         $
+	mov	r6,B		; 119f   ae f0      .p
+	add	a,r5		; 11a1   2d         -
+	mov	rb2r5,a		; 11a2   f5 15      u.
+	mov	a,r4		; 11a4   ec         l
+	addc	a,r6		; 11a5   3e         >
+	mov	rb2r4,a		; 11a6   f5 14      u.
+	clr	c		; 11a8   c3         C
+	mov	a,3bh		; 11a9   e5 3b      e;
+	subb	a,29h		; 11ab   95 29      .)
+	mov	a,3ah		; 11ad   e5 3a      e:
+	subb	a,28h		; 11af   95 28      .(
+	jnc	X11bb		; 11b1   50 08      P.
+	inc	3bh		; 11b3   05 3b      .;
+	mov	a,3bh		; 11b5   e5 3b      e;
+	jnz	X11bb		; 11b7   70 02      p.
+	inc	3ah		; 11b9   05 3a      .:
+X11bb:	mov	c,21h.0		; 11bb   a2 08      ".
+	jnb	20h.1,X11c1	; 11bd   30 01 01   0..
+	cpl	c		; 11c0   b3         3
+X11c1:	jc	X11cd		; 11c1   40 0a      @.
+	mov	a,58h		; 11c3   e5 58      eX
+	subb	a,#0x8		; 11c5   94 08      ..
+	mov	a,57h		; 11c7   e5 57      eW
+	subb	a,#0x0		; 11c9   94 00      ..
+	jnc	X11d4		; 11cb   50 07      P.
+X11cd:	clr	a		; 11cd   e4         d
+	mov	rb2r0,a		; 11ce   f5 10      u.
+	mov	rb2r1,a		; 11d0   f5 11      u.
+	sjmp	X11ee		; 11d2   80 1a      ..
+;
+X11d4:	mov	a,58h		; 11d4   e5 58      eX
+	mov	B,47h		; 11d6   85 47 f0   .Gp
+	mul	ab		; 11d9   a4         $
+	mov	a,B		; 11da   e5 f0      ep
+	mov	r5,a		; 11dc   fd         }
+	mov	r4,#0x0		; 11dd   7c 00      |.
+	mov	a,57h		; 11df   e5 57      eW
+	mov	B,47h		; 11e1   85 47 f0   .Gp
+	mul	ab		; 11e4   a4         $
+X11e5:	mov	r6,B		; 11e5   ae f0      .p
+	add	a,r5		; 11e7   2d         -
+	mov	rb2r1,a		; 11e8   f5 11      u.
+	mov	a,r4		; 11ea   ec         l
+	addc	a,r6		; 11eb   3e         >
+	mov	rb2r0,a		; 11ec   f5 10      u.
+X11ee:	mov	a,3bh		; 11ee   e5 3b      e;
+	add	a,rb2r1		; 11f0   25 11      %.
+	mov	rb2r1,a		; 11f2   f5 11      u.
+	mov	a,3ah		; 11f4   e5 3a      e:
+	addc	a,rb2r0		; 11f6   35 10      5.
+	mov	rb2r0,a		; 11f8   f5 10      u.
+	jnb	cy,X1203	; 11fa   30 d7 06   0W.
+X11fd:	mov	a,#0xff		; 11fd   74 ff      t.
+	mov	rb2r0,a		; 11ff   f5 10      u.
+	mov	rb2r1,a		; 1201   f5 11      u.
+X1203:	mov	a,rb2r0		; 1203   e5 10      e.
+	anl	a,#0xfc		; 1205   54 fc      T|
+	jz	X120f		; 1207   60 06      `.
+	mov	rb2r0,#0x3	; 1209   75 10 03   u..
+	mov	rb2r1,#0xff	; 120c   75 11 ff   u..
+X120f:	setb	c		; 120f   d3         S
+	mov	a,rb2r5		; 1210   e5 15      e.
+	subb	a,rb2r1		; 1212   95 11      ..
+	mov	a,rb2r4		; 1214   e5 14      e.
+	subb	a,rb2r0		; 1216   95 10      ..
+	jc	X1220		; 1218   40 06      @.
+	mov	rb2r4,rb2r0	; 121a   85 10 14   ...
+	mov	rb2r5,rb2r1	; 121d   85 11 15   ...
+X1220:	mov	c,20h.0		; 1220   a2 00      ".
+	jnb	20h.1,X1226	; 1222   30 01 01   0..
+	cpl	c		; 1225   b3         3
+X1226:	jc	X1236		; 1226   40 0e      @.
+	setb	c		; 1228   d3         S
+	mov	a,58h		; 1229   e5 58      eX
+	subb	a,#0x80		; 122b   94 80      ..
+	mov	a,57h		; 122d   e5 57      eW
+	subb	a,#0x0		; 122f   94 00      ..
+	jc	X1236		; 1231   40 03      @.
+	ljmp	X12b5		; 1233   02 12 b5   ..5
+;
+X1236:	mov	a,73h		; 1236   e5 73      es
+	clr	c		; 1238   c3         C
+	subb	a,27h		; 1239   95 27      .'
+	jnc	X1255		; 123b   50 18      P.
+	clr	c		; 123d   c3         C
+	mov	a,rb2r5		; 123e   e5 15      e.
+	subb	a,7bh		; 1240   95 7b      .{
+	mov	a,rb2r4		; 1242   e5 14      e.
+	subb	a,7ah		; 1244   95 7a      .z
+	jnc	X124a		; 1246   50 02      P.
+	sjmp	X12b5		; 1248   80 6b      .k
+;
+X124a:	inc	74h		; 124a   05 74      .t
+	mov	a,74h		; 124c   e5 74      et
+	jnz	X1289		; 124e   70 39      p9
+	inc	73h		; 1250   05 73      .s
+	ljmp	X12e3		; 1252   02 12 e3   ..c
+;
+X1255:	clr	c		; 1255   c3         C
+	mov	a,rb2r5		; 1256   e5 15      e.
+	subb	a,7bh		; 1258   95 7b      .{
+	mov	a,rb2r4		; 125a   e5 14      e.
+	subb	a,7ah		; 125c   95 7a      .z
+	jnc	X1267		; 125e   50 07      P.
+	clr	a		; 1260   e4         d
+	mov	73h,a		; 1261   f5 73      us
+	mov	74h,a		; 1263   f5 74      ut
+	sjmp	X126d		; 1265   80 06      ..
+;
+X1267:	mov	rb2r4,7ah	; 1267   85 7a 14   .z.
+	mov	rb2r5,7bh	; 126a   85 7b 15   .{.
+X126d:	mov	a,73h		; 126d   e5 73      es
+	clr	c		; 126f   c3         C
+	subb	a,2ah		; 1270   95 2a      .*
+	jnc	X128b		; 1272   50 17      P.
+	clr	c		; 1274   c3         C
+	mov	a,rb2r5		; 1275   e5 15      e.
+	subb	a,24h		; 1277   95 24      .$
+	mov	a,rb2r4		; 1279   e5 14      e.
+	subb	a,23h		; 127b   95 23      .#
+	jnc	X1281		; 127d   50 02      P.
+	sjmp	X12b5		; 127f   80 34      .4
+;
+X1281:	inc	74h		; 1281   05 74      .t
+	mov	a,74h		; 1283   e5 74      et
+	jnz	X1289		; 1285   70 02      p.
+	inc	73h		; 1287   05 73      .s
+X1289:	sjmp	X12e3		; 1289   80 58      .X
+;
+X128b:	clr	c		; 128b   c3         C
+	mov	a,rb2r5		; 128c   e5 15      e.
+	subb	a,24h		; 128e   95 24      .$
+	mov	a,rb2r4		; 1290   e5 14      e.
+	subb	a,23h		; 1292   95 23      .#
+	jnc	X129d		; 1294   50 07      P.
+	clr	a		; 1296   e4         d
+	mov	73h,a		; 1297   f5 73      us
+	mov	74h,a		; 1299   f5 74      ut
+	sjmp	X12a3		; 129b   80 06      ..
+;
+X129d:	mov	rb2r4,23h	; 129d   85 23 14   .#.
+	mov	rb2r5,24h	; 12a0   85 24 15   .$.
+X12a3:	mov	a,73h		; 12a3   e5 73      es
+	clr	c		; 12a5   c3         C
+	subb	a,2bh		; 12a6   95 2b      .+
+	jnc	X12c2		; 12a8   50 18      P.
+	clr	c		; 12aa   c3         C
+	mov	a,rb2r5		; 12ab   e5 15      e.
+	subb	a,26h		; 12ad   95 26      .&
+	mov	a,rb2r4		; 12af   e5 14      e.
+	subb	a,25h		; 12b1   95 25      .%
+	jnc	X12b8		; 12b3   50 03      P.
+X12b5:	clr	a		; 12b5   e4         d
+	sjmp	X12d8		; 12b6   80 20      . 
+;
+X12b8:	inc	74h		; 12b8   05 74      .t
+	mov	a,74h		; 12ba   e5 74      et
+	jnz	X12c0		; 12bc   70 02      p.
+	inc	73h		; 12be   05 73      .s
+X12c0:	sjmp	X12e3		; 12c0   80 21      .!
+;
+X12c2:	clr	c		; 12c2   c3         C
+	mov	a,rb2r5		; 12c3   e5 15      e.
+	subb	a,26h		; 12c5   95 26      .&
+	mov	a,rb2r4		; 12c7   e5 14      e.
+	subb	a,25h		; 12c9   95 25      .%
+	jnc	X12d0		; 12cb   50 03      P.
+	clr	a		; 12cd   e4         d
+	sjmp	X12d8		; 12ce   80 08      ..
+;
+X12d0:	mov	rb2r4,25h	; 12d0   85 25 14   .%.
+	mov	rb2r5,26h	; 12d3   85 26 15   .&.
+	mov	a,2bh		; 12d6   e5 2b      e+
+X12d8:	mov	73h,a		; 12d8   f5 73      us
+	mov	74h,a		; 12da   f5 74      ut
+	sjmp	X12e3		; 12dc   80 05      ..
+;
+X12de:	clr	a		; 12de   e4         d
+	mov	rb2r4,a		; 12df   f5 14      u.
+	mov	rb2r5,a		; 12e1   f5 15      u.
+X12e3:	mov	a,rb2r5		; 12e3   e5 15      e.
+	cjne	a,61h,X12f5	; 12e5   b5 61 0d   5a.
+	mov	a,rb2r4		; 12e8   e5 14      e.
+	cjne	a,60h,X12f5	; 12ea   b5 60 08   5`.
+	mov	c,21h.0		; 12ed   a2 08      ".
+	jnb	21h.1,X12f3	; 12ef   30 09 01   0..
+	cpl	c		; 12f2   b3         3
+X12f3:	jnc	X1345		; 12f3   50 50      PP
+X12f5:	mov	a,rb2r5		; 12f5   e5 15      e.
+	orl	a,rb2r4		; 12f7   45 14      E.
+	jnz	X1310		; 12f9   70 15      p.
+	mov	C1L,a		; 12fb   f5 e6      uf
+	mov	PWM3H,#0x7f	; 12fd   75 d5 7f   uU.
+	mov	P1,a		; 1300   f5 90      u.
+	jb	20h.2,X1333	; 1302   20 02 2e    ..
+	mov	rb2r7,#0xc8	; 1305   75 17 c8   u.H
+X1308:	djnz	rb2r7,X1308	; 1308   d5 17 fd   U.}
+	mov	P1,#0x7		; 130b   75 90 07   u..
+	sjmp	X1333		; 130e   80 23      .#
+;
+X1310:	mov	a,PWM3H		; 1310   e5 d5      eU
+	cjne	a,#0x7f,X131a	; 1312   b4 7f 05   4..
+	clr	a		; 1315   e4         d
+	mov	P1,a		; 1316   f5 90      u.
+	sjmp	X1330		; 1318   80 16      ..
+;
+X131a:	mov	c,21h.0		; 131a   a2 08      ".
+	jnb	21h.1,X1320	; 131c   30 09 01   0..
+	cpl	c		; 131f   b3         3
+X1320:	jnc	X1333		; 1320   50 11      P.
+	clr	a		; 1322   e4         d
+	mov	C1L,a		; 1323   f5 e6      uf
+	mov	PWM3H,#0x7f	; 1325   75 d5 7f   uU.
+	mov	P1,a		; 1328   f5 90      u.
+	mov	rb2r7,#0xc8	; 132a   75 17 c8   u.H
+X132d:	djnz	rb2r7,X132d	; 132d   d5 17 fd   U.}
+X1330:	mov	C1L,#0x2	; 1330   75 e6 02   uf.
+X1333:	clr	ea		; 1333   c2 af      B/
+	clr	mastrq		; 1335   c2 de      B^
+	mov	a,rb2r5		; 1337   e5 15      e.
+	cpl	a		; 1339   f4         t
+	mov	PMEN,a		; 133a   f5 fb      u{
+	mov	a,rb2r4		; 133c   e5 14      e.
+	cpl	a		; 133e   f4         t
+	mov	PMD,a		; 133f   f5 fc      u|
+	setb	mastrq		; 1341   d2 de      R^
+	setb	ea		; 1343   d2 af      R/
+X1345:	mov	60h,rb2r4	; 1345   85 14 60   ..`
+	mov	61h,rb2r5	; 1348   85 15 61   ..a
+	clr	a		; 134b   e4         d
+	mov	0fdh,a		; 134c   f5 fd      u}
+	mov	a,6ah		; 134e   e5 6a      ej
+	jnb	acc.1,X135b	; 1350   30 e1 08   0a.
+	mov	c,21h.0		; 1353   a2 08      ".
+	cpl	c		; 1355   b3         3
+	mov	21h.3,c		; 1356   92 0b      ..
+	ljmp	X0bce		; 1358   02 0b ce   ..N
+;
+X135b:	mov	c,21h.0		; 135b   a2 08      ".
+	mov	21h.3,c		; 135d   92 0b      ..
+	ljmp	X0bce		; 135f   02 0b ce   ..N
+;
+X1362:	jb	22h.2,X1368	; 1362   20 12 03    ..
+	ljmp	X14ff		; 1365   02 14 ff   ...
+;
+X1368:	clr	22h.2		; 1368   c2 12      B.
+	clr	ea		; 136a   c2 af      B/
+	mov	rb2r0,5eh	; 136c   85 5e 10   .^.
+	mov	rb2r1,5fh	; 136f   85 5f 11   ._.
+	setb	ea		; 1372   d2 af      R/
+	jnb	20h.4,X13af	; 1374   30 04 38   0.8
+	setb	c		; 1377   d3         S
+	mov	a,rb2r1		; 1378   e5 11      e.
+	subb	a,66h		; 137a   95 66      .f
+	mov	a,rb2r0		; 137c   e5 10      e.
+	subb	a,65h		; 137e   95 65      .e
+	jc	X1399		; 1380   40 17      @.
+	mov	a,rb2r1		; 1382   e5 11      e.
+	subb	a,66h		; 1384   95 66      .f
+	mov	r7,a		; 1386   ff         .
+	mov	a,rb2r0		; 1387   e5 10      e.
+	subb	a,65h		; 1389   95 65      .e
+	mov	r6,a		; 138b   fe         ~
+	setb	c		; 138c   d3         S
+	mov	a,r7		; 138d   ef         o
+	subb	a,#0x26		; 138e   94 26      .&
+	mov	a,r6		; 1390   ee         n
+	subb	a,#0x1		; 1391   94 01      ..
+	jc	X13af		; 1393   40 1a      @.
+	clr	20h.4		; 1395   c2 04      B.
+	sjmp	X13af		; 1397   80 16      ..
+;
+X1399:	clr	c		; 1399   c3         C
+	mov	a,66h		; 139a   e5 66      ef
+	subb	a,rb2r1		; 139c   95 11      ..
+	mov	r7,a		; 139e   ff         .
+	mov	a,65h		; 139f   e5 65      ee
+	subb	a,rb2r0		; 13a1   95 10      ..
+	mov	r6,a		; 13a3   fe         ~
+	setb	c		; 13a4   d3         S
+	mov	a,r7		; 13a5   ef         o
+	subb	a,#0x26		; 13a6   94 26      .&
+	mov	a,r6		; 13a8   ee         n
+	subb	a,#0x1		; 13a9   94 01      ..
+	jc	X13af		; 13ab   40 02      @.
+	clr	20h.4		; 13ad   c2 04      B.
+X13af:	mov	a,6ah		; 13af   e5 6a      ej
+	jnb	acc.4,X13c8	; 13b1   30 e4 14   0d.
+	mov	a,rb2r1		; 13b4   e5 11      e.
+	add	a,ACC		; 13b6   25 e0      %`
+	mov	rb2r1,a		; 13b8   f5 11      u.
+	mov	a,rb2r0		; 13ba   e5 10      e.
+	rlc	a		; 13bc   33         3
+	mov	rb2r0,a		; 13bd   f5 10      u.
+	jnb	cy,X13c8	; 13bf   30 d7 06   0W.
+	mov	a,#0xff		; 13c2   74 ff      t.
+	mov	rb2r0,a		; 13c4   f5 10      u.
+	mov	rb2r1,a		; 13c6   f5 11      u.
+X13c8:	jnb	21h.4,X13f3	; 13c8   30 0c 28   0.(
+	mov	a,rb2r1		; 13cb   e5 11      e.
+	add	a,ACC		; 13cd   25 e0      %`
+	mov	rb2r1,a		; 13cf   f5 11      u.
+	mov	a,rb2r0		; 13d1   e5 10      e.
+	rlc	a		; 13d3   33         3
+	mov	rb2r0,a		; 13d4   f5 10      u.
+	jnb	cy,X13df	; 13d6   30 d7 06   0W.
+	mov	a,#0xff		; 13d9   74 ff      t.
+	mov	rb2r0,a		; 13db   f5 10      u.
+	mov	rb2r1,a		; 13dd   f5 11      u.
+X13df:	mov	a,rb2r1		; 13df   e5 11      e.
+	add	a,ACC		; 13e1   25 e0      %`
+	mov	rb2r1,a		; 13e3   f5 11      u.
+	mov	a,rb2r0		; 13e5   e5 10      e.
+	rlc	a		; 13e7   33         3
+	mov	rb2r0,a		; 13e8   f5 10      u.
+	jnb	cy,X13f3	; 13ea   30 d7 06   0W.
+	mov	a,#0xff		; 13ed   74 ff      t.
+	mov	rb2r0,a		; 13ef   f5 10      u.
+	mov	rb2r1,a		; 13f1   f5 11      u.
+X13f3:	mov	a,6ah		; 13f3   e5 6a      ej
+X13f5:	jnb	acc.2,X1412	; 13f5   30 e2 1a   0b.
+	mov	a,rb2r0		; 13f8   e5 10      e.
+	clr	c		; 13fa   c3         C
+	rrc	a		; 13fb   13         .
+	mov	r4,a		; 13fc   fc         |
+	mov	a,rb2r1		; 13fd   e5 11      e.
+X13ff:	rrc	a		; 13ff   13         .
+X1400:	mov	r5,a		; 1400   fd         }
+	mov	a,5ch		; 1401   e5 5c      e\
+	clr	c		; 1403   c3         C
+	rrc	a		; 1404   13         .
+	mov	r6,a		; 1405   fe         ~
+	mov	a,5dh		; 1406   e5 5d      e]
+X1408:	rrc	a		; 1408   13         .
+	add	a,r5		; 1409   2d         -
+	mov	5dh,a		; 140a   f5 5d      u]
+	mov	a,r6		; 140c   ee         n
+	addc	a,r4		; 140d   3c         <
+	mov	5ch,a		; 140e   f5 5c      u\
+	sjmp	X1418		; 1410   80 06      ..
+;
+X1412:	mov	5ch,rb2r0	; 1412   85 10 5c   ..\
+	mov	5dh,rb2r1	; 1415   85 11 5d   ..]
+X1418:	mov	a,5ch		; 1418   e5 5c      e\
+	mov	r7,a		; 141a   ff         .
+	mov	a,35h		; 141b   e5 35      e5
+	inc	a		; 141d   04         .
+	mov	r6,a		; 141e   fe         ~
+	mov	a,r7		; 141f   ef         o
+	clr	c		; 1420   c3         C
+	subb	a,r6		; 1421   9e         .
+	jc	X1427		; 1422   40 03      @.
+	ljmp	X0bce		; 1424   02 0b ce   ..N
+;
+X1427:	clr	c		; 1427   c3         C
+	mov	a,32h		; 1428   e5 32      e2
+	subb	a,#0x1		; 142a   94 01      ..
+	mov	r6,a		; 142c   fe         ~
+	mov	a,r7		; 142d   ef         o
+	setb	c		; 142e   d3         S
+	subb	a,r6		; 142f   9e         .
+	jnc	X1435		; 1430   50 03      P.
+	ljmp	X0bce		; 1432   02 0b ce   ..N
+;
+X1435:	setb	20h.3		; 1435   d2 03      R.
+	mov	r7,5dh		; 1437   af 5d      /]
+	mov	r6,5ch		; 1439   ae 5c      .\
+	lcall	X1672		; 143b   12 16 72   ..r
+	mov	rb2r2,r6	; 143e   8e 12      ..
+	mov	rb2r3,r7	; 1440   8f 13      ..
+	setb	c		; 1442   d3         S
+	mov	a,rb2r3		; 1443   e5 13      e.
+	subb	a,70h		; 1445   95 70      .p
+	mov	a,rb2r2		; 1447   e5 12      e.
+	subb	a,6fh		; 1449   95 6f      .o
+	jc	X145d		; 144b   40 10      @.
+	setb	21h.6		; 144d   d2 0e      R.
+	mov	a,rb2r3		; 144f   e5 13      e.
+	subb	a,70h		; 1451   95 70      .p
+	mov	rb2r1,a		; 1453   f5 11      u.
+	mov	a,rb2r2		; 1455   e5 12      e.
+	subb	a,6fh		; 1457   95 6f      .o
+	mov	rb2r0,a		; 1459   f5 10      u.
+	sjmp	X146c		; 145b   80 0f      ..
+;
+X145d:	clr	21h.6		; 145d   c2 0e      B.
+	clr	c		; 145f   c3         C
+	mov	a,70h		; 1460   e5 70      ep
+	subb	a,rb2r3		; 1462   95 13      ..
+	mov	rb2r1,a		; 1464   f5 11      u.
+	mov	a,6fh		; 1466   e5 6f      eo
+	subb	a,rb2r2		; 1468   95 12      ..
+	mov	rb2r0,a		; 146a   f5 10      u.
+X146c:	mov	a,rb2r1		; 146c   e5 11      e.
+	orl	a,rb2r0		; 146e   45 10      E.
+	jnz	X147b		; 1470   70 09      p.
+	mov	36h,a		; 1472   f5 36      u6
+	mov	37h,a		; 1474   f5 37      u7
+	clr	20h.2		; 1476   c2 02      B.
+	ljmp	X0bce		; 1478   02 0b ce   ..N
+;
+X147b:	mov	42h,rb2r2	; 147b   85 12 42   ..B
+	mov	43h,rb2r3	; 147e   85 13 43   ..C
+	mov	a,rb2r0		; 1481   e5 10      e.
+	mov	B,72h		; 1483   85 72 f0   .rp
+	mul	ab		; 1486   a4         $
+	mov	rb2r2,B		; 1487   85 f0 12   .p.
+	mov	rb2r3,a		; 148a   f5 13      u.
+	mov	a,rb2r2		; 148c   e5 12      e.
+	anl	a,#0xf8		; 148e   54 f8      Tx
+	jz	X149a		; 1490   60 08      `.
+	mov	rb2r2,#0x7f	; 1492   75 12 7f   u..
+	mov	rb2r3,#0xff	; 1495   75 13 ff   u..
+	sjmp	X14c7		; 1498   80 2d      .-
+;
+X149a:	mov	a,rb2r1		; 149a   e5 11      e.
+	mov	B,72h		; 149c   85 72 f0   .rp
+	mul	ab		; 149f   a4         $
+	mov	a,B		; 14a0   e5 f0      ep
+	swap	a		; 14a2   c4         D
+	mov	r0,a		; 14a3   f8         x
+	anl	a,#0xf0		; 14a4   54 f0      Tp
+	xch	a,r0		; 14a6   c8         H
+	xrl	a,r0		; 14a7   68         h
+	mov	r4,a		; 14a8   fc         |
+	clr	a		; 14a9   e4         d
+	swap	a		; 14aa   c4         D
+	anl	a,#0xf		; 14ab   54 0f      T.
+	orl	a,r0		; 14ad   48         H
+	mov	r5,a		; 14ae   fd         }
+	mov	a,rb2r3		; 14af   e5 13      e.
+	swap	a		; 14b1   c4         D
+	mov	r0,a		; 14b2   f8         x
+	anl	a,#0xf		; 14b3   54 0f      T.
+	xch	a,r0		; 14b5   c8         H
+	xrl	a,r0		; 14b6   68         h
+	mov	r7,a		; 14b7   ff         .
+	mov	a,rb2r2		; 14b8   e5 12      e.
+	swap	a		; 14ba   c4         D
+	anl	a,#0xf0		; 14bb   54 f0      Tp
+	orl	a,r0		; 14bd   48         H
+	mov	r6,a		; 14be   fe         ~
+	mov	a,r5		; 14bf   ed         m
+	add	a,r7		; 14c0   2f         /
+	mov	rb2r3,a		; 14c1   f5 13      u.
+	mov	a,r4		; 14c3   ec         l
+	addc	a,r6		; 14c4   3e         >
+	mov	rb2r2,a		; 14c5   f5 12      u.
+X14c7:	mov	a,rb2r2		; 14c7   e5 12      e.
+	anl	a,#0xc0		; 14c9   54 c0      T@
+	jz	X14d5		; 14cb   60 08      `.
+	mov	a,#0xff		; 14cd   74 ff      t.
+	mov	36h,a		; 14cf   f5 36      u6
+	mov	37h,a		; 14d1   f5 37      u7
+	sjmp	X14e6		; 14d3   80 11      ..
+;
+X14d5:	mov	a,rb2r3		; 14d5   e5 13      e.
+	mov	r6,rb2r2	; 14d7   ae 12      ..
+	mov	r0,#0x2		; 14d9   78 02      x.
+X14db:	clr	c		; 14db   c3         C
+	rlc	a		; 14dc   33         3
+	xch	a,r6		; 14dd   ce         N
+	rlc	a		; 14de   33         3
+	xch	a,r6		; 14df   ce         N
+	djnz	r0,X14db	; 14e0   d8 f9      Xy
+	mov	37h,a		; 14e2   f5 37      u7
+	mov	36h,r6		; 14e4   8e 36      .6
+X14e6:	mov	a,36h		; 14e6   e5 36      e6
+	jnz	X14ef		; 14e8   70 05      p.
+	clr	20h.2		; 14ea   c2 02      B.
+	ljmp	X0bce		; 14ec   02 0b ce   ..N
+;
+X14ef:	setb	20h.2		; 14ef   d2 02      R.
+	mov	a,53h		; 14f1   e5 53      eS
+	clr	c		; 14f3   c3         C
+	rrc	a		; 14f4   13         .
+	mov	39h,a		; 14f5   f5 39      u9
+	clr	a		; 14f7   e4         d
+	mov	4eh,a		; 14f8   f5 4e      uN
+	mov	4fh,a		; 14fa   f5 4f      uO
+	ljmp	X0bce		; 14fc   02 0b ce   ..N
+;
+X14ff:	mov	a,75h		; 14ff   e5 75      eu
+	xrl	a,#0x1		; 1501   64 01      d.
+	jz	X1508		; 1503   60 03      `.
+	ljmp	X0bce		; 1505   02 0b ce   ..N
+;
+X1508:	jnb	p0.5,X150e	; 1508   30 85 03   0..
+	ljmp	X0bce		; 150b   02 0b ce   ..N
+;
+X150e:	mov	75h,a		; 150e   f5 75      uu
+	ljmp	X0bce		; 1510   02 0b ce   ..N
+;
+X1513:	clr	a		; 1513   e4         d
+	mov	SADDR,a		; 1514   f5 a9      u)
+	mov	EIPH1,#0x80	; 1516   75 ff 80   u..
+	mov	r7,#0x2		; 1519   7f 02      ..
+	lcall	X195e		; 151b   12 19 5e   ..^
+	mov	EIP,#0x6	; 151e   75 ef 06   uo.
+	clr	ea		; 1521   c2 af      B/
+	mov	CKEN,#0xde	; 1523   75 97 de   u.^
+	mov	CKEN,#0xad	; 1526   75 97 ad   u.-
+	mov	CAPCON3,#0xfb	; 1529   75 f1 fb   uq{
+	mov	IAPTRG,#0x2	; 152c   75 a4 02   u$.
+	mov	PWM2H,#0xff	; 152f   75 d4 ff   uT.
+	mov	P0,#0xff	; 1532   75 80 ff   u..
+	mov	EIP1,#0xc8	; 1535   75 fe c8   u~H
+	clr	a		; 1538   e4         d
+	mov	0fdh,a		; 1539   f5 fd      u}
+	mov	P1,a		; 153b   f5 90      u.
+	mov	CAPCON4,#0x77	; 153d   75 f2 77   urw
+	mov	IAPUEN,#0x77	; 1540   75 a5 77   u%w
+	mov	PWM3H,#0x7f	; 1543   75 d5 7f   uU.
+	mov	P2,#0x1		; 1546   75 a0 01   u .
+	mov	IAPAL,#0x1	; 1549   75 a6 01   u&.
+	mov	ADCCON1,a	; 154c   f5 e1      ua
+X154e:	mov	ADCCON2,#0x1	; 154e   75 e2 01   ub.
+	mov	ADCDLY,#0x40	; 1551   75 e3 40   uc@
+	mov	AINDIDS,#0x5	; 1554   75 f6 05   uv.
+	mov	CKCON,#0x1	; 1557   75 8e 01   u..
+	clr	tf0		; 155a   c2 8d      B.
+	clr	tf1		; 155c   c2 8f      B.
+	clr	tr0		; 155e   c2 8c      B.
+	clr	tr1		; 1560   c2 8e      B.
+	mov	TMOD,#0x99	; 1562   75 89 99   u..
+	mov	TL0,a		; 1565   f5 8a      u.
+	mov	TH0,a		; 1567   f5 8c      u.
+	mov	TL1,a		; 1569   f5 8b      u.
+	mov	TH1,a		; 156b   f5 8d      u.
+	mov	RCMP2L,#0xfc	; 156d   75 ca fc   uJ|
+	mov	T2CON,#0xc	; 1570   75 c8 0c   uH.
+	mov	SFRS,#0x4	; 1573   75 91 04   u..
+	mov	TCON,#0x41	; 1576   75 88 41   u.A
+	setb	px0		; 1579   d2 b8      R8
+	setb	ex0		; 157b   d2 a8      R(
+	mov	I2ADDR,#0x57	; 157d   75 c1 57   uAW
+	mov	I2ADDR,#0x80	; 1580   75 c1 80   uA.
+	mov	C1L,a		; 1583   f5 e6      uf
+	mov	PWMCON0,#0x40	; 1585   75 d8 40   uX@
+	mov	PWMPL,#0x8	; 1588   75 d9 08   uY.
+	mov	PMEN,#0xff	; 158b   75 fb ff   u{.
+	mov	PMD,#0xff	; 158e   75 fc ff   u|.
+	mov	EIPH,#0x82	; 1591   75 f7 82   uw.
+	mov	PWM0L,#0x42	; 1594   75 da 42   uZB
+	mov	PWMPH,#0x8	; 1597   75 d1 08   uQ.
+	mov	I2DAT,#0x1b	; 159a   75 bc 1b   u<.
+	mov	P1M1,#0xc5	; 159d   75 b3 c5   u3E
+	mov	SADDR_1,#0xb	; 15a0   75 bb 0b   u;.
+	mov	PWMCON1,#0x45	; 15a3   75 df 45   u_E
+	mov	SADEN,#0x1e	; 15a6   75 b9 1e   u9.
+	mov	ADCCON0,#0xc0	; 15a9   75 e8 c0   uh@
+	mov	P0M2,#0x1	; 15ac   75 b2 01   u2.
+	mov	IE,a		; 15af   f5 a8      u(
+	mov	IP,#0x1		; 15b1   75 b8 01   u8.
+	mov	C0L,#0x5	; 15b4   75 e4 05   ud.
+	mov	SCON,#0x10	; 15b7   75 98 10   u..
+	cpl	p0.1		; 15ba   b2 81      2.
+	mov	r7,#0x2		; 15bc   7f 02      ..
+	lcall	X195e		; 15be   12 19 5e   ..^
+	cpl	p0.1		; 15c1   b2 81      2.
+	ret			; 15c3   22         "
+;
+X15c4:	clr	22h.3		; 15c4   c2 13      B.
+	clr	a		; 15c6   e4         d
+	mov	rb3r4,a		; 15c7   f5 1c      u.
+	mov	rb3r5,a		; 15c9   f5 1d      u.
+	mov	r5,a		; 15cb   fd         }
+	mov	44h,a		; 15cc   f5 44      uD
+X15ce:	jnb	22h.3,X15d4	; 15ce   30 13 03   0..
+	ljmp	X166f		; 15d1   02 16 6f   ..o
+;
+X15d4:	clr	a		; 15d4   e4         d
+	mov	rb3r4,a		; 15d5   f5 1c      u.
+	mov	rb3r5,a		; 15d7   f5 1d      u.
+X15d9:	jb	ri,X15f4	; 15d9   20 98 18    ..
+	mov	CKEN,#0xa5	; 15dc   75 97 a5   u.%
+	inc	rb3r5		; 15df   05 1d      ..
+	mov	a,rb3r5		; 15e1   e5 1d      e.
+	jnz	X15e7		; 15e3   70 02      p.
+	inc	rb3r4		; 15e5   05 1c      ..
+X15e7:	mov	a,rb3r4		; 15e7   e5 1c      e.
+	setb	c		; 15e9   d3         S
+	subb	a,#0xa0		; 15ea   94 a0      . 
+	clr	a		; 15ec   e4         d
+	subb	a,#0x0		; 15ed   94 00      ..
+	jc	X15d9		; 15ef   40 e8      @h
+	mov	r7,#0x40	; 15f1   7f 40      .@
+	ret			; 15f3   22         "
+;
+X15f4:	clr	ri		; 15f4   c2 98      B.
+	mov	r7,SBUF		; 15f6   af 99      /.
+	cpl	p0.1		; 15f8   b2 81      2.
+	mov	a,#0x40		; 15fa   74 40      t@
+	add	a,r5		; 15fc   2d         -
+	mov	DPL,a		; 15fd   f5 82      u.
+	clr	a		; 15ff   e4         d
+	addc	a,#0x0		; 1600   34 00      4.
+	mov	DPH,a		; 1602   f5 83      u.
+	mov	a,r7		; 1604   ef         o
+X1605:	movx	@dptr,a		; 1605   f0         p
+	mov	dptr,#X0043	; 1606   90 00 43   ..C
+	movx	a,@dptr		; 1609   e0         `
+	mov	r6,a		; 160a   fe         ~
+	add	a,#0x3		; 160b   24 03      $.
+	mov	r3,a		; 160d   fb         {
+	clr	a		; 160e   e4         d
+	rlc	a		; 160f   33         3
+	mov	r2,a		; 1610   fa         z
+	mov	a,r5		; 1611   ed         m
+	mov	DPH,#0x0	; 1612   75 83 00   u..
+	cjne	a,rb0r3,X1637	; 1615   b5 03 1f   5..
+	mov	a,DPH		; 1618   e5 83      e.
+	cjne	a,rb0r2,X1637	; 161a   b5 02 1a   5..
+	setb	22h.3		; 161d   d2 13      R.
+	mov	a,#0x40		; 161f   74 40      t@
+	add	a,r5		; 1621   2d         -
+	mov	DPL,a		; 1622   f5 82      u.
+	clr	a		; 1624   e4         d
+	addc	a,#0x0		; 1625   34 00      4.
+	mov	DPH,a		; 1627   f5 83      u.
+	movx	a,@dptr		; 1629   e0         `
+	cpl	a		; 162a   f4         t
+	xrl	a,44h		; 162b   65 44      eD
+	jz	X1632		; 162d   60 03      `.
+	mov	r7,#0x80	; 162f   7f 80      ..
+	ret			; 1631   22         "
+;
+X1632:	mov	a,r6		; 1632   ee         n
+	add	a,#0x3		; 1633   24 03      $.
+	mov	r7,a		; 1635   ff         .
+	ret			; 1636   22         "
+;
+X1637:	mov	a,r5		; 1637   ed         m
+	clr	c		; 1638   c3         C
+	subb	a,#0x33		; 1639   94 33      .3
+	jc	X1641		; 163b   40 04      @.
+	setb	22h.3		; 163d   d2 13      R.
+	sjmp	X15ce		; 163f   80 8d      ..
+;
+X1641:	mov	a,r5		; 1641   ed         m
+	clr	c		; 1642   c3         C
+	subb	a,#0x2		; 1643   94 02      ..
+	jc	X1656		; 1645   40 0f      @.
+	mov	a,#0x40		; 1647   74 40      t@
+	add	a,r5		; 1649   2d         -
+	mov	DPL,a		; 164a   f5 82      u.
+	clr	a		; 164c   e4         d
+	addc	a,#0x0		; 164d   34 00      4.
+	mov	DPH,a		; 164f   f5 83      u.
+	movx	a,@dptr		; 1651   e0         `
+	add	a,44h		; 1652   25 44      %D
+	mov	44h,a		; 1654   f5 44      uD
+X1656:	mov	a,r5		; 1656   ed         m
+	clr	c		; 1657   c3         C
+	subb	a,#0x2		; 1658   94 02      ..
+	jc	X166b		; 165a   40 0f      @.
+	mov	dptr,#X0040	; 165c   90 00 40   ..@
+	movx	a,@dptr		; 165f   e0         `
+	cjne	a,#0xff,X1668	; 1660   b4 ff 05   4..
+	inc	dptr		; 1663   a3         #
+	movx	a,@dptr		; 1664   e0         `
+	cpl	a		; 1665   f4         t
+	jz	X166b		; 1666   60 03      `.
+X1668:	mov	r7,#0xc0	; 1668   7f c0      .@
+	ret			; 166a   22         "
+;
+X166b:	inc	r5		; 166b   0d         .
+	ljmp	X15ce		; 166c   02 15 ce   ..N
+;
+X166f:	mov	r7,#0xc0	; 166f   7f c0      .@
+	ret			; 1671   22         "
+;
+X1672:	mov	rb3r4,r6	; 1672   8e 1c      ..
+	mov	rb3r5,r7	; 1674   8f 1d      ..
+	mov	a,rb3r4		; 1676   e5 1c      e.
+	clr	c		; 1678   c3         C
+	subb	a,64h		; 1679   95 64      .d
+	jc	X16c2		; 167b   40 45      @E
+	mov	a,64h		; 167d   e5 64      ed
+	mov	r6,a		; 167f   fe         ~
+	mov	a,rb3r5		; 1680   e5 1d      e.
+	subb	a,#0x0		; 1682   94 00      ..
+	mov	rb3r7,a		; 1684   f5 1f      u.
+	mov	a,rb3r4		; 1686   e5 1c      e.
+	subb	a,r6		; 1688   9e         .
+	mov	rb3r6,a		; 1689   f5 1e      u.
+	mov	a,5ah		; 168b   e5 5a      eZ
+	mov	r1,a		; 168d   f9         y
+	mov	a,rb3r6		; 168e   e5 1e      e.
+	mov	B,r1		; 1690   89 f0      .p
+	mul	ab		; 1692   a4         $
+	mov	r2,a		; 1693   fa         z
+	mov	a,rb3r7		; 1694   e5 1f      e.
+	mov	B,r1		; 1696   89 f0      .p
+	mul	ab		; 1698   a4         $
+	add	a,#0x0		; 1699   24 00      $.
+	mov	r3,a		; 169b   fb         {
+	mov	a,B		; 169c   e5 f0      ep
+	addc	a,r2		; 169e   3a         :
+	mov	r2,a		; 169f   fa         z
+	mov	a,rb3r6		; 16a0   e5 1e      e.
+	mov	r1,5bh		; 16a2   a9 5b      )[
+	mov	B,r1		; 16a4   89 f0      .p
+	mul	ab		; 16a6   a4         $
+	add	a,r3		; 16a7   2b         +
+	mov	r3,a		; 16a8   fb         {
+	mov	a,B		; 16a9   e5 f0      ep
+X16ab:	addc	a,r2		; 16ab   3a         :
+	mov	r2,a		; 16ac   fa         z
+	mov	a,rb3r7		; 16ad   e5 1f      e.
+	mov	B,r1		; 16af   89 f0      .p
+	mul	ab		; 16b1   a4         $
+	mov	a,B		; 16b2   e5 f0      ep
+	mov	r6,#0x0		; 16b4   7e 00      ~.
+	add	a,r3		; 16b6   2b         +
+	mov	r5,a		; 16b7   fd         }
+	mov	a,r6		; 16b8   ee         n
+	addc	a,r2		; 16b9   3a         :
+	mov	r4,a		; 16ba   fc         |
+	mov	a,6ah		; 16bb   e5 6a      ej
+	jnb	acc.0,X1705	; 16bd   30 e0 45   0`E
+	sjmp	X170f		; 16c0   80 4d      .M
+;
+X16c2:	mov	a,64h		; 16c2   e5 64      ed
+	mov	r6,a		; 16c4   fe         ~
+	clr	c		; 16c5   c3         C
+	clr	a		; 16c6   e4         d
+	subb	a,rb3r5		; 16c7   95 1d      ..
+	mov	rb3r7,a		; 16c9   f5 1f      u.
+	mov	a,r6		; 16cb   ee         n
+	subb	a,rb3r4		; 16cc   95 1c      ..
+	mov	rb3r6,a		; 16ce   f5 1e      u.
+	mov	a,62h		; 16d0   e5 62      eb
+	mov	r1,a		; 16d2   f9         y
+	mov	a,rb3r6		; 16d3   e5 1e      e.
+	mov	B,r1		; 16d5   89 f0      .p
+	mul	ab		; 16d7   a4         $
+	mov	r4,a		; 16d8   fc         |
+	mov	a,rb3r7		; 16d9   e5 1f      e.
+	mov	B,r1		; 16db   89 f0      .p
+	mul	ab		; 16dd   a4         $
+	add	a,#0x0		; 16de   24 00      $.
+	mov	r5,a		; 16e0   fd         }
+	mov	a,B		; 16e1   e5 f0      ep
+	addc	a,r4		; 16e3   3c         <
+	mov	r4,a		; 16e4   fc         |
+X16e5:	mov	a,rb3r6		; 16e5   e5 1e      e.
+	mov	r1,63h		; 16e7   a9 63      )c
+	mov	B,r1		; 16e9   89 f0      .p
+	mul	ab		; 16eb   a4         $
+	add	a,r5		; 16ec   2d         -
+	mov	r5,a		; 16ed   fd         }
+	mov	a,B		; 16ee   e5 f0      ep
+	addc	a,r4		; 16f0   3c         <
+	mov	r4,a		; 16f1   fc         |
+	mov	a,rb3r7		; 16f2   e5 1f      e.
+	mov	B,r1		; 16f4   89 f0      .p
+	mul	ab		; 16f6   a4         $
+	mov	a,B		; 16f7   e5 f0      ep
+	mov	r6,#0x0		; 16f9   7e 00      ~.
+	add	a,r5		; 16fb   2d         -
+	mov	r5,a		; 16fc   fd         }
+	mov	a,r6		; 16fd   ee         n
+	addc	a,r4		; 16fe   3c         <
+	mov	r4,a		; 16ff   fc         |
+	mov	a,6ah		; 1700   e5 6a      ej
+	jnb	acc.0,X170f	; 1702   30 e0 0a   0`.
+X1705:	mov	a,30h		; 1705   e5 30      e0
+	add	a,r5		; 1707   2d         -
+	mov	r5,a		; 1708   fd         }
+	mov	a,2fh		; 1709   e5 2f      e/
+	addc	a,r4		; 170b   3c         <
+	mov	r4,a		; 170c   fc         |
+	sjmp	X1718		; 170d   80 09      ..
+;
+X170f:	clr	c		; 170f   c3         C
+	mov	a,30h		; 1710   e5 30      e0
+	subb	a,r5		; 1712   9d         .
+	mov	r5,a		; 1713   fd         }
+	mov	a,2fh		; 1714   e5 2f      e/
+	subb	a,r4		; 1716   9c         .
+	mov	r4,a		; 1717   fc         |
+X1718:	mov	r7,rb0r5	; 1718   af 05      /.
+	mov	r6,rb0r4	; 171a   ae 04      ..
+	ret			; 171c   22         "
+;
+X171d:	push	ACC		; 171d   c0 e0      @`
+	push	DPH		; 171f   c0 83      @.
+	push	DPL		; 1721   c0 82      @.
+	push	PSW		; 1723   c0 d0      @P
+	mov	PSW,#0x0	; 1725   75 d0 00   uP.
+	push	rb0r5		; 1728   c0 05      @.
+	push	rb0r6		; 172a   c0 06      @.
+	push	rb0r7		; 172c   c0 07      @.
+	clr	a		; 172e   e4         d
+	mov	r6,a		; 172f   fe         ~
+	mov	a,P0		; 1730   e5 80      e.
+	anl	a,#0xc8		; 1732   54 c8      TH
+	mov	r5,a		; 1734   fd         }
+X1735:	mov	a,r6		; 1735   ee         n
+	setb	c		; 1736   d3         S
+	subb	a,#0x2		; 1737   94 02      ..
+	jnc	X1748		; 1739   50 0d      P.
+	mov	a,P0		; 173b   e5 80      e.
+	anl	a,#0xc8		; 173d   54 c8      TH
+	mov	r7,a		; 173f   ff         .
+	cjne	a,rb0r5,X1744	; 1740   b5 05 01   5..
+	inc	r6		; 1743   0e         .
+X1744:	mov	r5,rb0r7	; 1744   ad 07      -.
+	sjmp	X1735		; 1746   80 ed      .m
+;
+X1748:	mov	0fdh,r7		; 1748   8f fd      .}
+	clr	a		; 174a   e4         d
+	mov	c,p0.6		; 174b   a2 86      ".
+	mov	acc.0,c		; 174d   92 e0      .`
+	mov	c,p0.3		; 174f   a2 83      ".
+	mov	acc.1,c		; 1751   92 e1      .a
+	mov	c,p0.7		; 1753   a2 87      ".
+	mov	acc.2,c		; 1755   92 e2      .b
+	mov	r6,a		; 1757   fe         ~
+	xrl	a,#0x7		; 1758   64 07      d.
+	jz	X1790		; 175a   60 34      `4
+	mov	a,r6		; 175c   ee         n
+	jz	X1790		; 175d   60 31      `1
+	jnb	21h.3,X176f	; 175f   30 0b 0d   0..
+	mov	dptr,#X199a	; 1762   90 19 9a   ...
+	movc	a,@a+dptr	; 1765   93         .
+	mov	r7,a		; 1766   ff         .
+	mov	a,r6		; 1767   ee         n
+	mov	dptr,#X19a1	; 1768   90 19 a1   ..!
+	movc	a,@a+dptr	; 176b   93         .
+	mov	r5,a		; 176c   fd         }
+	sjmp	X177b		; 176d   80 0c      ..
+;
+X176f:	mov	a,r6		; 176f   ee         n
+	mov	dptr,#X19a8	; 1770   90 19 a8   ..(
+	movc	a,@a+dptr	; 1773   93         .
+	mov	r7,a		; 1774   ff         .
+	mov	a,r6		; 1775   ee         n
+	mov	dptr,#X19af	; 1776   90 19 af   ../
+	movc	a,@a+dptr	; 1779   93         .
+	mov	r5,a		; 177a   fd         }
+X177b:	mov	PWM3H,#0x7f	; 177b   75 d5 7f   uU.
+	mov	a,P1		; 177e   e5 90      e.
+	swap	a		; 1780   c4         D
+	anl	a,#0xf		; 1781   54 0f      T.
+	orl	a,r7		; 1783   4f         O
+	anl	a,#0x7		; 1784   54 07      T.
+	xrl	a,#0x7		; 1786   64 07      d.
+	jz	X1793		; 1788   60 09      `.
+	mov	P1,r5		; 178a   8d 90      ..
+	mov	PWM3H,r7	; 178c   8f d5      .U
+	sjmp	X1796		; 178e   80 06      ..
+;
+X1790:	mov	PWM3H,#0x7f	; 1790   75 d5 7f   uU.
+X1793:	mov	P1,#0x0		; 1793   75 90 00   u..
+X1796:	pop	rb0r7		; 1796   d0 07      P.
+	pop	rb0r6		; 1798   d0 06      P.
+	pop	rb0r5		; 179a   d0 05      P.
+	pop	PSW		; 179c   d0 d0      PP
+	pop	DPL		; 179e   d0 82      P.
+	pop	DPH		; 17a0   d0 83      P.
+	pop	ACC		; 17a2   d0 e0      P`
+	reti			; 17a4   32         2
+;
+X17a5:	cjne	r4,#0x0,X17b3	; 17a5   bc 00 0b   <..
+	cjne	r6,#0x0,X17d4	; 17a8   be 00 29   >.)
+	mov	a,r7		; 17ab   ef         o
+	mov	B,r5		; 17ac   8d f0      .p
+	div	ab		; 17ae   84         .
+	mov	r7,a		; 17af   ff         .
+	mov	r5,B		; 17b0   ad f0      -p
+	ret			; 17b2   22         "
+;
+X17b3:	clr	a		; 17b3   e4         d
+	xch	a,r4		; 17b4   cc         L
+	mov	r0,a		; 17b5   f8         x
+	mov	B,#0x8		; 17b6   75 f0 08   up.
+X17b9:	mov	a,r7		; 17b9   ef         o
+	add	a,r7		; 17ba   2f         /
+	mov	r7,a		; 17bb   ff         .
+	mov	a,r6		; 17bc   ee         n
+	rlc	a		; 17bd   33         3
+	mov	r6,a		; 17be   fe         ~
+	mov	a,r4		; 17bf   ec         l
+	rlc	a		; 17c0   33         3
+	mov	r4,a		; 17c1   fc         |
+	mov	a,r6		; 17c2   ee         n
+	subb	a,r5		; 17c3   9d         .
+	mov	a,r4		; 17c4   ec         l
+	subb	a,r0		; 17c5   98         .
+	jc	X17cd		; 17c6   40 05      @.
+	mov	r4,a		; 17c8   fc         |
+	mov	a,r6		; 17c9   ee         n
+	subb	a,r5		; 17ca   9d         .
+	mov	r6,a		; 17cb   fe         ~
+	inc	r7		; 17cc   0f         .
+X17cd:	djnz	B,X17b9		; 17cd   d5 f0 e9   Upi
+	clr	a		; 17d0   e4         d
+	xch	a,r6		; 17d1   ce         N
+	mov	r5,a		; 17d2   fd         }
+	ret			; 17d3   22         "
+;
+X17d4:	mov	a,r5		; 17d4   ed         m
+	mov	r0,a		; 17d5   f8         x
+	mov	B,a		; 17d6   f5 f0      up
+	mov	a,r6		; 17d8   ee         n
+	div	ab		; 17d9   84         .
+	jb	ov,X17f9	; 17da   20 d2 1c    R.
+	mov	r6,a		; 17dd   fe         ~
+	mov	r5,B		; 17de   ad f0      -p
+	mov	B,#0x8		; 17e0   75 f0 08   up.
+X17e3:	mov	a,r7		; 17e3   ef         o
+	add	a,r7		; 17e4   2f         /
+	mov	r7,a		; 17e5   ff         .
+	mov	a,r5		; 17e6   ed         m
+	rlc	a		; 17e7   33         3
+	mov	r5,a		; 17e8   fd         }
+	jc	X17f2		; 17e9   40 07      @.
+	subb	a,r0		; 17eb   98         .
+	jnc	X17f4		; 17ec   50 06      P.
+	djnz	B,X17e3		; 17ee   d5 f0 f2   Upr
+	ret			; 17f1   22         "
+;
+X17f2:	clr	c		; 17f2   c3         C
+	subb	a,r0		; 17f3   98         .
+X17f4:	mov	r5,a		; 17f4   fd         }
+	inc	r7		; 17f5   0f         .
+	djnz	B,X17e3		; 17f6   d5 f0 ea   Upj
+X17f9:	ret			; 17f9   22         "
+;
+X17fa:	xch	a,r7		; 17fa   cf         O
+	cpl	a		; 17fb   f4         t
+	xch	a,r7		; 17fc   cf         O
+	xch	a,r6		; 17fd   ce         N
+	cpl	a		; 17fe   f4         t
+X17ff:	xch	a,r6		; 17ff   ce         N
+	xch	a,r5		; 1800   cd         M
+	cpl	a		; 1801   f4         t
+	xch	a,r5		; 1802   cd         M
+	xch	a,r4		; 1803   cc         L
+	cpl	a		; 1804   f4         t
+	xch	a,r4		; 1805   cc         L
+	ret			; 1806   22         "
+;
+	clr	c		; 1807   c3         C
+	clr	a		; 1808   e4         d
+	subb	a,r7		; 1809   9f         .
+	mov	r7,a		; 180a   ff         .
+	clr	a		; 180b   e4         d
+	subb	a,r6		; 180c   9e         .
+	mov	r6,a		; 180d   fe         ~
+	clr	a		; 180e   e4         d
+	subb	a,r5		; 180f   9d         .
+	mov	r5,a		; 1810   fd         }
+	clr	a		; 1811   e4         d
+	subb	a,r4		; 1812   9c         .
+	mov	r4,a		; 1813   fc         |
+	ret			; 1814   22         "
+;
+X1815:	mov	a,r0		; 1815   e8         h
+	jz	X1828		; 1816   60 10      `.
+X1818:	mov	a,r4		; 1818   ec         l
+	mov	c,acc.7		; 1819   a2 e7      "g
+	rrc	a		; 181b   13         .
+	mov	r4,a		; 181c   fc         |
+	mov	a,r5		; 181d   ed         m
+	rrc	a		; 181e   13         .
+	mov	r5,a		; 181f   fd         }
+	mov	a,r6		; 1820   ee         n
+	rrc	a		; 1821   13         .
+	mov	r6,a		; 1822   fe         ~
+	mov	a,r7		; 1823   ef         o
+	rrc	a		; 1824   13         .
+	mov	r7,a		; 1825   ff         .
+	djnz	r0,X1818	; 1826   d8 f0      Xp
+X1828:	ret			; 1828   22         "
+;
+X1829:	mov	dptr,#X199b	; 1829   90 19 9b   ...
+	clr	a		; 182c   e4         d
+	movc	a,@a+dptr	; 182d   93         .
+	mov	PWM3H,a		; 182e   f5 d5      uU
+	mov	dptr,#X19a2	; 1830   90 19 a2   .."
+	clr	a		; 1833   e4         d
+	movc	a,@a+dptr	; 1834   93         .
+	mov	P1,a		; 1835   f5 90      u.
+	clr	a		; 1837   e4         d
+	mov	r5,a		; 1838   fd         }
+	mov	r4,a		; 1839   fc         |
+X183a:	clr	c		; 183a   c3         C
+	mov	a,r5		; 183b   ed         m
+	subb	a,r7		; 183c   9f         .
+	mov	a,r4		; 183d   ec         l
+	subb	a,r6		; 183e   9e         .
+	jnc	X1848		; 183f   50 07      P.
+	inc	r5		; 1841   0d         .
+	cjne	r5,#0x0,X1846	; 1842   bd 00 01   =..
+	inc	r4		; 1845   0c         .
+X1846:	sjmp	X183a		; 1846   80 f2      .r
+;
+X1848:	mov	PWM3H,#0x7f	; 1848   75 d5 7f   uU.
+	clr	a		; 184b   e4         d
+	mov	P1,a		; 184c   f5 90      u.
+	mov	r4,a		; 184e   fc         |
+	mov	r5,a		; 184f   fd         }
+X1850:	clr	c		; 1850   c3         C
+	mov	a,r5		; 1851   ed         m
+	subb	a,r7		; 1852   9f         .
+	mov	a,r4		; 1853   ec         l
+	subb	a,r6		; 1854   9e         .
+	jnc	X185e		; 1855   50 07      P.
+	inc	r5		; 1857   0d         .
+	cjne	r5,#0x0,X185c	; 1858   bd 00 01   =..
+	inc	r4		; 185b   0c         .
+X185c:	sjmp	X1850		; 185c   80 f2      .r
+;
+X185e:	mov	dptr,#X199c	; 185e   90 19 9c   ...
+	clr	a		; 1861   e4         d
+	movc	a,@a+dptr	; 1862   93         .
+	mov	PWM3H,a		; 1863   f5 d5      uU
+	mov	dptr,#X19a3	; 1865   90 19 a3   ..#
+	clr	a		; 1868   e4         d
+	movc	a,@a+dptr	; 1869   93         .
+	mov	P1,a		; 186a   f5 90      u.
+	clr	a		; 186c   e4         d
+	mov	r4,a		; 186d   fc         |
+	mov	r5,a		; 186e   fd         }
+X186f:	clr	c		; 186f   c3         C
+	mov	a,r5		; 1870   ed         m
+	subb	a,r7		; 1871   9f         .
+	mov	a,r4		; 1872   ec         l
+	subb	a,r6		; 1873   9e         .
+	jnc	X187d		; 1874   50 07      P.
+	inc	r5		; 1876   0d         .
+	cjne	r5,#0x0,X187b	; 1877   bd 00 01   =..
+	inc	r4		; 187a   0c         .
+X187b:	sjmp	X186f		; 187b   80 f2      .r
+;
+X187d:	mov	PWM3H,#0x7f	; 187d   75 d5 7f   uU.
+	clr	a		; 1880   e4         d
+	mov	P1,a		; 1881   f5 90      u.
+	mov	r4,a		; 1883   fc         |
+	mov	r5,a		; 1884   fd         }
+X1885:	clr	c		; 1885   c3         C
+	mov	a,r5		; 1886   ed         m
+	subb	a,r7		; 1887   9f         .
+	mov	a,r4		; 1888   ec         l
+	subb	a,r6		; 1889   9e         .
+	jnc	X1893		; 188a   50 07      P.
+	inc	r5		; 188c   0d         .
+	cjne	r5,#0x0,X1891	; 188d   bd 00 01   =..
+	inc	r4		; 1890   0c         .
+X1891:	sjmp	X1885		; 1891   80 f2      .r
+;
+X1893:	ret			; 1893   22         "
+;
+X1894:	setb	22h.0		; 1894   d2 10      R.
+	cpl	p0.1		; 1896   b2 81      2.
+	mov	r7,#0x0		; 1898   7f 00      ..
+	mov	r6,#0x1c	; 189a   7e 1c      ~.
+	lcall	X18f3		; 189c   12 18 f3   ..s
+	clr	22h.0		; 189f   c2 10      B.
+	cpl	p0.1		; 18a1   b2 81      2.
+	clr	a		; 18a3   e4         d
+	mov	rb3r4,a		; 18a4   f5 1c      u.
+X18a6:	clr	a		; 18a6   e4         d
+	add	a,rb3r4		; 18a7   25 1c      %.
+	mov	r7,a		; 18a9   ff         .
+	clr	a		; 18aa   e4         d
+	addc	a,#0x1c		; 18ab   34 1c      4.
+	mov	r6,a		; 18ad   fe         ~
+	lcall	X19e4		; 18ae   12 19 e4   ..d
+	cjne	r7,#0xff,X1894	; 18b1   bf ff e0   ?.`
+	cpl	p0.1		; 18b4   b2 81      2.
+	inc	rb3r4		; 18b6   05 1c      ..
+	mov	a,rb3r4		; 18b8   e5 1c      e.
+	clr	c		; 18ba   c3         C
+	subb	a,#0xff		; 18bb   94 ff      ..
+	jc	X18a6		; 18bd   40 e7      @g
+	setb	22h.0		; 18bf   d2 10      R.
+	mov	rb3r5,#0x0	; 18c1   75 1d 00   u..
+	mov	rb3r6,#0x0	; 18c4   75 1e 00   u..
+	clr	a		; 18c7   e4         d
+	mov	rb3r4,a		; 18c8   f5 1c      u.
+X18ca:	clr	a		; 18ca   e4         d
+	add	a,rb3r4		; 18cb   25 1c      %.
+	mov	r7,a		; 18cd   ff         .
+	clr	a		; 18ce   e4         d
+	addc	a,#0x1c		; 18cf   34 1c      4.
+	mov	r6,a		; 18d1   fe         ~
+	mov	DPL,rb3r6	; 18d2   85 1e 82   ...
+	mov	DPH,rb3r5	; 18d5   85 1d 83   ...
+	movx	a,@dptr		; 18d8   e0         `
+	mov	r5,a		; 18d9   fd         }
+	lcall	X1927		; 18da   12 19 27   ..'
+	cpl	p0.1		; 18dd   b2 81      2.
+	inc	rb3r6		; 18df   05 1e      ..
+	mov	a,rb3r6		; 18e1   e5 1e      e.
+	jnz	X18e7		; 18e3   70 02      p.
+	inc	rb3r5		; 18e5   05 1d      ..
+X18e7:	inc	rb3r4		; 18e7   05 1c      ..
+	mov	a,rb3r4		; 18e9   e5 1c      e.
+	clr	c		; 18eb   c3         C
+	subb	a,#0x3c		; 18ec   94 3c      .<
+	jc	X18ca		; 18ee   40 da      @Z
+	clr	22h.0		; 18f0   c2 10      B.
+	ret			; 18f2   22         "
+;
+X18f3:	mov	c,ea		; 18f3   a2 af      "/
+	mov	22h.3,c		; 18f5   92 13      ..
+	jnb	22h.0,X1926	; 18f7   30 10 2c   0.,
+	mov	a,r7		; 18fa   ef         o
+	jnz	X1900		; 18fb   70 03      p.
+	mov	a,r6		; 18fd   ee         n
+	xrl	a,#0x1c		; 18fe   64 1c      d.
+X1900:	jnz	X1926		; 1900   70 24      p$
+	clr	ea		; 1902   c2 af      B/
+	mov	EIPH1,#0x80	; 1904   75 ff 80   u..
+	mov	EIP,#0x2	; 1907   75 ef 02   uo.
+	mov	DPL,r7		; 190a   8f 82      ..
+	mov	DPH,r6		; 190c   8e 83      ..
+	mov	IPH,#0xa5	; 190e   75 b7 a5   u7%
+	mov	IPH,#0xf1	; 1911   75 b7 f1   u7q
+	orl	WKCON,#0x3	; 1914   43 8f 03   C..
+	mov	EIPH1,#0x80	; 1917   75 ff 80   u..
+	mov	EIP,#0x2	; 191a   75 ef 02   uo.
+	clr	a		; 191d   e4         d
+	movx	@dptr,a		; 191e   f0         p
+	anl	WKCON,#0xfc	; 191f   53 8f fc   S.|
+	mov	c,22h.3		; 1922   a2 13      ".
+	mov	ea,c		; 1924   92 af      ./
+X1926:	ret			; 1926   22         "
+;
+X1927:	mov	c,ea		; 1927   a2 af      "/
+	mov	22h.3,c		; 1929   92 13      ..
+	jnb	22h.0,X1952	; 192b   30 10 24   0.$
+	clr	ea		; 192e   c2 af      B/
+	mov	EIPH1,#0x80	; 1930   75 ff 80   u..
+	mov	EIP,#0x2	; 1933   75 ef 02   uo.
+	mov	DPL,r7		; 1936   8f 82      ..
+	mov	DPH,r6		; 1938   8e 83      ..
+	mov	IPH,#0xa5	; 193a   75 b7 a5   u7%
+	mov	IPH,#0xf1	; 193d   75 b7 f1   u7q
+	orl	WKCON,#0x1	; 1940   43 8f 01   C..
+	mov	EIPH1,#0x80	; 1943   75 ff 80   u..
+	mov	EIP,#0x2	; 1946   75 ef 02   uo.
+	mov	a,r5		; 1949   ed         m
+	movx	@dptr,a		; 194a   f0         p
+	anl	WKCON,#0xfe	; 194b   53 8f fe   S.~
+	mov	c,22h.3		; 194e   a2 13      ".
+	mov	ea,c		; 1950   92 af      ./
+X1952:	ret			; 1952   22         "
+;
+X1953:	inc	dptr		; 1953   a3         #
+	movx	@dptr,a		; 1954   f0         p
+	add	a,44h		; 1955   25 44      %D
+	mov	44h,a		; 1957   f5 44      uD
+	cpl	a		; 1959   f4         t
+	inc	dptr		; 195a   a3         #
+	movx	@dptr,a		; 195b   f0         p
+	mov	r7,#0x1		; 195c   7f 01      ..
+X195e:	clr	a		; 195e   e4         d
+	mov	r6,a		; 195f   fe         ~
+X1960:	mov	a,r6		; 1960   ee         n
+	clr	c		; 1961   c3         C
+	subb	a,r7		; 1962   9f         .
+	jnc	X1976		; 1963   50 11      P.
+	clr	a		; 1965   e4         d
+	mov	r5,a		; 1966   fd         }
+	mov	r4,a		; 1967   fc         |
+X1968:	inc	r5		; 1968   0d         .
+	cjne	r5,#0x0,X196d	; 1969   bd 00 01   =..
+	inc	r4		; 196c   0c         .
+X196d:	cjne	r4,#0xa,X1968	; 196d   bc 0a f8   <.x
+	cjne	r5,#0x8c,X1968	; 1970   bd 8c f5   =.u
+	inc	r6		; 1973   0e         .
+	sjmp	X1960		; 1974   80 ea      .j
+;
+X1976:	ret			; 1976   22         "
+;
+X1977:	push	PSW		; 1977   c0 d0      @P
+	jbc	tf0,X1987	; 1979   10 8d 0b   ...
+	mov	5eh,TH0		; 197c   85 8c 5e   ..^
+	mov	5fh,TL0		; 197f   85 8a 5f   .._
+	jb	p0.5,X198f	; 1982   20 85 0a    ..
+	setb	22h.2		; 1985   d2 12      R.
+X1987:	mov	TH0,#0x0	; 1987   75 8c 00   u..
+	mov	TL0,#0x0	; 198a   75 8a 00   u..
+	clr	tf0		; 198d   c2 8d      B.
+X198f:	pop	PSW		; 198f   d0 d0      PP
+	reti			; 1991   32         2
+;
+	db	0xc2,0xaf,0x53,0x90,0xc0,0x2		; 1992 B/S.@.
+;
+	org	0x199a
+;
+X199a:	mov	r7,a		; 199a   ff         .
+;
+X199b:	db	0xfb					; 199b {
+X199c:	db	0xfe,0xfb,0xfd,0xfd,0xfe		; 199c ~{}}~
+X19a1:	db	0x0					; 19a1 .
+X19a2:	dw	X1020		; 19a2   10 20      . 
+;
+	db	0x20,0x40				; 19a4  @
+	dw	X1040		; 19a6   10 40      .@
+;
+X19a8:	db	0xff,0xfe,0xfd,0xfd,0xfb,0xfe,0xfb	; 19a8 .~}}{~{
+X19af:	db	0x0,0x40				; 19af .@
+	dw	X1040		; 19b1   10 40      .@
+;
+	db	0x20,0x20,0x10				; 19b3   .
+;
+X19b6:	mov	a,#0x40		; 19b6   74 40      t@
+	add	a,rb2r7		; 19b8   25 17      %.
+	mov	DPL,a		; 19ba   f5 82      u.
+	clr	a		; 19bc   e4         d
+	addc	a,#0x0		; 19bd   34 00      4.
+	mov	DPH,a		; 19bf   f5 83      u.
+	movx	a,@dptr		; 19c1   e0         `
+	mov	r7,a		; 19c2   ff         .
+X19c3:	clr	ti		; 19c3   c2 99      B.
+	mov	SBUF,r7		; 19c5   8f 99      ..
+X19c7:	jnb	ti,X19c7	; 19c7   30 99 fd   0.}
+	clr	ti		; 19ca   c2 99      B.
+	ret			; 19cc   22         "
+;
+X19cd:	mov	a,r4		; 19cd   ec         l
+	mov	B,r7		; 19ce   8f f0      .p
+	mul	ab		; 19d0   a4         $
+	mov	r3,a		; 19d1   fb         {
+	mov	r2,B		; 19d2   aa f0      *p
+	mov	a,r5		; 19d4   ed         m
+	mov	B,r7		; 19d5   8f f0      .p
+	mul	ab		; 19d7   a4         $
+	mov	r7,a		; 19d8   ff         .
+	mov	a,B		; 19d9   e5 f0      ep
+	add	a,r3		; 19db   2b         +
+	mov	r6,a		; 19dc   fe         ~
+	clr	a		; 19dd   e4         d
+	addc	a,r2		; 19de   3a         :
+	mov	r5,a		; 19df   fd         }
+	clr	a		; 19e0   e4         d
+	mov	r4,a		; 19e1   fc         |
+	ret			; 19e2   22         "
+;
+	db	0x22					; 19e3 "
+;
+X19e4:	mov	c,ea		; 19e4   a2 af      "/
+	mov	22h.3,c		; 19e6   92 13      ..
+	clr	ea		; 19e8   c2 af      B/
+	mov	DPL,r7		; 19ea   8f 82      ..
+	mov	DPH,r6		; 19ec   8e 83      ..
+	clr	a		; 19ee   e4         d
+	movc	a,@a+dptr	; 19ef   93         .
+	mov	r7,a		; 19f0   ff         .
+	mov	c,22h.3		; 19f1   a2 13      ".
+	mov	ea,c		; 19f3   92 af      ./
+	ret			; 19f5   22         "
+;
+X19f6:	mov	P1,#0x0		; 19f6   75 90 00   u..
+	anl	PWMPL,#0xbf	; 19f9   53 d9 bf   SY?
+	orl	EIPH1,#0x80	; 19fc   43 ff 80   C..
+	orl	PWMPL,#0x2	; 19ff   43 d9 02   CY.
+	mov	SP,#0x7b	; 1a02   75 81 7b   u.{
+	ljmp	X0476		; 1a05   02 04 76   ..v
+;
+	org	0x1af0
+;
+	db	'ASSV32 07/07/25'			; 1af0
+;
+	mov	r7,a		; 1aff   ff         .
+	nop			; 1b00   00         .
+;
+	db	0x1,0x1,0x2,0x2,0x2,0x2,0x3,0x3		; 1b01 ........
+	db	0x3,0x3,0x3,0x3,0x4,0x4,0x4,0x4		; 1b09 ........
+	db	0x4,0x4,0x4,0x4				; 1b11 ....
+	dw	X0505		; 1b15   05 05      ..
+	dw	X0505		; 1b17   05 05      ..
+	dw	X0505		; 1b19   05 05      ..
+	dw	X0505		; 1b1b   05 05      ..
+	dw	X0505		; 1b1d   05 05      ..
+	dw	X0606		; 1b1f   06 06      ..
+	dw	X0606		; 1b21   06 06      ..
+	dw	X0606		; 1b23   06 06      ..
+	dw	X0606		; 1b25   06 06      ..
+	dw	X0606		; 1b27   06 06      ..
+	dw	X0606		; 1b29   06 06      ..
+	dw	X0707		; 1b2b   07 07      ..
+	dw	X0707		; 1b2d   07 07      ..
+	dw	X0707		; 1b2f   07 07      ..
+	dw	X0707		; 1b31   07 07      ..
+	dw	X0707		; 1b33   07 07      ..
+	dw	X0707		; 1b35   07 07      ..
+	dw	X0707		; 1b37   07 07      ..
+	dw	X0808		; 1b39   08 08      ..
+	dw	X0808		; 1b3b   08 08      ..
+	dw	X0808		; 1b3d   08 08      ..
+	dw	X0808		; 1b3f   08 08      ..
+	dw	X0808		; 1b41   08 08      ..
+	dw	X0808		; 1b43   08 08      ..
+	dw	X0808		; 1b45   08 08      ..
+	dw	X0808		; 1b47   08 08      ..
+	dw	X0909		; 1b49   09 09      ..
+	dw	X0909		; 1b4b   09 09      ..
+	dw	X0909		; 1b4d   09 09      ..
+	dw	X0909		; 1b4f   09 09      ..
+	dw	X0909		; 1b51   09 09      ..
+	dw	X0909		; 1b53   09 09      ..
+	dw	X0909		; 1b55   09 09      ..
+	dw	X0909		; 1b57   09 09      ..
+	dw	X0909		; 1b59   09 09      ..
+	dw	X0a0a		; 1b5b   0a 0a      ..
+	dw	X0a0a		; 1b5d   0a 0a      ..
+	dw	X0a0a		; 1b5f   0a 0a      ..
+	dw	X0a0a		; 1b61   0a 0a      ..
+	dw	X0a0a		; 1b63   0a 0a      ..
+	dw	X0a0a		; 1b65   0a 0a      ..
+	dw	X0a0a		; 1b67   0a 0a      ..
+	dw	X0a0a		; 1b69   0a 0a      ..
+	dw	X0a0a		; 1b6b   0a 0a      ..
+	dw	X0a0a		; 1b6d   0a 0a      ..
+	dw	X0b0b		; 1b6f   0b 0b      ..
+	dw	X0b0b		; 1b71   0b 0b      ..
+	dw	X0b0b		; 1b73   0b 0b      ..
+	dw	X0b0b		; 1b75   0b 0b      ..
+	dw	X0b0b		; 1b77   0b 0b      ..
+	dw	X0b0b		; 1b79   0b 0b      ..
+	dw	X0b0b		; 1b7b   0b 0b      ..
+	dw	X0b0b		; 1b7d   0b 0b      ..
+	dw	X0b0b		; 1b7f   0b 0b      ..
+	dw	X0b0b		; 1b81   0b 0b      ..
+	dw	X0b0b		; 1b83   0b 0b      ..
+	dw	X0c0c		; 1b85   0c 0c      ..
+	dw	X0c0c		; 1b87   0c 0c      ..
+	dw	X0c0c		; 1b89   0c 0c      ..
+	dw	X0c0c		; 1b8b   0c 0c      ..
+	dw	X0c0c		; 1b8d   0c 0c      ..
+	dw	X0c0c		; 1b8f   0c 0c      ..
+	dw	X0c0c		; 1b91   0c 0c      ..
+	dw	X0c0c		; 1b93   0c 0c      ..
+	dw	X0c0c		; 1b95   0c 0c      ..
+	dw	X0c0c		; 1b97   0c 0c      ..
+	dw	X0c0c		; 1b99   0c 0c      ..
+	dw	X0c0c		; 1b9b   0c 0c      ..
+	dw	X0d0d		; 1b9d   0d 0d      ..
+	dw	X0d0d		; 1b9f   0d 0d      ..
+	dw	X0d0d		; 1ba1   0d 0d      ..
+	dw	X0d0d		; 1ba3   0d 0d      ..
+	dw	X0d0d		; 1ba5   0d 0d      ..
+	dw	X0d0d		; 1ba7   0d 0d      ..
+	dw	X0d0d		; 1ba9   0d 0d      ..
+	dw	X0d0d		; 1bab   0d 0d      ..
+	dw	X0d0d		; 1bad   0d 0d      ..
+	dw	X0d0d		; 1baf   0d 0d      ..
+	dw	X0d0d		; 1bb1   0d 0d      ..
+	dw	X0d0d		; 1bb3   0d 0d      ..
+	dw	X0d0d		; 1bb5   0d 0d      ..
+;
+	db	0xe,0xe,0xe,0xe,0xe,0xe,0xe,0xe		; 1bb7 ........
+	db	0xe,0xe,0xe,0xe,0xe,0xe,0xe,0xe		; 1bbf ........
+	db	0xe,0xe,0xe,0xe,0xe,0xe,0xe,0xe		; 1bc7 ........
+	db	0xe,0xe,0xe,0xe,0xf,0xf,0xf,0xf		; 1bcf ........
+	db	0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf		; 1bd7 ........
+	db	0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf		; 1bdf ........
+	db	0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf		; 1be7 ........
+	db	0xf,0xf,0x10,0x10,0x10,0x10,0x10,0x10	; 1bef ........
+	db	0x10,0x10,0x10,0x10,0x10,0x10,0x10,0x10	; 1bf7 ........
+	dw	X105a		; 1bff   10 5a      .Z
+;
+	db	0x3e,0x82				; 1c01 >.
+	dw	X1948		; 1c03   19 48      .H
+;
+	db	0xf0,0x2f,0xff,0x50,0xfa,0xfa,0xff,0xdc	; 1c05 p/.Pzz.\
+	db	0xca,0x73,0x52,0x34,0x68,0x9c,0xdc	; 1c0d JsR4h.\
+	dw	X0a20		; 1c14   0a 20      . 
+;
+	db	0x90,0x0,0x0				; 1c16 ...
+;
+	lcall	X0001		; 1c19   12 00 01   ...
+;
+	db	0x0					; 1c1c .
+	dw	X1400		; 1c1d   14 00      ..
+	dw	X1400		; 1c1f   14 00      ..
+;
+	db	'0000********'				; 1c21
+	dw	X1408		; 1c2d   14 08      ..
+;
+	db	0x19					; 1c2f .
+	db	'MINIMK2*****#'				; 1c30
+	db	0xe3,0x0				; 1c3d c.
+;
+	org	0x1c5e
+;
+	db	0x56					; 1c5e V
+;
+	addc	a,#0xff		; 1c5f   34 ff      4.
+;
+;	Register/Memory Equates
+;
+rb0r2	equ	0x2
+rb0r3	equ	0x3
+rb0r4	equ	0x4
+rb0r5	equ	0x5
+rb0r6	equ	0x6
+rb0r7	equ	0x7
+rb1r0	equ	0x8
+rb1r1	equ	0x9
+rb1r2	equ	0xa
+rb1r3	equ	0xb
+rb1r4	equ	0xc
+rb1r5	equ	0xd
+rb1r6	equ	0xe
+rb1r7	equ	0xf
+rb2r0	equ	0x10
+rb2r1	equ	0x11
+rb2r2	equ	0x12
+rb2r3	equ	0x13
+rb2r4	equ	0x14
+rb2r5	equ	0x15
+rb2r6	equ	0x16
+rb2r7	equ	0x17
+rb3r0	equ	0x18
+rb3r1	equ	0x19
+rb3r2	equ	0x1a
+rb3r3	equ	0x1b
+rb3r4	equ	0x1c
+rb3r5	equ	0x1d
+rb3r6	equ	0x1e
+rb3r7	equ	0x1f
+;
+;	Miscellaneous equates
+;
+;  These are addresses referenced in the code but
+;  which are in the middle of a multibyte instruction
+;  or are addresses outside the initialized space
+;
+X0503	equ	0x503
+X0585	equ	0x585
+X06c3	equ	0x6c3
+X0707	equ	0x707
+X078c	equ	0x78c
+X07ce	equ	0x7ce
+X0875	equ	0x875
+X08d3	equ	0x8d3
+X08e5	equ	0x8e5
+X0909	equ	0x909
+X0995	equ	0x995
+X09e5	equ	0x9e5
+X0a20	equ	0xa20
+X0a85	equ	0xa85
+X0a92	equ	0xa92
+X0ae4	equ	0xae4
+X0b85	equ	0xb85
+X0bae	equ	0xbae
+X0bee	equ	0xbee
+X0d0d	equ	0xd0d
+X0d30	equ	0xd30
+X0dc3	equ	0xdc3
+X0dd2	equ	0xdd2
+X0e24	equ	0xe24
+X1030	equ	0x1030
+X1070	equ	0x1070
+X1130	equ	0x1130
+X11ae	equ	0x11ae
+X1217	equ	0x1217
+X1313	equ	0x1313
+X13ce	equ	0x13ce
+X13d8	equ	0x13d8
+X154f	equ	0x154f
+X16c3	equ	0x16c3
+X1785	equ	0x1785
+X1948	equ	0x1948
+;
+	end
+;
+

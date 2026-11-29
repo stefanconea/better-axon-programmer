@@ -1,6 +1,11 @@
 [package]
 name = "axon-hid"
+description = "USB HID link to the Axon MK2 programmer (VID 0x0473, PID 0x13AA) for axon-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+axon-core = { path = "../axon-core" }
+hidapi = "2"

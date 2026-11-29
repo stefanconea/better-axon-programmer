@@ -1,0 +1,147 @@
+# Axon MK2 programmer: USB HID protocol (captured and checked against firmware)
+
+Status: **draft, partly verified.** Captured from `Axon_Software_MK2_v1.1.2.exe` talking to a real
+programmer and a MAX MK2 servo, then cross-checked against the servo firmware disassembly on the
+`reverse-engineer-sfm` branch (`firmware/disasm/Axon_MAX_MK2_Servo_Mode/firmware.d52`).
+
+Method: Frida hooks on `WriteFile` / `ReadFile` in the stock exe (raw logs not committed), plus a
+direct HID replay with `hidapi` to confirm a read-back without the stock program.
+
+## 1. Transport
+
+| item | value |
+|---|---|
+| Device | USB HID adapter ("programmer"), product string `USBBootloaderV1.4` |
+| VID / PID | `0x0473` / `0x13AA` |
+| HID usage page | `0xFF00` (vendor), one interface |
+| Report | ID `0x04`, **64 bytes** each way (`inLen = outLen = featLen = 64`, includes the ID byte) |
+| I/O style | plain `WriteFile` and overlapped `ReadFile` on the HID handle (no Get/SetFeature seen in these flows) |
+
+The adapter relays frames to the servo over a serial line. The servo side is a Dynamixel-1.0-style
+protocol (section 4).
+
+## 2. Frame layout (as seen on USB)
+
+Request (host to adapter), 64 bytes, zero padded:
+
+```
+[0]=04  [1]=cmd  [2]=00  [3]=P1  [4]=P2  [5..]=data
+```
+
+Reply (adapter to host), 64 bytes:
+
+```
+[0]=04  [1]=01  [2..3]=status/echo  [4]=len-or-cmd  [5..]=data
+```
+
+`P1` is a start offset into the config block and `P2` is a byte count (firmware buffer offsets
+0x45 and 0x46). Replies to a command arrive interleaved with the continuous telemetry replies from
+the poll, so a client must match on the reply header and discard the rest.
+
+## 3. Commands
+
+| cmd | request | what it does | verified |
+|---|---|---|---|
+| `0x91` | `04 91` | adapter info at startup. Reply `04 01 00 00 00 22 00 de 02 b4 07 ed 07 f5 0c` | capture only (adapter firmware not available) |
+| `0xB0` | `04 b0 00 01` | adapter setup at startup, sent once | capture only |
+| `0xAF` | `04 af` | status poll, about every 30 ms. Reply is live telemetry (`04 01 00 00 af 05 d6 04 1f 03 eb 01 ...`); bytes vary between replies (likely supply voltage, current, power) | capture only, fields not decoded |
+| `0x8A` | `04 8a 00 00 04` | servo identity. Reply `04 01 22 22 8a 34 11 22 08`. The servo answers `06 00 34 11 <b> <c>`; `11 22 08` is the "AISV112208" firmware string | **firmware confirmed** (dispatcher `0x0935`) |
+| `0xCD` | `04 cd 00 00 3b` | read config block. `P1` = start offset, `P2` = count, **clamped to 0x3B (59)** | **firmware confirmed** (`0x099E`) |
+| `0xCB` | `04 cb 00 00 2c <44 bytes>` | write config block. `P1` start offset, count = frame length - 3, **clamped to 0x2C (44)**; `P1 + count` must be <= 0x2C. Reply echoes the written bytes | **firmware confirmed** (`0x0A4A`) |
+| `0x5A` | not sent by the stock program in our captures | **hidden**, see section 6 | firmware only, **never sent** |
+
+Sequence seen: `91`, `b0`, then repeated `af` polls. When a servo appears the program sends `8a`
+then `cd`. The Read button sends `8a`, `cd`. The Write button sends `cd` (a read first), then `cb`,
+which the servo acknowledges.
+
+## 4. Servo-side serial protocol (from firmware)
+
+RX routine at `0x15C4` (called from the main loop at `0x0926`):
+
+```
+FF FF <id> <len> <instr> <params...> <checksum>
+checksum = ~(sum of bytes from <id> through the last param)      (Dynamixel 1.0)
+frame index must stay below 0x33; return codes: 0x40 timeout, 0x80 bad checksum, 0xC0 bad header
+```
+
+The instruction byte sits at buffer offset `0x44` and is dispatched against `8A`, `CD`, `CB`, `5A`.
+Anything else is ignored. Errors end in a halt loop that waits for a reset.
+
+## 5. Config block
+
+The block mirrors **flash page 0x1C00** (XRAM `0x01..0x3B`). In frame terms:
+
+`config address = frame byte index - 4`, so the first data byte of a read reply (index 5) is address `0x01`.
+
+Verified anchors (read from the real servo, ASCII visible in the block):
+
+| address | bytes | meaning |
+|---|---|---|
+| 0x21..0x2C | `30 30 30 30 2a 2a 2a 2a 2a 2a 2a 2a` | serial slot, `0000********` (**writable** via 0xCB) |
+| 0x2D..0x2F | `14 08 19` | manufacture date, day / month / year: 20/08/25 (read only) |
+| 0x30.. | `4d 41 58 4d 4b 32 ...` | model `MAXMK2` (read only) |
+
+Fields mapped by changing one control and diffing the written block (servo restored afterwards).
+`idx` is the index in the 64-byte frame; baseline values are from the test servo.
+
+| control | idx | addr | baseline | observed |
+|---|---|---|---|---|
+| Damping Factor | 6 | 0x02 | `78` (120) | slider to `2c` (44) |
+| Sensitivity | 7 | 0x03 | `19` | Low `96`, Medium `64`, High `32`, Ultra High `19` |
+| PWM Power | 11 | 0x07 | `f8` | 97.3% = 248/255; slider to `87` |
+| Soft Start | 15 | 0x0B | `ff` (Level 11) | one level down gave `0a` (**coding unclear**) |
+| Over Load L1/L2/L3 percent | 17, 18, 19 | 0x0D..0x0F | `ca` `73` `52` | 79% / 45% / 32% = value/255 |
+| Over Load L1/L2/L3 time | 20, 21, 22 | 0x10..0x12 | `34` `68` `88` | 4.0 / 8.0 / 10.5 s = seconds x 13 |
+| flags | 25 | 0x15 | `23` | Inversion toggles bit 0; SANWA SR bit 7; FUTABA SR bit 4; Lose-PPM Release/Hold bit 6 |
+| FUTABA UR | 23 and 25 | 0x13, 0x15 | `dc`, `23` | sets idx 23 to `8f` and a flag in 0x15; **un-toggling does not restore idx 23** |
+
+Not found in the block (no change when toggled): Type, Mode, Slow Return, Stepping, ProPTL slider.
+The Type and Mode dropdowns may not have been driven correctly, so treat those as untested, not
+absent. Still unmapped: signal range min/max, refresh rate, L/R limits, neutral.
+
+## 6. Hidden and noteworthy behaviour (firmware)
+
+1. **`0x5A` (never sent by the stock program in our captures).** Handler at `0x0B08`. It copies
+   44 bytes from **code flash `0x1F90..0x1FBB`** (outside the shipped image `0x0400..0x1C5F`) into
+   the config area, increments a 16-bit counter at config addresses `0x18..0x19` (XRAM
+   `0x19..0x1A`), saves, and replies with status `0xAA`. Probably the "Default" button. **Do not
+   send it** until what lives at `0x1F90` is known: if that area is erased it will write `0xFF`
+   over the config.
+2. **Every `0xCB` write erases and reprograms flash page `0x1C00`** (save routine `0x1894`).
+   Flash endurance is limited, so never write on every UI change.
+3. **The serial number is writable** (addresses 0x21..0x2C fall inside the 0x2C write window).
+   The model string and date are not writable by this command.
+4. Unknown instructions are silently ignored.
+
+## 7. Open points and cautions
+
+- The adapter's own firmware (`.pcf`) is not in the repo. Commands `91`, `b0`, `af` and the exact
+  HID-to-serial mapping (which request byte becomes which serial field) are inferred, not verified.
+- Chip ID: `reverse-engineer-sfm` names the MCU a Nuvoton N76E003. Some disassembled accesses
+  (`IPH` written with `A5`/`F1`, `IAPTRG` written with `02`/`12` around every reply) do not look
+  like a standard N76E003 IAP/TX sequence. The protocol conclusions above do not depend on the
+  chip, but **confirm the part before flashing any custom firmware.**
+- Test servo: model `MAXMK2`, firmware `AISV112208`, date 2025/08/20. One test (FUTABA UR) left a
+  byte changed and had to be restored by replaying a captured frame. Always capture the block
+  first (`04 cd 00 00 3b`) so any experiment can be undone.
+
+## 8. Minimal reference client (Python + hidapi)
+
+```python
+import hid
+
+d = hid.enumerate(0x0473, 0x13AA)[0]
+h = hid.device()
+h.open_path(d["path"])
+
+def frame(cmd, p1=0, p2=0, data=b""):
+    f = bytes([0x04, cmd, 0x00, p1, p2]) + data
+    return f + bytes(64 - len(f))
+
+h.write(frame(0xCD, 0, 0x3B))                    # read config block
+for _ in range(40):
+    r = h.read(64, 300)
+    if r and r[:5] == [4, 1, 0, 0, 0x3B]:        # skip 0xAF telemetry replies
+        block = bytes(r[5:64])                    # block[0] is address 0x01
+        break
+```

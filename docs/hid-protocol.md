@@ -143,6 +143,9 @@ Fields mapped by changing one control and diffing the written block (servo resto
 | Soft Start | 15 | 0x0B | `ff` (Level 11) | one level down gave `0a` (**coding unclear**) |
 | Over Load L1/L2/L3 percent | 17, 18, 19 | 0x0D..0x0F | `ca` `73` `52` | 79% / 45% / 32% = value/255 |
 | Over Load L1/L2/L3 time | 20, 21, 22 | 0x10..0x12 | `34` `68` `88` | 4.0 / 8.0 / 10.5 s = seconds x 13 |
+| Right range ("R") | 13 | 0x09 | `f2` (242) | UI value = raw byte; the stock window clamps to 10..250 (a zeroed block shows 10) |
+| Left range ("L") | 14 | 0x0A | `fa` (250) | same as R |
+| Center ("Neutral") | 21-22 | 0x17..0x18 | `fe ff` (-2) | **signed 16-bit little-endian**; `00 00` = 0; the +/- buttons change it by 1 step; true limit unknown (stock gauge about +-90) |
 | flags | 25 | 0x15 | `23` | Inversion toggles bit 0; SANWA SR bit 7; FUTABA SR bit 4; Lose-PPM Release/Hold bit 6 |
 | FUTABA UR | 23 and 25 | 0x13, 0x15 | `dc`, `23` | sets idx 23 to `8f` and a flag in 0x15; **un-toggling does not restore idx 23** |
 

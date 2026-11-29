@@ -65,6 +65,21 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private void ResetNeutral() => Neutral = 0;
 
+    [RelayCommand] private void NudgeLeft(string delta) => LeftRange = Math.Clamp(LeftRange + int.Parse(delta), ConfigBlock.RangeMin, ConfigBlock.RangeMax);
+    [RelayCommand] private void NudgeRight(string delta) => RightRange = Math.Clamp(RightRange + int.Parse(delta), ConfigBlock.RangeMin, ConfigBlock.RangeMax);
+    [RelayCommand] private void NudgeNeutral(string delta) => Neutral = Math.Clamp(Neutral + int.Parse(delta), -NeutralLimit, NeutralLimit);
+
+    /// <summary>True when the range controls differ from what the servo holds: a hint to click Write.</summary>
+    [ObservableProperty] private bool _rangeChanged;
+
+    partial void OnLeftRangeChanged(double value) => UpdateRangeChanged();
+    partial void OnRightRangeChanged(double value) => UpdateRangeChanged();
+    partial void OnNeutralChanged(double value) => UpdateRangeChanged();
+
+    private void UpdateRangeChanged() =>
+        RangeChanged = _block is not null &&
+            (Math.Round(LeftRange) != _block.LeftRange || Math.Round(RightRange) != _block.RightRange || Math.Round(Neutral) != _block.Neutral);
+
     // position control (moves the servo; off until the user ticks the box)
     public int PulseMin => Protocol.Pulse.MinMicroseconds;
     public int PulseMax => Protocol.Pulse.MaxMicroseconds;
@@ -407,6 +422,7 @@ public partial class MainViewModel : ViewModelBase
             LeftRange = _block.LeftRange;
             RightRange = _block.RightRange;
             Neutral = _block.Neutral;
+            UpdateRangeChanged();
             OverLoad = $"L1 {_block.OverLoadSeconds(1)} s / {_block.OverLoadPercent(1)}%   " +
                        $"L2 {_block.OverLoadSeconds(2)} s / {_block.OverLoadPercent(2)}%   " +
                        $"L3 {_block.OverLoadSeconds(3)} s / {_block.OverLoadPercent(3)}%";

@@ -1,29 +1,41 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Axon.App.ViewModels"
+        xmlns:ctl="using:Axon.App.Controls"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="760" d:DesignHeight="640"
         x:Class="Axon.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Width="760" Height="980" MinWidth="560"
+        Width="800" Height="800" MinWidth="560"
         Title="Axon Programmer">
 
     <Design.DataContext>
         <vm:MainViewModel />
     </Design.DataContext>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Margin="16" RowSpacing="12">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" Margin="16" RowSpacing="12">
 
-        <!-- connection -->
-        <Border Grid.Row="0" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button Content="Connect" Command="{Binding ConnectCommand}" />
-                <Button Content="Disconnect" Command="{Binding DisconnectCommand}" IsEnabled="{Binding IsConnected}" />
-                <CheckBox Content="Simulator (no hardware)" IsChecked="{Binding UseSimulator}" IsEnabled="{Binding !IsConnected}" />
-                <CheckBox Content="Sim servo plugged in" IsChecked="{Binding SimServoPlugged}" IsVisible="{Binding UseSimulator}" />
-                <Button Content="Read" Command="{Binding ReadCommand}" />
-                <Button Content="Write" Command="{Binding WriteCommand}" />
+        <!-- top bar: connection, read/write and firmware -->
+        <Border Grid.Row="0" Padding="12,10" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+            <StackPanel Spacing="8">
+                <WrapPanel>
+                    <Button Content="Connect" Command="{Binding ConnectCommand}" Margin="0,0,8,6" />
+                    <Button Content="Disconnect" Command="{Binding DisconnectCommand}" IsEnabled="{Binding IsConnected}" Margin="0,0,12,6" />
+                    <CheckBox Content="Simulator" IsChecked="{Binding UseSimulator}" IsEnabled="{Binding !IsConnected}" Margin="0,0,8,6" />
+                    <CheckBox Content="Sim servo" IsChecked="{Binding SimServoPlugged}" IsVisible="{Binding UseSimulator}" Margin="0,0,16,6" />
+                    <Button Content="Read" Command="{Binding ReadCommand}" Margin="0,0,8,6" />
+                    <Button Content="Write" Command="{Binding WriteCommand}" Margin="0,0,16,6" />
+                    <Button Content="Flash servo..." Command="{Binding FlashCommand}" Margin="0,0,8,6"
+                            ToolTip.Tip="Flash a .sfm file to the detected servo (the model must match)." />
+                    <Button Content="Recover..." Command="{Binding RecoverCommand}" Margin="0,0,0,6"
+                            ToolTip.Tip="For a servo that no longer answers: flash a .sfm through the programmer's update mode." />
+                </WrapPanel>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding IsFlashing}">
+                    <ProgressBar Grid.Column="0" Minimum="0" Maximum="1" Value="{Binding FlashFraction}" Height="12" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding FlashPhase}" MinWidth="160" />
+                </Grid>
             </StackPanel>
         </Border>
 
@@ -43,7 +55,7 @@
 
         <!-- settings -->
         <Border Grid.Row="2" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
-            <Grid ColumnDefinitions="140,*,70" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="12">
+            <Grid ColumnDefinitions="140,*,70" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="12">
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Sensitivity" VerticalAlignment="Center" />
                 <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding SensitivityOptions}"
                           SelectedItem="{Binding Sensitivity}" HorizontalAlignment="Left" MinWidth="180" />
@@ -59,23 +71,39 @@
                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Inversion" VerticalAlignment="Center" />
                 <ToggleSwitch Grid.Row="3" Grid.Column="1" IsChecked="{Binding Inversion}" />
 
-                <TextBlock Grid.Row="4" Grid.Column="0" Text="Left range" VerticalAlignment="Center" />
-                <Slider Grid.Row="4" Grid.Column="1" Minimum="{Binding RangeMinValue}" Maximum="{Binding RangeMaxValue}" Value="{Binding LeftRange}" />
-                <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding LeftRange, StringFormat={}{0:0}}" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="Travel" VerticalAlignment="Top" Margin="0,8,0,0" />
+                <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Spacing="6">
+                    <ctl:RangeGauge MaxWidth="400" HorizontalAlignment="Center" Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" LeftRange="{Binding LeftRange, Mode=TwoWay}" RightRange="{Binding RightRange, Mode=TwoWay}"
+                                    Neutral="{Binding Neutral, Mode=TwoWay}" LivePulse="{Binding LivePulseUs}" />
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                            <TextBlock Text="L" VerticalAlignment="Center" FontWeight="SemiBold" />
+                            <Button Content="-" Command="{Binding NudgeLeftCommand}" CommandParameter="-1" />
+                            <TextBlock Text="{Binding LeftRange, StringFormat={}{0:0}}" MinWidth="34" TextAlignment="Center" VerticalAlignment="Center" />
+                            <Button Content="+" Command="{Binding NudgeLeftCommand}" CommandParameter="1" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                            <TextBlock Text="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
+                            <Button Content="-" Command="{Binding NudgeNeutralCommand}" CommandParameter="-1" />
+                            <TextBlock Text="{Binding Neutral, StringFormat={}{0:0}}" MinWidth="34" TextAlignment="Center" VerticalAlignment="Center" />
+                            <Button Content="+" Command="{Binding NudgeNeutralCommand}" CommandParameter="1" />
+                            <Button Content="Reset" Command="{Binding ResetNeutralCommand}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                            <TextBlock Text="R" VerticalAlignment="Center" FontWeight="SemiBold" />
+                            <Button Content="-" Command="{Binding NudgeRightCommand}" CommandParameter="-1" />
+                            <TextBlock Text="{Binding RightRange, StringFormat={}{0:0}}" MinWidth="34" TextAlignment="Center" VerticalAlignment="Center" />
+                            <Button Content="+" Command="{Binding NudgeRightCommand}" CommandParameter="1" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="Changed. Click Write to save it to the servo." IsVisible="{Binding RangeChanged}"
+                               Foreground="#C77700" FontSize="12" HorizontalAlignment="Center" />
+                    <TextBlock Opacity="0.55" FontSize="11" TextWrapping="Wrap" HorizontalAlignment="Center"
+                               Text="Drag the round handles, or use the buttons. The needle shows the pulse the programmer is driving now. The scale is a visual aid." />
+                </StackPanel>
 
-                <TextBlock Grid.Row="5" Grid.Column="0" Text="Right range" VerticalAlignment="Center" />
-                <Slider Grid.Row="5" Grid.Column="1" Minimum="{Binding RangeMinValue}" Maximum="{Binding RangeMaxValue}" Value="{Binding RightRange}" />
-                <TextBlock Grid.Row="5" Grid.Column="2" Text="{Binding RightRange, StringFormat={}{0:0}}" VerticalAlignment="Center" />
-
-                <TextBlock Grid.Row="6" Grid.Column="0" Text="Center offset" VerticalAlignment="Center" />
-                <Grid Grid.Row="6" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Slider Grid.Column="0" Minimum="-100" Maximum="100" Value="{Binding Neutral}" />
-                    <Button Grid.Column="1" Content="Reset" Command="{Binding ResetNeutralCommand}" />
-                </Grid>
-                <TextBlock Grid.Row="6" Grid.Column="2" Text="{Binding Neutral, StringFormat={}{0:0}}" VerticalAlignment="Center" />
-
-                <TextBlock Grid.Row="7" Grid.Column="0" Text="Over load" VerticalAlignment="Center" />
-                <TextBlock Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding OverLoad}" Opacity="0.8" />
+                <TextBlock Grid.Row="5" Grid.Column="0" Text="Over load" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding OverLoad}" Opacity="0.8" />
             </Grid>
         </Border>
 
@@ -103,32 +131,16 @@
             </StackPanel>
         </Border>
 
-        <!-- firmware -->
-        <Border Grid.Row="4" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
-            <StackPanel Spacing="8">
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <TextBlock Text="Firmware" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Button Content="Flash servo..." Command="{Binding FlashCommand}"
-                            ToolTip.Tip="Flash a .sfm file to the detected servo (the model must match)." />
-                    <Button Content="Recover..." Command="{Binding RecoverCommand}"
-                            ToolTip.Tip="For a servo that no longer answers: flash a .sfm through the programmer's update mode." />
-                </StackPanel>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding IsFlashing}">
-                    <ProgressBar Grid.Column="0" Minimum="0" Maximum="1" Value="{Binding FlashFraction}" Height="12" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="{Binding FlashPhase}" MinWidth="160" />
-                </Grid>
-            </StackPanel>
-        </Border>
-
         <!-- log -->
-        <TextBox Grid.Row="5" Text="{Binding Log}" IsReadOnly="True" AcceptsReturn="True"
+        <TextBox Grid.Row="4" Height="150" Text="{Binding Log}" IsReadOnly="True" AcceptsReturn="True"
                  FontFamily="Consolas,Menlo,monospace" />
 
         <!-- status -->
-        <StackPanel Grid.Row="6" Spacing="2">
+        <StackPanel Grid.Row="5" Spacing="2">
             <TextBlock Text="{Binding Status}" FontWeight="SemiBold" />
             <TextBlock Opacity="0.6" FontSize="12" TextWrapping="Wrap"
                        Text="Each Write erases and reprograms a flash page on the servo. Only the fields verified in docs/hid-protocol.md are editable; every other byte is written back exactly as read." />
         </StackPanel>
     </Grid>
+    </ScrollViewer>
 </Window>

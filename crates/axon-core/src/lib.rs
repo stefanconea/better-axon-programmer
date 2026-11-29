@@ -14,11 +14,15 @@ pub mod error;
 pub mod frame;
 pub mod link;
 pub mod pulse;
+pub mod settings;
+pub mod settings_file;
 pub mod sim;
 pub mod telemetry;
 pub mod update;
 
 pub use config::{ConfigBlock, Sensitivity};
+pub use settings::EditableSettings;
+pub use settings_file::SettingsFile;
 pub use error::{Error, Result};
 pub use link::{Client, ProgrammerLink, ServoIdentity};
 pub use telemetry::{ControlSource, Telemetry};

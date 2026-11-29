@@ -103,3 +103,16 @@ cd better-axon-programmer
 
 **What to report:** OS, version and CPU (Intel or Apple Silicon), `rustc --version`, the exact error text or the app's log
 box, and for USB problems the output of `info`. A screenshot of the window helps for drawing problems.
+
+## Settings files and Over Load protection
+
+- **Over load protection** (levels 1 to 3, time and power limit) is editable in the app. Time is stored as seconds x 13,
+  the power limit as percent x 255 / 100 (see `docs/hid-protocol.md`). The app clamps what it writes to 0.5..19.5 s and
+  10..100 %; the stock window's own limits are not known.
+- **Only the fields you change are written.** Converting a stored byte to a display value and back can change the byte
+  even when you touched nothing (Over Load percent `0xCA` is 79.2 %, shown as 79 %). So each field is compared with what
+  the servo held when it was read, and unchanged fields keep their exact bytes (`crates/axon-core/src/settings.rs`).
+- **Save settings...** writes the settings shown in the window to a small text file (`.axoncfg`: format, model, firmware
+  and the 59-byte block as hex). **Open settings...** loads only the editable settings from such a file into the window
+  and refuses a file for a different model. Nothing is sent to the servo until you click Write, and serial, date and
+  every other byte are never taken from a file.

@@ -129,6 +129,28 @@ impl ConfigBlock {
         round_to(self.at(0x0F + level) as f64 / 13.0, 1)
     }
 
+    /// Smallest Over Load percent we will write. The stock window shows 10% for a zeroed block.
+    pub const OVER_LOAD_PERCENT_MIN: f64 = 10.0;
+    pub const OVER_LOAD_PERCENT_MAX: f64 = 100.0;
+    /// Over Load time limits we will write, in seconds. The byte holds seconds x 13, so 255 is about 19.6 s. The stock
+    /// window's own limits are not known; values seen are 4.0, 5.0, 8.0 and 10.5 s.
+    pub const OVER_LOAD_SECONDS_MIN: f64 = 0.5;
+    pub const OVER_LOAD_SECONDS_MAX: f64 = 19.5;
+
+    /// Sets Over Load percent of level 1..=3 (stored as percent x 255 / 100), clamped to 10..=100.
+    pub fn set_over_load_percent(&mut self, level: usize, percent: f64) {
+        assert!((1..=3).contains(&level));
+        let p = percent.clamp(Self::OVER_LOAD_PERCENT_MIN, Self::OVER_LOAD_PERCENT_MAX);
+        self.set(0x0C + level, (p * 255.0 / 100.0).round() as u8);
+    }
+
+    /// Sets Over Load time of level 1..=3 (stored as seconds x 13), clamped to 0.5..=19.5 s.
+    pub fn set_over_load_seconds(&mut self, level: usize, seconds: f64) {
+        assert!((1..=3).contains(&level));
+        let s = seconds.clamp(Self::OVER_LOAD_SECONDS_MIN, Self::OVER_LOAD_SECONDS_MAX);
+        self.set(0x0F + level, (s * 13.0).round() as u8);
+    }
+
     /// Right range, address 0x09 (the stock window's "R").
     pub fn right_range(&self) -> u8 {
         self.at(0x09)

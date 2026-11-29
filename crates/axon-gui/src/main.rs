@@ -7,13 +7,15 @@ mod worker;
 use std::time::Instant;
 
 use axon_core::pulse;
+use axon_core::settings::NEUTRAL_LIMIT;
+use axon_core::settings_file::{self, SettingsFile};
 use axon_core::update::SfmFile;
-use axon_core::{ConfigBlock, ControlSource, Sensitivity};
+use axon_core::{ConfigBlock, ControlSource, EditableSettings, Sensitivity};
 use eframe::egui::{self, Align2, Button, Color32, RichText};
 use gauge::{range_gauge, GaugeState};
 use worker::{Cmd, Event, WorkerHandle};
 
-const NEUTRAL_LIMIT: f32 = 100.0;
+const ORANGE: Color32 = Color32::from_rgb(0xC7, 0x77, 0x00);
 
 struct Confirm {
     title: String,
@@ -21,6 +23,20 @@ struct Confirm {
     button: String,
     image: Box<SfmFile>,
     recover: bool,
+}
+
+fn blank_settings() -> EditableSettings {
+    EditableSettings {
+        sensitivity: Some(Sensitivity::UltraHigh),
+        damping: 0.0,
+        pwm_power: 0.0,
+        inversion: false,
+        left_range: 250.0,
+        right_range: 250.0,
+        neutral: 0.0,
+        over_load_seconds: [10.5; 3],
+        over_load_percent: [30.0; 3],
+    }
 }
 
 struct App {
@@ -40,17 +56,13 @@ struct App {
     firmware: String,
     serial: String,
     manufactured: String,
-    over_load: String,
+    /// The settings block as last read from the servo.
     block: Option<ConfigBlock>,
 
-    // editable settings (only fields verified in docs/hid-protocol.md)
-    sensitivity: Option<Sensitivity>,
-    damping: f32,
-    pwm: f32,
-    inversion: bool,
-    left: f32,
-    right: f32,
-    neutral: f32,
+    // editable settings (only fields verified in docs/hid-protocol.md). `base` is what the servo held when it was read:
+    // only fields that differ from it are written, so untouched fields keep their exact bytes.
+    s: EditableSettings,
+    base: Option<EditableSettings>,
     gauge: GaugeState,
 
     // position control (moves the servo; off until the user ticks the box)
@@ -82,15 +94,9 @@ impl App {
             firmware: "-".into(),
             serial: "-".into(),
             manufactured: "-".into(),
-            over_load: "-".into(),
             block: None,
-            sensitivity: Some(Sensitivity::UltraHigh),
-            damping: 0.0,
-            pwm: 0.0,
-            inversion: false,
-            left: 250.0,
-            right: 250.0,
-            neutral: 0.0,
+            s: blank_settings(),
+            base: None,
             gauge: GaugeState::default(),
             position_enabled: false,
             pulse: pulse::NEUTRAL_US as f32,
@@ -118,13 +124,13 @@ impl App {
 
     fn clear_servo_state(&mut self) {
         self.block = None;
+        self.base = None;
         self.servo_present = false;
         self.position_enabled = false;
         self.model = "-".into();
         self.firmware = "-".into();
         self.serial = "-".into();
         self.manufactured = "-".into();
-        self.over_load = "-".into();
     }
 
     fn handle_events(&mut self) {
@@ -161,17 +167,9 @@ impl App {
                         .manufacture_date()
                         .map(|(y, m, d)| format!("{y}-{m:02}-{d:02}"))
                         .unwrap_or_else(|| "?".into());
-                    self.sensitivity = block.sensitivity();
-                    self.damping = block.damping() as f32;
-                    self.pwm = block.pwm_power_percent() as f32;
-                    self.inversion = block.inversion();
-                    self.left = block.left_range() as f32;
-                    self.right = block.right_range() as f32;
-                    self.neutral = block.neutral() as f32;
-                    self.over_load = (1..=3)
-                        .map(|l| format!("L{l} {} s / {}%", block.over_load_seconds(l), block.over_load_percent(l)))
-                        .collect::<Vec<_>>()
-                        .join("   ");
+                    let s = EditableSettings::from_block(&block);
+                    self.s = s.clone();
+                    self.base = Some(s);
                     self.block = Some(*block);
                     self.servo_present = true;
                 }
@@ -193,7 +191,7 @@ impl App {
                 }
                 Event::FlashProgress(p) => {
                     self.flash_fraction = p.fraction();
-                    self.status = format!("{}: {} ({}/{})", if self.flashing { "Updating" } else { "Update" }, p.phase, p.done, p.total);
+                    self.status = format!("Updating: {} ({}/{})", p.phase, p.done, p.total);
                     self.flash_phase = p.phase;
                 }
                 Event::FlashFinished(res) => {
@@ -218,25 +216,86 @@ impl App {
         }
     }
 
-    fn range_changed(&self) -> bool {
-        self.block.as_ref().is_some_and(|b| {
-            self.left.round() as i32 != b.left_range() as i32 || self.right.round() as i32 != b.right_range() as i32 || self.neutral.round() as i32 != b.neutral() as i32
-        })
+    /// Anything edited since the servo was read.
+    fn has_changes(&self) -> bool {
+        self.base.as_ref().is_some_and(|b| *b != self.s)
+    }
+
+    fn travel_changed(&self) -> bool {
+        self.base.as_ref().is_some_and(|b| self.s.left_range != b.left_range || self.s.right_range != b.right_range || self.s.neutral != b.neutral)
+    }
+
+    /// The servo's block with the user's edits applied: exactly what Write would send. Unedited fields keep their bytes.
+    fn edited_block(&self) -> Option<ConfigBlock> {
+        let (orig, base) = (self.block.as_ref()?, self.base.as_ref()?);
+        let mut b = orig.clone();
+        self.s.apply(&mut b, base);
+        Some(b)
     }
 
     fn write_clicked(&mut self) {
-        let Some(orig) = &self.block else { return };
-        let mut next = orig.clone();
-        if let Some(s) = self.sensitivity {
-            next.set_sensitivity(s);
+        if let Some(b) = self.edited_block() {
+            self.send(Cmd::Write(b));
         }
-        next.set_damping(self.damping.round().clamp(0.0, 255.0) as u8);
-        next.set_pwm_power_percent(self.pwm as f64);
-        next.set_inversion(self.inversion);
-        next.set_left_range(self.left.round() as i32);
-        next.set_right_range(self.right.round() as i32);
-        next.set_neutral(self.neutral.round().clamp(-NEUTRAL_LIMIT, NEUTRAL_LIMIT) as i16);
-        self.send(Cmd::Write(next));
+    }
+
+    fn save_clicked(&mut self) {
+        let Some(block) = self.edited_block() else { return };
+        let suggested = format!("{}.{}", self.model, settings_file::EXTENSION);
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Save settings")
+            .set_file_name(suggested)
+            .add_filter("Axon settings (*.axoncfg)", &[settings_file::EXTENSION])
+            .save_file()
+        else {
+            return;
+        };
+        let file = SettingsFile { model: self.model.clone(), firmware: self.firmware.clone(), block };
+        match std::fs::write(&path, file.to_text()) {
+            Ok(()) => {
+                self.status = format!("Saved settings to {}", path.display());
+                self.log(self.status.clone());
+            }
+            Err(e) => {
+                self.status = format!("Could not save: {e}");
+                self.log(self.status.clone());
+            }
+        }
+    }
+
+    /// Opening a file loads only the editable settings into the window. Nothing is sent to the servo until Write, and the
+    /// serial, date and every other byte are never taken from the file.
+    fn open_clicked(&mut self) {
+        let Some(path) = rfd::FileDialog::new().set_title("Open settings").add_filter("Axon settings (*.axoncfg)", &[settings_file::EXTENSION]).pick_file() else {
+            return;
+        };
+        let file = match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| SettingsFile::parse(&t).map_err(|e| e.to_string())) {
+            Ok(f) => f,
+            Err(e) => {
+                self.status = format!("Could not open the settings file: {e}");
+                self.log(self.status.clone());
+                return;
+            }
+        };
+        if !file.model.eq_ignore_ascii_case(&self.model) {
+            self.status = format!("This settings file is for {}, but the servo is {}. Nothing was loaded.", file.model, self.model);
+            self.log(self.status.clone());
+            return;
+        }
+        let loaded = EditableSettings::from_block(&file.block);
+        let before = self.s.clone();
+        let keep_sensitivity = loaded.sensitivity.is_none();
+        self.s = loaded;
+        if keep_sensitivity {
+            self.s.sensitivity = before.sensitivity; // an unknown value in the file is never applied
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        self.status = if self.has_changes() {
+            format!("Loaded {name}. The values are in the window; click Write to send them to the servo.")
+        } else {
+            format!("Loaded {name}. It matches what the servo already has.")
+        };
+        self.log(self.status.clone());
     }
 
     fn start_flash(&mut self, recover: bool) {
@@ -299,7 +358,7 @@ impl eframe::App for App {
         self.handle_events();
         let idle = !self.flashing && self.confirm.is_none();
 
-        // ---- top bar: connection, read/write and firmware --------------------------------------------------
+        // ---- top bar: connection, read/write, settings files and firmware ---------------------------------
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -325,6 +384,16 @@ impl eframe::App for App {
                 if ui.add_enabled(self.servo_present && idle && self.block.is_some(), Button::new("Write")).clicked() {
                     self.write_clicked();
                 }
+                if self.has_changes() {
+                    ui.colored_label(ORANGE, "Unsaved changes");
+                }
+                ui.separator();
+                if ui.add_enabled(self.servo_present && idle && self.block.is_some(), Button::new("Open settings...")).on_hover_text("Load settings from a file into the window. Nothing is sent to the servo until you click Write.").clicked() {
+                    self.open_clicked();
+                }
+                if ui.add_enabled(self.servo_present && idle && self.block.is_some(), Button::new("Save settings...")).on_hover_text("Save the settings shown in the window to a file.").clicked() {
+                    self.save_clicked();
+                }
                 ui.separator();
                 if ui.add_enabled(self.servo_present && idle, Button::new("Flash servo...")).on_hover_text("Flash a .sfm file to the detected servo (the model must match).").clicked() {
                     self.start_flash(false);
@@ -343,7 +412,7 @@ impl eframe::App for App {
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.add_space(2.0);
             ui.label(RichText::new(&self.status).strong());
-            ui.label(RichText::new("Each Write erases and reprograms a flash page on the servo. Only fields verified in docs/hid-protocol.md are editable; every other byte is written back exactly as read.").small().weak());
+            ui.label(RichText::new("Each Write erases and reprograms a flash page on the servo. Only fields verified in docs/hid-protocol.md are editable, and only the fields you change are written; every other byte stays exactly as read.").small().weak());
             ui.add_space(2.0);
         });
 
@@ -373,59 +442,70 @@ impl eframe::App for App {
                         ui.set_width(ui.available_width());
                         egui::Grid::new("settings").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
                             ui.label("Sensitivity");
-                            let text = self.sensitivity.map(|s| s.label()).unwrap_or("unknown (custom firmware)");
+                            let text = self.s.sensitivity.map(|s| s.label()).unwrap_or("unknown (custom firmware)");
                             egui::ComboBox::from_id_salt("sensitivity").selected_text(text).show_ui(ui, |ui| {
                                 for s in Sensitivity::ALL {
-                                    ui.selectable_value(&mut self.sensitivity, Some(s), s.label());
+                                    ui.selectable_value(&mut self.s.sensitivity, Some(s), s.label());
                                 }
                             });
                             ui.end_row();
                             ui.label("Damping factor");
-                            ui.add(egui::Slider::new(&mut self.damping, 0.0..=255.0).fixed_decimals(0));
+                            ui.add(egui::Slider::new(&mut self.s.damping, 0.0..=255.0).fixed_decimals(0));
                             ui.end_row();
                             ui.label("PWM power");
-                            ui.add(egui::Slider::new(&mut self.pwm, 0.0..=100.0).fixed_decimals(1).suffix(" %"));
+                            ui.add(egui::Slider::new(&mut self.s.pwm_power, 0.0..=100.0).fixed_decimals(1).suffix(" %"));
                             ui.end_row();
                             ui.label("Inversion");
-                            ui.checkbox(&mut self.inversion, "On");
+                            ui.checkbox(&mut self.s.inversion, "On");
                             ui.end_row();
                         });
 
-                        ui.add_space(6.0);
+                        // over load protection
+                        ui.add_space(8.0);
+                        ui.label("Over load protection");
+                        egui::Grid::new("overload").num_columns(3).spacing([20.0, 6.0]).show(ui, |ui| {
+                            ui.weak("");
+                            ui.weak("Time");
+                            ui.weak("Power limit");
+                            ui.end_row();
+                            for i in 0..3 {
+                                ui.label(format!("Level {}", i + 1));
+                                ui.add(egui::DragValue::new(&mut self.s.over_load_seconds[i]).speed(0.1).range(0.5..=19.5).fixed_decimals(1).suffix(" s"));
+                                ui.add(egui::DragValue::new(&mut self.s.over_load_percent[i]).speed(0.5).range(10.0..=100.0).fixed_decimals(0).suffix(" %"));
+                                ui.end_row();
+                            }
+                        });
+                        ui.label(RichText::new("Drag the numbers, or double-click to type one.").small().weak());
+
+                        ui.add_space(8.0);
                         ui.label("Travel");
                         ui.vertical_centered(|ui| {
-                            range_gauge(ui, &mut self.gauge, &mut self.left, &mut self.right, self.neutral, self.live_pulse, editable);
+                            range_gauge(ui, &mut self.gauge, &mut self.s.left_range, &mut self.s.right_range, self.s.neutral, self.live_pulse, editable);
                         });
                         ui.vertical_centered(|ui| {
                             ui.horizontal(|ui| {
                                 ui.add_space((ui.available_width() - 470.0).max(0.0) / 2.0);
-                                nudge(ui, "L", &mut self.left, 1.0, 10.0, 250.0);
+                                nudge(ui, "L", &mut self.s.left_range, 1.0, 10.0, 250.0);
                                 ui.add_space(16.0);
                                 ui.strong("Center");
                                 if ui.small_button("-").clicked() {
-                                    self.neutral = (self.neutral - 1.0).max(-NEUTRAL_LIMIT);
+                                    self.s.neutral = (self.s.neutral - 1.0).max(-NEUTRAL_LIMIT);
                                 }
-                                ui.label(format!("{:+.0}", self.neutral));
+                                ui.label(format!("{:+.0}", self.s.neutral));
                                 if ui.small_button("+").clicked() {
-                                    self.neutral = (self.neutral + 1.0).min(NEUTRAL_LIMIT);
+                                    self.s.neutral = (self.s.neutral + 1.0).min(NEUTRAL_LIMIT);
                                 }
                                 if ui.small_button("Reset").clicked() {
-                                    self.neutral = 0.0;
+                                    self.s.neutral = 0.0;
                                 }
                                 ui.add_space(16.0);
-                                nudge(ui, "R", &mut self.right, 1.0, 10.0, 250.0);
+                                nudge(ui, "R", &mut self.s.right_range, 1.0, 10.0, 250.0);
                             });
                         });
-                        if self.range_changed() {
-                            ui.vertical_centered(|ui| ui.colored_label(Color32::from_rgb(0xC7, 0x77, 0x00), "Changed. Click Write to save it to the servo."));
+                        if self.travel_changed() {
+                            ui.vertical_centered(|ui| ui.colored_label(ORANGE, "Changed. Click Write to save it to the servo."));
                         }
                         ui.vertical_centered(|ui| ui.label(RichText::new("Drag the round handles, or use the buttons. The needle shows the pulse the programmer is driving now. The scale is a visual aid.").small().weak()));
-
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            ui.label("Over load");
-                            ui.weak(&self.over_load);
-                        });
                     });
                 });
 
@@ -517,7 +597,7 @@ fn nudge(ui: &mut egui::Ui, label: &str, value: &mut f32, step: f32, min: f32, m
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([820.0, 820.0]).with_min_inner_size([560.0, 480.0]).with_title("Axon Programmer"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([860.0, 900.0]).with_min_inner_size([560.0, 480.0]).with_title("Axon Programmer"),
         ..Default::default()
     };
     eframe::run_native("Axon Programmer", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))

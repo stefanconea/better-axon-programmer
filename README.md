@@ -1,1 +1,91 @@
 # better axon programmer
+
+Open replacement for the stock "Axon Software MK2" servo flasher, so we
+can run our own custom firmware on servos we own.
+
+## Status
+
+- **Stock programmer reverse-engineered** from `Axon_Software_MK2_v1.1.2.exe`
+  (.NET Framework 4.5.2, Dotfuscator-obfuscated).
+- **`.sfm` container format understood**, byte-for-byte round-trippable
+  through our own tools. See `firmware/spec/sfm_format.md`.
+- **Firmware decrypted** and the plaintext Intel HEX is checked into the
+  repo under `firmware/plaintext/`.
+- **Target chip identified**: **Nuvoton N76E003** (8-bit 8051 core, 18 KB
+  APROM). Confirmed by three independent SFR accesses — `SFRS` page
+  selector, `IAPTRG`/`IAPUEN` IAP registers, N76E003-specific PWM map.
+- **Firmware disassembled** with a patched `d52` that uses N76E003 SFR
+  names. Output is in `firmware/disasm/`.
+- **Embedded metadata recovered**: version `ASSV32 07/07/25` at
+  `0x1AF0`, serial-number slot at `0x1C21`, model `MAXMK2` at `0x1C30`.
+- **No additional firmware blobs in the stock exe** — the `.sfm` key is
+  built at runtime from scattered `stfld` writes (why we had to
+  decompile), the `.pcf` key is a literal in a resource.
+
+## What is / isn't in the firmware
+
+- ✅ **Full application firmware**: 6240 bytes from `0x0400` to `0x1C5F`.
+  This is everything that goes into the chip's APROM.
+- ❌ **Bootloader (LDROM, `0x0000..0x03FF`)**: lives in the chip, not in
+  the `.sfm` file. The stock Nuvoton IAP bootloader is freely available
+  as an N76E003 BSP example; replacing it would need a NuLink programmer
+  (physical SWD-style ICP), not our `.sfm` pipeline.
+
+## Layout
+
+```
+Axon_Software_MK2_v1.1.2.exe         Stock programmer we reverse-engineered
+decompiled/                          ilspycmd output tree (gitignored)
+firmware/
+  original/Axon_MAX_MK2_Servo_Mode.sfm   The original encrypted blob
+  plaintext/Axon_MAX_MK2_Servo_Mode.hex  Decrypted firmware (extended Intel HEX)
+  plaintext/*.header.bin                 16-byte .sfm header, for round-trip
+  spec/sfm_format.md                 Container + crypto + plaintext spec
+  disasm/README.md                   Shared chip ID + cross-cutting notes
+  disasm/<name>/firmware.d52         3000-ish-line 8051 disassembly (N76E003 SFRs)
+  disasm/<name>/firmware.ctl         d52's control file (code vs data decisions)
+  disasm/<name>/summary.txt          header, erase map, flash range, embedded strings
+  disasm/<name>/walkthrough.md       deep notes (Servo-Mode has the big one)
+tools/
+  sfm_decrypt.py                     .sfm → plaintext
+  sfm_encrypt.py                     plaintext → .sfm  (byte-exact round-trip)
+  d52                                patched 8051 disassembler
+  sfr_n76e003_patch.txt              SFR-name patch applied by build_d52.sh
+  build_d52.sh                       rebuild d52 from source + patch
+  process_sfm.sh                     .sfm → firmware/{original,plaintext,disasm}/
+```
+
+## Quick start
+
+```bash
+# process one .sfm end-to-end (copies into firmware/original/, decrypts,
+# disassembles, writes a summary).
+tools/process_sfm.sh ~/Downloads/Axon_MAX_MK2_Servo_Mode.sfm
+
+# edit firmware/plaintext/Axon_MAX_MK2_Servo_Mode.hex (patch bytes etc.)
+
+# re-encrypt (header preserved so the stock flasher is happy)
+tools/sfm_encrypt.py \
+    firmware/plaintext/Axon_MAX_MK2_Servo_Mode.hex \
+    /tmp/custom.sfm \
+    --header firmware/plaintext/Axon_MAX_MK2_Servo_Mode.header.bin
+```
+
+Tools shell out to `openssl` and `gcc`; no Python dependencies.
+
+## Keys / crypto (from `firmware/spec/sfm_format.md`)
+
+| path | AES-128-CBC key | IV |
+|---|---|---|
+| `.sfm` (servo firmware) | `77 0B AC D9 28 01 CE 8A 30 2D A2 10 CD 24 8D 1F` | zeros |
+| `.pcf` (program-card firmware) | `BB 76 D9 27 3E 64 EC 5D 71 63 AB D0 F2 92 FD 9F` | `F2 92 FD 9F 65 B8 71 1D 2D 32 94 EF 57 CB B6 81` |
+
+Both are `PaddingMode.None` with a 16-byte opaque header prefix.
+
+## For the programmer front-end
+
+The hand-off boundary to the custom programmer app is `firmware/spec/sfm_format.md`.
+The UART wire protocol between the PC and the servo (1024-byte chunks
+with `0x04 0x81 …` command bytes) still needs documenting; that work
+lives in the decompiled `ᜟ` (sfm) and `ᜏ` (pcf) handlers in
+`decompiled/c.cs`.

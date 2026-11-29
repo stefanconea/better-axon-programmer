@@ -1,0 +1,13 @@
+--- summary ---
+header line    : @0822MAXMK2
+erase sectors  : 0400 0600 0800 0A00 0C00 0E00 1000 1200 1400 1600 1800 1A00 1C00
+flash range    : 0x0400..0x1C5F  (6240 bytes)
+
+--- embedded ASCII strings (len >= 5) ---
+  0x0A59: 'PntF%'
+  0x0AA5: 'P"tF%'
+  0x1AF0: 'ASSV34 08/06/25'
+  0x1B04: " $'*-0357:<>@BDFHIKMNPRSUVXY[\\]_`acdefhijkmnopqrstvwxyz{|}~"
+  0x1C00: 'Z>xdH'
+  0x1C21: '0000********'
+  0x1C30: 'MAXMK2******#'

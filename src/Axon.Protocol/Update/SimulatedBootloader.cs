@@ -32,12 +32,20 @@ public sealed class SimulatedBootloader : IProgrammerLink
         return Task.FromResult(reply);
     }
 
+    /// <summary>True after the "pulse off" frame (04 ac 00 00 00 00 ...). Data frames are garbled without it, like the real programmer.</summary>
+    public bool PulseOff { get; private set; }
+
     private byte[] Handle(byte[] f)
     {
         var r = new byte[Frame.Length];
         r[0] = Frame.ReportId; r[1] = 0x01;
         switch (f[1])
         {
+            case Cmd.PulseSetup:
+                PulseOff = f[3] == 0 && f[4] == 0 && f[5] == 0 && f[6] == 0;   // first two values zero
+                f.AsSpan(3, 12).CopyTo(r.AsSpan(3));
+                return r;
+
             case UpdateFrames.Enter:
                 r[3] = 0x01; r[4] = UpdateFrames.Enter;
                 System.Text.Encoding.ASCII.GetBytes(Version).CopyTo(r, 5);
@@ -71,7 +79,7 @@ public sealed class SimulatedBootloader : IProgrammerLink
     {
         var ack = (byte[])f.Clone();
         ack[1] = 0x01; ack[2] = 0x00;
-        if (_key is null) { ack[5] = 0xEE; return ack; }
+        if (_key is null || !PulseOff) { ack[5] = 0x9C; return ack; }   // signal wire busy: garbage ack
 
         var plain = new byte[UpdateFrames.RegionLength];
         for (int i = 0; i < plain.Length; i++) plain[i] = (byte)(f[3 + i] ^ _key[i]);

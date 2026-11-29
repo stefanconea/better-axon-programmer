@@ -15,6 +15,19 @@ public static class UpdateFrames
     public const byte RecordMarker = 0x3A; // ':' lines
     public const byte EraseAck = 0x55;
 
+    /// <summary>
+    /// 04 ac 00 00 00 00 00 09 c4 01 f4 05 dc 0b b8: the stock program sends this right before every update
+    /// (the pulse setup frame with its first two values zero). It appears to switch the programmer's pulse
+    /// output off so the signal wire is free for the update. Without it the data frames came back with
+    /// garbage acks on real hardware.
+    /// </summary>
+    public static byte[] PulseOffFrame() => Frame.Build(Cmd.PulseSetup, 0, 0,
+        new byte[] { 0x00, 0x00, 0x09, 0xC4, 0x01, 0xF4, 0x05, 0xDC, 0x0B, 0xB8 });
+
+    /// <summary>Reply to <see cref="PulseOffFrame"/>: an echo, 04 01 00 00 00 00 00 09 c4 ...</summary>
+    public static bool IsPulseOffReply(ReadOnlySpan<byte> r) =>
+        r.Length >= 9 && r[0] == Frame.ReportId && r[1] == 0x01 && r[3] == 0x00 && r[4] == 0x00 && r[7] == 0x09 && r[8] == 0xC4;
+
     /// <summary>04 80 04 01 02 03 04. The reply carries the bootloader version, e.g. "V0.3" then 08 22.</summary>
     public static byte[] EnterFrame()
     {

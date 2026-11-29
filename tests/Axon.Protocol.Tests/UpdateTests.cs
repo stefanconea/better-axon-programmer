@@ -228,8 +228,8 @@ public class FlasherTests
         foreach (var r in image.Records)
             for (int i = 0; i < r.Data.Length; i++) expected[r.Address + i] = r.Data[i];
         Assert.Equal(expected, device.Flash);
-        // enter + challenge + 13 erase + 398 records + finish
-        Assert.Equal(1 + 1 + 13 + 398 + 1, device.FramesSeen);
+        // pulse-off + enter + challenge + 13 erase + 398 records + finish
+        Assert.Equal(1 + 1 + 1 + 13 + 398 + 1, device.FramesSeen);
     }
 
     [Fact]
@@ -259,7 +259,7 @@ public class FlasherTests
         var device = new SimulatedBootloader { BootloaderId = "0915" };
         var ex = await Assert.ThrowsAsync<FlashException>(() => FirmwareFlasher.FlashAsync(device, image));
         Assert.False(ex.ServoMayBeUnbootable);
-        Assert.Equal(1, device.FramesSeen);   // only the harmless "enter" frame was sent
+        Assert.Equal(3, device.FramesSeen);   // only pulse-off, the harmless enter frame and the clean-up finish frame
         Assert.Empty(device.Flash);
     }
 
@@ -269,5 +269,31 @@ public class FlasherTests
         var device = new SimulatedBootloader();
         Assert.Equal("0822", await FirmwareFlasher.ProbeBootloaderAsync(device));
         Assert.Equal(1, device.FramesSeen);
+    }
+}
+
+public class PulseOffTests
+{
+    [Fact]
+    public void Pulse_off_frame_matches_the_stock_frame_captured_before_every_update()
+    {
+        Assert.Equal("04ac000000000009c401f405dc0bb8", Convert.ToHexString(UpdateFrames.PulseOffFrame()[..15]).ToLowerInvariant());
+        var echo = new byte[64];
+        Convert.FromHexString("0401000000000009c401f405dc0bb8").CopyTo(echo, 0);
+        Assert.True(UpdateFrames.IsPulseOffReply(echo));
+    }
+
+    [Fact]
+    public async Task Without_pulse_off_the_device_garbles_data_acks_like_the_real_programmer_did()
+    {
+        // Reproduces the first real-hardware failure: enter + challenge fine, first erase frame acked with garbage.
+        var device = new SimulatedBootloader();
+        var enter = await device.ExchangeAsync(UpdateFrames.EnterFrame(), r => UpdateFrames.IsEnterReply(r), TimeSpan.FromSeconds(1));
+        var ch = new byte[22]; new Random(1).NextBytes(ch);
+        var reply = await device.ExchangeAsync(UpdateFrames.ChallengeFrame(ch), r => UpdateFrames.IsChallengeReply(r, ch), TimeSpan.FromSeconds(1));
+        var key = UpdateFrames.DeriveKey(ch, reply);
+        var frame = UpdateFrames.ErasePageFrame(0x0400, key, n => new byte[n]);
+        var ack = await device.ExchangeAsync(frame, r => UpdateFrames.IsDataAck(r, frame), TimeSpan.FromSeconds(1));
+        Assert.NotEqual(UpdateFrames.EraseAck, ack[5]);
     }
 }

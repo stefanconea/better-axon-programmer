@@ -49,6 +49,11 @@ public static class FirmwareFlasher
         int done = 0;
         try
         {
+            // 0. free the signal wire (the stock program does this before every update)
+            progress?.Report(new FlashProgress("Preparing", 0, total));
+            await Exchange(link, UpdateFrames.PulseOffFrame(), r => UpdateFrames.IsPulseOffReply(r), options, ct,
+                "The programmer did not answer the update preparation.");
+
             // 1. enter update mode and check the image is for this bootloader
             progress?.Report(new FlashProgress("Entering update mode", 0, total));
             var enter = await Exchange(link, UpdateFrames.EnterFrame(), r => UpdateFrames.IsEnterReply(r), options, ct,
@@ -93,10 +98,22 @@ public static class FirmwareFlasher
         {
             throw new FlashException(ex.Message, unbootable: true, inner: ex);
         }
+        catch (FlashException) when (!erased)
+        {
+            // Nothing was erased: leave update mode the way the stock program does (it sends the finish frame).
+            await TryEndSessionAsync(link, options);
+            throw;
+        }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException && erased)
         {
             throw new FlashException("The update was interrupted: " + ex.Message, unbootable: true, inner: ex);
         }
+    }
+
+    private static async Task TryEndSessionAsync(IProgrammerLink link, FlashOptions o)
+    {
+        try { await link.ExchangeAsync(UpdateFrames.FinishFrame(), r => UpdateFrames.IsFinishReply(r), o.AckTimeout); }
+        catch { /* best effort */ }
     }
 
     /// <summary>

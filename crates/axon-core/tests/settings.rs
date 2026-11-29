@@ -1,4 +1,4 @@
-use axon_core::config::{ConfigBlock, Sensitivity, BLOCK_SIZE};
+use axon_core::config::{ConfigBlock, LoseSignal, Sensitivity, SignalType, BLOCK_SIZE};
 use axon_core::settings::EditableSettings;
 use axon_core::settings_file::SettingsFile;
 use axon_core::sim::REAL_MAXMK2_HEX;
@@ -201,4 +201,85 @@ fn an_unknown_soft_start_byte_is_kept_unless_the_user_picks_a_level() {
     let mut b = orig.clone();
     picked.apply(&mut b, &base);
     assert_eq!(b.at(0x0B), 3);
+}
+
+// ---- signal type, lose-signal behaviour, startup beep (decoded from the stock program's write routine) --------
+
+#[test]
+fn real_servos_read_as_standard_signal_release_beep_state() {
+    let b = real();
+    assert_eq!(b.signal_type(), Some(SignalType::Standard));
+    assert_eq!(b.lose_signal(), Some(LoseSignal::Release));
+    let b2 = ConfigBlock::from_hex(SERVO2).unwrap();
+    assert_eq!(b2.signal_type(), Some(SignalType::Standard));
+    assert_eq!(b2.startup_beep(), true);
+}
+
+#[test]
+fn signal_types_write_the_exact_bits_the_stock_program_writes() {
+    let mut b = real();
+    let f0 = b.flags();
+    b.set_signal_type(SignalType::FutabaSr);
+    assert_eq!(b.flags(), (f0 & !0x80) | 0x10);
+    assert_eq!(b.at(0x13), 0xDC, "FUTABA SR leaves 0x13 alone");
+    b.set_signal_type(SignalType::FutabaUr);
+    assert_eq!(b.flags(), (f0 & !0x10) | 0x80);
+    assert_eq!(b.at(0x13), 0x8F);
+    assert_eq!(b.signal_type(), Some(SignalType::FutabaUr));
+    b.set_signal_type(SignalType::SanwaSr);
+    assert_eq!(b.flags(), (f0 & !0x10) | 0x80);
+    assert_eq!(b.at(0x13), 0xDC);
+    assert_eq!(b.signal_type(), Some(SignalType::SanwaSr));
+    b.set_signal_type(SignalType::Standard);
+    assert_eq!(b.flags(), f0 & !0x90);
+    assert_eq!(b.signal_type(), Some(SignalType::Standard));
+}
+
+#[test]
+fn lose_signal_bits_6_and_3() {
+    let mut b = real();
+    let f0 = b.flags() & !0x48;
+    b.set_lose_signal(LoseSignal::KeepPosition);
+    assert_eq!(b.flags(), f0 | 0x40);
+    b.set_lose_signal(LoseSignal::GoNeutral);
+    assert_eq!(b.flags(), f0 | 0x48);
+    assert_eq!(b.lose_signal(), Some(LoseSignal::GoNeutral));
+    b.set_lose_signal(LoseSignal::Release);
+    assert_eq!(b.flags(), f0);
+    b.set(0x15, f0 | 0x08);
+    assert_eq!(b.lose_signal(), None, "bit 3 alone is not something the stock window writes");
+}
+
+#[test]
+fn startup_beep_is_bit_0_of_0x1b_only() {
+    let orig = real();
+    let base = EditableSettings::from_block(&orig);
+    let mut edited = base.clone();
+    edited.startup_beep = !base.startup_beep;
+    let mut b = orig.clone();
+    edited.apply(&mut b, &base);
+    assert_eq!(changed(&orig, &b), vec![0x1B]);
+    assert_eq!(b.startup_beep(), edited.startup_beep);
+}
+
+#[test]
+fn changing_signal_type_touches_only_0x15_and_0x13() {
+    let orig = real();
+    let base = EditableSettings::from_block(&orig);
+    let mut edited = base.clone();
+    edited.signal_type = Some(SignalType::FutabaUr);
+    let mut b = orig.clone();
+    edited.apply(&mut b, &base);
+    let ch = changed(&orig, &b);
+    assert!(ch.iter().all(|a| *a == 0x13 || *a == 0x15), "{ch:?}");
+    assert_eq!(b.signal_type(), Some(SignalType::FutabaUr));
+}
+
+#[test]
+fn untouched_flag_fields_are_never_rewritten() {
+    let orig = ConfigBlock::from_hex(SERVO2).unwrap();
+    let base = EditableSettings::from_block(&orig);
+    let mut b = orig.clone();
+    base.clone().apply(&mut b, &base);
+    assert_eq!(b, orig);
 }

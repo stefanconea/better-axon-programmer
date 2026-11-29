@@ -11,7 +11,7 @@ use axon_core::settings::NEUTRAL_LIMIT;
 use axon_core::settings_file::{self, SettingsFile};
 use axon_core::telemetry::PeakTracker;
 use axon_core::update::SfmFile;
-use axon_core::{ConfigBlock, ControlSource, EditableSettings, Sensitivity, Telemetry};
+use axon_core::{ConfigBlock, ControlSource, EditableSettings, LoseSignal, Sensitivity, SignalType, Telemetry};
 use eframe::egui::{self, Align2, Button, Color32, RichText};
 use gauge::{ammeter, range_gauge, GaugeState};
 use worker::{Cmd, Event, WorkerHandle};
@@ -26,6 +26,17 @@ struct Confirm {
     recover: bool,
 }
 
+/// A toggle button that is filled red while enabled (used for the special, non-default flags).
+fn red_toggle(ui: &mut egui::Ui, on: bool, text: &str) -> egui::Response {
+    let mut label = egui::RichText::new(text);
+    let mut button = egui::Button::new(label.clone());
+    if on {
+        label = label.color(egui::Color32::WHITE).strong();
+        button = egui::Button::new(label).fill(egui::Color32::from_rgb(200, 40, 40));
+    }
+    ui.add(button)
+}
+
 fn blank_settings() -> EditableSettings {
     EditableSettings {
         sensitivity: Some(Sensitivity::UltraHigh),
@@ -33,6 +44,9 @@ fn blank_settings() -> EditableSettings {
         pwm_power: 0.0,
         inversion: false,
         soft_start: Some(11),
+        signal_type: Some(SignalType::Standard),
+        lose_signal: Some(LoseSignal::Release),
+        startup_beep: false,
         left_range: 250.0,
         right_range: 250.0,
         neutral: 0.0,
@@ -478,6 +492,33 @@ impl eframe::App for App {
                                     ui.selectable_value(&mut self.s.soft_start, Some(level), format!("Level {level}"));
                                 }
                             });
+                            ui.end_row();
+                            // Special signal modes: off by default, red when enabled; at most one at a time.
+                            ui.label("Special signal");
+                            ui.horizontal(|ui| {
+                                for t in [SignalType::FutabaSr, SignalType::SanwaSr, SignalType::FutabaUr] {
+                                    let on = self.s.signal_type == Some(t);
+                                    if red_toggle(ui, on, t.label()).clicked() {
+                                        self.s.signal_type = Some(if on { SignalType::Standard } else { t });
+                                    }
+                                }
+                                if self.s.signal_type.is_none() {
+                                    ui.weak("unknown (custom value)");
+                                }
+                            });
+                            ui.end_row();
+                            ui.label("On signal loss");
+                            let ls_text = self.s.lose_signal.map(|m| m.label().to_string()).unwrap_or_else(|| "unknown (custom value)".into());
+                            egui::ComboBox::from_id_salt("lose_signal").selected_text(ls_text).show_ui(ui, |ui| {
+                                for m in LoseSignal::ALL {
+                                    ui.selectable_value(&mut self.s.lose_signal, Some(m), m.label());
+                                }
+                            });
+                            ui.end_row();
+                            ui.label("Startup beep");
+                            if red_toggle(ui, self.s.startup_beep, if self.s.startup_beep { "On" } else { "Off" }).clicked() {
+                                self.s.startup_beep = !self.s.startup_beep;
+                            }
                             ui.end_row();
                         });
 

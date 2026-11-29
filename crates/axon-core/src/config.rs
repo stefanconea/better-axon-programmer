@@ -48,6 +48,46 @@ impl Sensitivity {
     }
 }
 
+/// Radio system the input is set for. `Standard` = neither fast mode selected (both flag bits clear).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignalType {
+    Standard,
+    FutabaSr,
+    SanwaSr,
+    FutabaUr,
+}
+
+impl SignalType {
+    pub const ALL: [SignalType; 4] = [SignalType::Standard, SignalType::FutabaSr, SignalType::SanwaSr, SignalType::FutabaUr];
+    pub fn label(self) -> &'static str {
+        match self {
+            SignalType::Standard => "Standard",
+            SignalType::FutabaSr => "FUTABA SR",
+            SignalType::SanwaSr => "SANWA SR",
+            SignalType::FutabaUr => "FUTABA UR",
+        }
+    }
+}
+
+/// Behaviour when the input signal is lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoseSignal {
+    Release,
+    KeepPosition,
+    GoNeutral,
+}
+
+impl LoseSignal {
+    pub const ALL: [LoseSignal; 3] = [LoseSignal::Release, LoseSignal::KeepPosition, LoseSignal::GoNeutral];
+    pub fn label(self) -> &'static str {
+        match self {
+            LoseSignal::Release => "Release",
+            LoseSignal::KeepPosition => "Keep Position",
+            LoseSignal::GoNeutral => "Go Neutral Position",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigBlock {
     raw: [u8; BLOCK_SIZE],
@@ -203,6 +243,67 @@ impl ConfigBlock {
     pub fn set_inversion(&mut self, on: bool) {
         let f = self.flags();
         self.set(0x15, if on { f | 0x01 } else { f & !0x01 });
+    }
+
+    /// Radio system the servo input is set for (stock window's FUTABA SR / SANWA SR / FUTABA UR buttons).
+    /// Decoded from bytes 0x15 (bits 4 and 7) and 0x13, as the stock program writes them. `None` when the bits are a
+    /// combination the stock window cannot produce (both set, or bit 7 set with a 0x13 that is neither `0xDC` nor `0x8F`).
+    pub fn signal_type(&self) -> Option<SignalType> {
+        let f = self.flags();
+        match (f & 0x10 != 0, f & 0x80 != 0) {
+            (false, false) => Some(SignalType::Standard),
+            (true, false) => Some(SignalType::FutabaSr),
+            (false, true) => match self.at(0x13) {
+                0xDC => Some(SignalType::SanwaSr),
+                0x8F => Some(SignalType::FutabaUr),
+                _ => None,
+            },
+            (true, true) => None,
+        }
+    }
+    /// Same bits the stock program sets. SANWA SR writes 0x13 = 0xDC, FUTABA UR writes 0x13 = 0x8F; the others leave 0x13.
+    pub fn set_signal_type(&mut self, t: SignalType) {
+        let f = self.flags() & !(0x10 | 0x80);
+        match t {
+            SignalType::Standard => self.set(0x15, f),
+            SignalType::FutabaSr => self.set(0x15, f | 0x10),
+            SignalType::SanwaSr => {
+                self.set(0x15, f | 0x80);
+                self.set(0x13, 0xDC);
+            }
+            SignalType::FutabaUr => {
+                self.set(0x15, f | 0x80);
+                self.set(0x13, 0x8F);
+            }
+        }
+    }
+
+    /// What the servo does when the input signal is lost (stock "Lose PPM" dropdown): bits 6 and 3 of 0x15.
+    /// `None` for bit 6 clear with bit 3 set, which the stock window never writes.
+    pub fn lose_signal(&self) -> Option<LoseSignal> {
+        match (self.flags() & 0x40 != 0, self.flags() & 0x08 != 0) {
+            (false, false) => Some(LoseSignal::Release),
+            (true, false) => Some(LoseSignal::KeepPosition),
+            (true, true) => Some(LoseSignal::GoNeutral),
+            (false, true) => None,
+        }
+    }
+    pub fn set_lose_signal(&mut self, m: LoseSignal) {
+        let f = self.flags() & !(0x40 | 0x08);
+        self.set(0x15, match m {
+            LoseSignal::Release => f,
+            LoseSignal::KeepPosition => f | 0x40,
+            LoseSignal::GoNeutral => f | 0x48,
+        });
+    }
+
+    /// Startup beep: bit 0 of byte 0x1B (stock speaker icon).
+    pub fn startup_beep(&self) -> bool {
+        self.at(0x1B) & 0x01 != 0
+    }
+    pub fn set_startup_beep(&mut self, on: bool) {
+        let b = self.at(0x1B);
+        self.set(0x1B, if on { b | 0x01 } else { b & !0x01 });
     }
 
     // ---- identity slots ----------------------------------------------------------------------

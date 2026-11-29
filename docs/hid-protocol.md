@@ -148,8 +148,27 @@ Fields mapped by changing one control and diffing the written block (servo resto
 | Right range ("R") | 13 | 0x09 | `f2` (242) | UI value = raw byte; the stock window clamps to 10..250 (a zeroed block shows 10) |
 | Left range ("L") | 14 | 0x0A | `fa` (250) | same as R |
 | Center ("Neutral") | 21-22 | 0x17..0x18 | `fe ff` (-2) | **signed 16-bit little-endian**; `00 00` = 0; the +/- buttons change it by 1 step; true limit unknown (stock gauge about +-90) |
-| flags | 25 | 0x15 | `23` | Inversion toggles bit 0; SANWA SR bit 7; FUTABA SR bit 4; Lose-PPM Release/Hold bit 6 |
-| FUTABA UR | 23 and 25 | 0x13, 0x15 | `dc`, `23` | sets idx 23 to `8f` and a flag in 0x15; **un-toggling does not restore idx 23** |
+| flags | 25 | 0x15 | `23` | bit 0 Inversion; bit 4 / bit 7 signal type (below); bits 6 and 3 Lose-signal behaviour (below) |
+| signal type byte | 23 | 0x13 | `dc` | `dc` for SANWA SR, `8f` for FUTABA UR (below) |
+| flags 2 | 31 | 0x1B | | bit 0 = startup beep on/off (the stock window's speaker icon, `picBeep`) |
+
+**Flag bits, read from the stock program's write routine** (the code that builds the block from the window, strings
+decoded; it agrees with every value seen in our one-control-at-a-time sweeps). `b15` is byte 0x15:
+
+| window control | what it writes |
+|---|---|
+| Inversion | `b15` bit 0 set when on, cleared when off |
+| FUTABA SR | `b15` bit 4 set, bit 7 cleared (byte 0x13 untouched) |
+| SANWA SR | `b15` bit 7 set, bit 4 cleared, **0x13 = `dc`** |
+| FUTABA UR | `b15` bit 7 set, bit 4 cleared, **0x13 = `8f`** |
+| Lose-signal dropdown: Release | `b15` bits 6 and 3 both cleared |
+| Lose-signal dropdown: Keep Position | `b15` bit 6 set, bit 3 cleared |
+| Lose-signal dropdown: Go Neutral Position | `b15` bits 6 and 3 both set |
+| Beep icon | byte 0x1B bit 0 set when on, cleared when off |
+
+So SANWA SR and FUTABA UR look the same in 0x15 and differ only in 0x13. The stock program only writes 0x13 when
+SANWA or FUTABA UR is chosen, which is why un-toggling FUTABA UR in our sweep did not restore it. The Lose-signal
+dropdown is the control labelled "Lose PPM" in the sweeps.
 
 Not found in the block (no change when toggled): Type, Mode, Slow Return, Stepping, ProPTL slider.
 The Type and Mode dropdowns may not have been driven correctly, so treat those as untested, not

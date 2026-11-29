@@ -20,7 +20,7 @@ pub mod sim;
 pub mod telemetry;
 pub mod update;
 
-pub use config::{ConfigBlock, Sensitivity};
+pub use config::{ConfigBlock, LoseSignal, Sensitivity, SignalType};
 pub use settings::EditableSettings;
 pub use settings_file::SettingsFile;
 pub use error::{Error, Result};

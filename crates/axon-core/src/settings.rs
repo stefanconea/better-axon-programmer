@@ -5,7 +5,7 @@
 //! would be written back as `0xC9`). So [`EditableSettings::apply`] compares every field with a baseline (what the servo
 //! held when it was read) and leaves unchanged fields' bytes exactly as they were.
 
-use crate::config::{ConfigBlock, Sensitivity};
+use crate::config::{ConfigBlock, LoseSignal, Sensitivity, SignalType};
 
 /// The centre offset slider limit (the real limit of the servo is not known; the stock gauge shows about +-90).
 pub const NEUTRAL_LIMIT: f32 = 100.0;
@@ -20,6 +20,10 @@ pub struct EditableSettings {
     pub inversion: bool,
     /// Soft Start level 1..=11; `None` when the stored byte is not a value the stock window can produce.
     pub soft_start: Option<u8>,
+    /// `None` when the bits are a combination the stock window cannot produce.
+    pub signal_type: Option<SignalType>,
+    pub lose_signal: Option<LoseSignal>,
+    pub startup_beep: bool,
     pub left_range: f32,
     pub right_range: f32,
     pub neutral: f32,
@@ -42,6 +46,9 @@ impl EditableSettings {
             pwm_power: b.pwm_power_percent() as f32,
             inversion: b.inversion(),
             soft_start: b.soft_start_level(),
+            signal_type: b.signal_type(),
+            lose_signal: b.lose_signal(),
+            startup_beep: b.startup_beep(),
             left_range: b.left_range() as f32,
             right_range: b.right_range() as f32,
             neutral: b.neutral() as f32,
@@ -70,6 +77,19 @@ impl EditableSettings {
             if let Some(level) = self.soft_start {
                 block.set_soft_start_level(level);
             }
+        }
+        if self.signal_type != baseline.signal_type {
+            if let Some(t) = self.signal_type {
+                block.set_signal_type(t);
+            }
+        }
+        if self.lose_signal != baseline.lose_signal {
+            if let Some(m) = self.lose_signal {
+                block.set_lose_signal(m);
+            }
+        }
+        if self.startup_beep != baseline.startup_beep {
+            block.set_startup_beep(self.startup_beep);
         }
         if self.left_range != baseline.left_range {
             block.set_left_range(self.left_range.round() as i32);

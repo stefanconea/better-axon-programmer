@@ -258,4 +258,8 @@ impl ProgrammerLink for SimulatedDevice {
     fn description(&self) -> String {
         "Simulated MAX MK2".to_string()
     }
+
+    fn as_simulated(&mut self) -> Option<&mut SimulatedDevice> {
+        Some(self)
+    }
 }

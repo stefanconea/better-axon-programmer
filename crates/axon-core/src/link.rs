@@ -19,6 +19,11 @@ pub trait ProgrammerLink {
     fn description(&self) -> String {
         "programmer".to_string()
     }
+
+    /// For the simulator controls in the app (unplug the servo, press the joystick). `None` for real hardware.
+    fn as_simulated(&mut self) -> Option<&mut crate::sim::SimulatedDevice> {
+        None
+    }
 }
 
 impl<T: ProgrammerLink + ?Sized> ProgrammerLink for Box<T> {
@@ -27,6 +32,9 @@ impl<T: ProgrammerLink + ?Sized> ProgrammerLink for Box<T> {
     }
     fn description(&self) -> String {
         (**self).description()
+    }
+    fn as_simulated(&mut self) -> Option<&mut crate::sim::SimulatedDevice> {
+        (**self).as_simulated()
     }
 }
 

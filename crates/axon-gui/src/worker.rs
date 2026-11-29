@@ -1,0 +1,291 @@
+//! The background worker: it owns the USB connection, polls the programmer at a safe pace and runs commands.
+//! The UI thread only sends [`Cmd`]s and receives [`Event`]s.
+//!
+//! Polling pace matters: every identity request is relayed to the servo, and the servo firmware has error paths that end
+//! in an endless loop that only a power cycle clears. The stock program asks about once every 1.2 s while a servo is
+//! present (about every 0.16 s while none is), so we do the same. Telemetry (0xAF) is answered by the programmer itself
+//! and is polled faster. No polling happens while a flash runs.
+
+use std::collections::VecDeque;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+use axon_core::link::ProgrammerLink;
+use axon_core::sim::SimulatedDevice;
+use axon_core::update::{self, FlashError, FlashOptions, FlashProgress, SfmFile};
+use axon_core::{Client, ConfigBlock, ServoIdentity, Telemetry};
+use axon_hid::HidLink;
+use rand::Rng;
+
+pub enum Cmd {
+    Connect { simulator: bool },
+    Disconnect,
+    Read,
+    Write(ConfigBlock),
+    TakeControl,
+    SetPulse(i32),
+    Flash { image: Box<SfmFile>, recover: bool },
+    SimServoPlugged(bool),
+    SimPressJoystick,
+}
+
+pub enum Event {
+    Log(String),
+    Status(String),
+    Connected(String),
+    ConnectFailed(String),
+    Disconnected(String),
+    ServoPresent(bool),
+    Settings { identity: ServoIdentity, block: Box<ConfigBlock> },
+    Telemetry(Telemetry),
+    FlashProgress(FlashProgress),
+    FlashFinished(Result<(), FlashError>),
+}
+
+pub struct WorkerHandle {
+    pub tx: Sender<Cmd>,
+    pub rx: Receiver<Event>,
+}
+
+pub fn spawn(ctx: eframe::egui::Context) -> WorkerHandle {
+    let (cmd_tx, cmd_rx) = mpsc::channel::<Cmd>();
+    let (ev_tx, ev_rx) = mpsc::channel::<Event>();
+    std::thread::Builder::new()
+        .name("axon-worker".into())
+        .spawn(move || Worker { cmd_rx, ev_tx, ctx, client: None, servo_present: false, misses: 0 }.run())
+        .expect("spawn worker");
+    WorkerHandle { tx: cmd_tx, rx: ev_rx }
+}
+
+struct Worker {
+    cmd_rx: Receiver<Cmd>,
+    ev_tx: Sender<Event>,
+    ctx: eframe::egui::Context,
+    client: Option<Client<Box<dyn ProgrammerLink>>>,
+    servo_present: bool,
+    misses: u32,
+}
+
+const TELEMETRY_EVERY: Duration = Duration::from_millis(120);
+const IDENTITY_WITH_SERVO: Duration = Duration::from_millis(1200);
+const IDENTITY_NO_SERVO: Duration = Duration::from_millis(250);
+
+impl Worker {
+    fn send(&self, e: Event) {
+        let _ = self.ev_tx.send(e);
+        self.ctx.request_repaint();
+    }
+    fn log(&self, s: impl Into<String>) {
+        self.send(Event::Log(s.into()));
+    }
+
+    fn run(mut self) {
+        let mut queue: VecDeque<Cmd> = VecDeque::new();
+        let mut next_telemetry = Instant::now();
+        let mut next_identity = Instant::now();
+        loop {
+            match self.cmd_rx.recv_timeout(Duration::from_millis(25)) {
+                Ok(c) => queue.push_back(c),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            while let Ok(c) = self.cmd_rx.try_recv() {
+                queue.push_back(c);
+            }
+            // Dragging the position slider must not build a backlog: the latest value wins.
+            while queue.len() >= 2 && matches!(queue[0], Cmd::SetPulse(_)) && matches!(queue[1], Cmd::SetPulse(_)) {
+                queue.pop_front();
+            }
+            while let Some(cmd) = queue.pop_front() {
+                if self.handle(cmd) {
+                    next_identity = Instant::now();
+                }
+            }
+
+            if self.client.is_none() {
+                continue;
+            }
+            let now = Instant::now();
+            if now >= next_telemetry {
+                next_telemetry = now + TELEMETRY_EVERY;
+                match self.client.as_mut().unwrap().read_telemetry() {
+                    Ok(Some(t)) => self.send(Event::Telemetry(t)),
+                    Ok(None) => {}
+                    Err(e) => {
+                        self.lost(format!("Programmer lost: {e}"));
+                        continue;
+                    }
+                }
+            }
+            if now >= next_identity {
+                match self.client.as_mut().unwrap().try_read_identity() {
+                    Ok(Some(_)) => {
+                        self.misses = 0;
+                        if !self.servo_present {
+                            self.servo_present = true;
+                            self.send(Event::ServoPresent(true));
+                            self.log("Servo plug-in!");
+                            self.read_settings();
+                        }
+                    }
+                    Ok(None) => {
+                        if self.servo_present {
+                            self.misses += 1;
+                            if self.misses >= 2 {
+                                self.servo_present = false;
+                                self.misses = 0;
+                                self.send(Event::ServoPresent(false));
+                                self.log("Servo plug-out!");
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        self.lost(format!("Programmer lost: {e}"));
+                        continue;
+                    }
+                }
+                next_identity = Instant::now() + if self.servo_present { IDENTITY_WITH_SERVO } else { IDENTITY_NO_SERVO };
+            }
+        }
+    }
+
+    fn lost(&mut self, message: String) {
+        self.client = None;
+        self.servo_present = false;
+        self.send(Event::Disconnected(message));
+    }
+
+    /// Returns true when the identity poll should run again soon (for example after connecting).
+    fn handle(&mut self, cmd: Cmd) -> bool {
+        match cmd {
+            Cmd::Connect { simulator } => {
+                if self.client.is_some() {
+                    return false;
+                }
+                // The link is opened inside this thread and never moves, so it needs no `Send`.
+                let link: Result<Box<dyn ProgrammerLink>, String> = if simulator {
+                    Ok(Box::new(SimulatedDevice::new()))
+                } else {
+                    HidLink::open().map(|l| Box::new(l) as Box<dyn ProgrammerLink>).map_err(|e| e.to_string())
+                };
+                match link {
+                    Ok(l) => {
+                        let mut c = Client::new(l);
+                        let desc = c.description();
+                        self.log(format!("Connected: {desc}"));
+                        match c.handshake() {
+                            Ok(()) => {
+                                self.log("Handshake sent (software announced to the programmer).");
+                                self.client = Some(c);
+                                self.servo_present = false;
+                                self.misses = 0;
+                                self.send(Event::Connected(desc));
+                                return true;
+                            }
+                            Err(e) => self.send(Event::ConnectFailed(format!("Handshake failed: {e}"))),
+                        }
+                    }
+                    Err(e) => self.send(Event::ConnectFailed(e)),
+                }
+            }
+            Cmd::Disconnect => {
+                if self.client.take().is_some() {
+                    self.servo_present = false;
+                    self.send(Event::Disconnected("Disconnected.".into()));
+                }
+            }
+            Cmd::Read => self.read_settings(),
+            Cmd::Write(block) => self.write_settings(&block),
+            Cmd::TakeControl => {
+                if let Some(c) = self.client.as_mut() {
+                    match c.take_control() {
+                        Ok(()) => self.log("Laptop took control (output 1500 us)."),
+                        Err(e) => self.send(Event::Status(format!("Take control failed: {e}"))),
+                    }
+                }
+            }
+            Cmd::SetPulse(us) => {
+                if let Some(c) = self.client.as_mut() {
+                    match c.set_pulse(us) {
+                        Ok(v) => self.send(Event::Status(format!("Position: {v} us"))),
+                        Err(e) => self.send(Event::Status(format!("Position failed: {e}"))),
+                    }
+                }
+            }
+            Cmd::Flash { image, recover } => self.run_flash(&image, recover),
+            Cmd::SimServoPlugged(on) => {
+                if let Some(sim) = self.client.as_mut().and_then(|c| c.link.as_simulated()) {
+                    sim.servo_present = on;
+                }
+            }
+            Cmd::SimPressJoystick => {
+                if let Some(sim) = self.client.as_mut().and_then(|c| c.link.as_simulated()) {
+                    sim.press_joystick();
+                }
+            }
+        }
+        false
+    }
+
+    fn read_settings(&mut self) {
+        let Some(c) = self.client.as_mut() else { return };
+        let result = c.read_identity().and_then(|id| c.read_block().map(|b| (id, b)));
+        match result {
+            Ok((identity, block)) => {
+                self.send(Event::Settings { identity, block: Box::new(block) });
+                self.log("Read parameters OK.");
+                self.send(Event::Status("Read OK.".into()));
+            }
+            Err(e) => {
+                self.log(format!("Read failed: {e}"));
+                self.send(Event::Status(format!("Read failed: {e}")));
+            }
+        }
+    }
+
+    /// Write is read-modify-write: bytes we do not understand are sent back exactly as read.
+    fn write_settings(&mut self, block: &ConfigBlock) {
+        let Some(c) = self.client.as_mut() else { return };
+        match c.write_block(block) {
+            Ok(()) => {
+                self.log("Write OK (the servo erased and reprogrammed its settings page).");
+                self.read_settings();
+                self.send(Event::Status("Write OK.".into()));
+            }
+            Err(e) => {
+                self.log(format!("Write failed: {e}"));
+                self.send(Event::Status(format!("Write failed: {e}")));
+            }
+        }
+    }
+
+    fn run_flash(&mut self, image: &SfmFile, recover: bool) {
+        if self.client.is_none() {
+            return;
+        }
+        self.log(format!("{} started.", if recover { "Recover" } else { "Flash" }));
+        let Some(c) = self.client.as_mut() else { return };
+        let tx = self.ev_tx.clone();
+        let ctx = self.ctx.clone();
+        let mut progress = |p: FlashProgress| {
+            let _ = tx.send(Event::FlashProgress(p));
+            ctx.request_repaint();
+        };
+        let mut rng = |n: usize| {
+            let mut v = vec![0u8; n];
+            rand::thread_rng().fill(&mut v[..]);
+            v
+        };
+        // No polling happens during this call: the worker thread is busy.
+        let result = update::flash(&mut c.link, image, &FlashOptions::default(), &mut rng, &mut progress);
+        match &result {
+            Ok(()) => {
+                self.log("Update finished. The servo is restarting...");
+                self.servo_present = false; // the poll re-detects the servo and reads it again
+                self.send(Event::ServoPresent(false));
+            }
+            Err(e) => self.log(format!("Update failed: {e}")),
+        }
+        self.send(Event::FlashFinished(result));
+    }
+}

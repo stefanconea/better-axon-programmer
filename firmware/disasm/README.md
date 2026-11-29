@@ -65,10 +65,55 @@ Datasheet / SDK: <https://www.nuvoton.com/products/microcontrollers/8bit-8051-mc
    own self-programming path. Moving that code without redirecting
    `IAPAH/IAPAL` will brick on first boot.
 
+## The four MK2 variants at a glance
+
+| variant | version | flash range | code bytes used | d52 lines |
+|---|---|---|---|---|
+| MAX MK2 Servo Mode | ASSV32 07/07/25 | 0x0400..0x1C5F | 6007 | 3291 |
+| MAX MK2 CR Mode    | ASSV34 08/06/25 | 0x0400..0x1C5F | 4526 | 2405 |
+| MINI MK2 Servo Mode| ASSV32 07/07/25 | 0x0400..0x1C5F | 6007 | 3291 |
+| MINI MK2 CR Mode   | ASSV34 08/06/25 | 0x0400..0x1C5F | 4526 | 2406 |
+
+Two **distinct codebases**: Servo Mode (version `ASSV32`) and CR Mode
+(version `ASSV34`, built one day earlier). Servo Mode is ~33% larger
+than CR Mode and 85% different in the bytes they overlap — these are
+not patches of each other, they are genuinely separate programs.
+
+## Finding: MAX and MINI ship the SAME binary
+
+The MAX and MINI variants of the same mode differ in only **9–10 bytes**
+total — one configuration/calibration block at `0x1C00..0x1C20` and the
+model-string slot at `0x1C30`. Everything else is byte-identical.
+
+```
+MAX vs MINI, same mode:
+  0x1C02  MAX=0x78  MINI=0x82  config/calibration
+  0x1C08  MAX=0x78  MINI=0x50  config/calibration
+  0x1C15  MAX=0x22  MINI=0x20  config/calibration (CR mode: 0x21 → 0x20)
+  0x1C2D  MAX=0x1A  MINI=0x14  config/calibration (CR only)
+  0x1C31..1C36                 model string "MAX" vs "MIN"
+```
+
+So "MAX" and "MINI" aren't two different firmware families — they're
+the same firmware with three or four calibration bytes patched before
+flashing. That's valuable to us: anything we learn by reverse-engineering
+one chassis applies verbatim to the other. The config bytes at
+`0x1C02`, `0x1C08`, `0x1C15`, `0x1C2D` are almost certainly motor /
+gearing / current-limit constants (TBD which is which; worth
+tracking down in the decompile once we can run the firmware on a
+scope).
+
+**Practical consequence:** patch a Servo-Mode firmware once, re-apply
+the MAX↔MINI config-byte diff, and you have both chassis variants.
+
 ## Per-firmware notes
 
-See each subdir's `summary.txt` and the top of its `firmware.d52` for
-variant-specific details. The deep walk-through (init routine,
-embedded strings, interrupt sequence) is written up for the MAX MK2
-Servo Mode build; the other three variants should repeat most of it
-and we'll call out any divergence inline.
+Each subdir has:
+- `firmware.d52` — the full disassembly
+- `summary.txt` — at-a-glance header / erase map / embedded strings
+- `walkthrough.md` — variant-specific notes
+
+The deep walk-through of the init routine, Timer0 ISR, and interrupt
+sequence lives in `Axon_MAX_MK2_Servo_Mode/walkthrough.md`; the other
+three variants reference it rather than repeat it, and call out only
+what's genuinely different.

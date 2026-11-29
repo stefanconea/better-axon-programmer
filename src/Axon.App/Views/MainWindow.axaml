@@ -6,7 +6,7 @@
         mc:Ignorable="d" d:DesignWidth="760" d:DesignHeight="640"
         x:Class="Axon.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Width="760" Height="860" MinWidth="560"
+        Width="760" Height="980" MinWidth="560"
         Title="Axon Programmer">
 
     <Design.DataContext>
@@ -43,7 +43,7 @@
 
         <!-- settings -->
         <Border Grid.Row="2" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
-            <Grid ColumnDefinitions="140,*,70" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="12">
+            <Grid ColumnDefinitions="140,*,70" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="12">
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Sensitivity" VerticalAlignment="Center" />
                 <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding SensitivityOptions}"
                           SelectedItem="{Binding Sensitivity}" HorizontalAlignment="Left" MinWidth="180" />
@@ -59,8 +59,23 @@
                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Inversion" VerticalAlignment="Center" />
                 <ToggleSwitch Grid.Row="3" Grid.Column="1" IsChecked="{Binding Inversion}" />
 
-                <TextBlock Grid.Row="4" Grid.Column="0" Text="Over load" VerticalAlignment="Center" />
-                <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding OverLoad}" Opacity="0.8" />
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="Left range" VerticalAlignment="Center" />
+                <Slider Grid.Row="4" Grid.Column="1" Minimum="{Binding RangeMinValue}" Maximum="{Binding RangeMaxValue}" Value="{Binding LeftRange}" />
+                <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding LeftRange, StringFormat={}{0:0}}" VerticalAlignment="Center" />
+
+                <TextBlock Grid.Row="5" Grid.Column="0" Text="Right range" VerticalAlignment="Center" />
+                <Slider Grid.Row="5" Grid.Column="1" Minimum="{Binding RangeMinValue}" Maximum="{Binding RangeMaxValue}" Value="{Binding RightRange}" />
+                <TextBlock Grid.Row="5" Grid.Column="2" Text="{Binding RightRange, StringFormat={}{0:0}}" VerticalAlignment="Center" />
+
+                <TextBlock Grid.Row="6" Grid.Column="0" Text="Center offset" VerticalAlignment="Center" />
+                <Grid Grid.Row="6" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Slider Grid.Column="0" Minimum="-100" Maximum="100" Value="{Binding Neutral}" />
+                    <Button Grid.Column="1" Content="Reset" Command="{Binding ResetNeutralCommand}" />
+                </Grid>
+                <TextBlock Grid.Row="6" Grid.Column="2" Text="{Binding Neutral, StringFormat={}{0:0}}" VerticalAlignment="Center" />
+
+                <TextBlock Grid.Row="7" Grid.Column="0" Text="Over load" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding OverLoad}" Opacity="0.8" />
             </Grid>
         </Border>
 

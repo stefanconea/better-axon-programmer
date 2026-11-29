@@ -53,6 +53,17 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private double _damping;
     [ObservableProperty] private double _pwmPower;
     [ObservableProperty] private bool _inversion;
+    [ObservableProperty] private double _leftRange = ConfigBlock.RangeMax;
+    [ObservableProperty] private double _rightRange = ConfigBlock.RangeMax;
+    [ObservableProperty] private double _neutral;
+
+    public int RangeMinValue => ConfigBlock.RangeMin;
+    public int RangeMaxValue => ConfigBlock.RangeMax;
+    /// <summary>Slider limit for the centre offset. The stock gauge shows about +-90; the true limit is not known.</summary>
+    public int NeutralLimit => 100;
+
+    [RelayCommand]
+    private void ResetNeutral() => Neutral = 0;
 
     // position control (moves the servo; off until the user ticks the box)
     public int PulseMin => Protocol.Pulse.MinMicroseconds;
@@ -393,6 +404,9 @@ public partial class MainViewModel : ViewModelBase
             Damping = _block.Damping;
             PwmPower = _block.PwmPowerPercent;
             Inversion = _block.Inversion;
+            LeftRange = _block.LeftRange;
+            RightRange = _block.RightRange;
+            Neutral = _block.Neutral;
             OverLoad = $"L1 {_block.OverLoadSeconds(1)} s / {_block.OverLoadPercent(1)}%   " +
                        $"L2 {_block.OverLoadSeconds(2)} s / {_block.OverLoadPercent(2)}%   " +
                        $"L3 {_block.OverLoadSeconds(3)} s / {_block.OverLoadPercent(3)}%";
@@ -418,6 +432,9 @@ public partial class MainViewModel : ViewModelBase
             next.Damping = (byte)Math.Clamp((int)Math.Round(Damping), 0, 255);
             next.PwmPowerPercent = PwmPower;
             next.Inversion = Inversion;
+            next.LeftRange = (byte)Math.Clamp((int)Math.Round(LeftRange), ConfigBlock.RangeMin, ConfigBlock.RangeMax);
+            next.RightRange = (byte)Math.Clamp((int)Math.Round(RightRange), ConfigBlock.RangeMin, ConfigBlock.RangeMax);
+            next.Neutral = (short)Math.Clamp((int)Math.Round(Neutral), -NeutralLimit, NeutralLimit);
             await _servo.WriteBlockAsync(next);
             Append("Write OK (the servo erased and reprogrammed its settings page).");
             await ReadAsync();

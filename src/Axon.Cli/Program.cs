@@ -72,7 +72,13 @@ if (cmd == "pulse")
     return 0;
 }
 
-var id = await servo.TryReadIdentityAsync();
+// After the handshake the programmer needs a moment to find the servo (the app's monitor just keeps asking).
+ServoIdentity? id = null;
+for (int i = 0; i < 20 && id is null; i++)
+{
+    id = await servo.TryReadIdentityAsync();
+    if (id is null) await Task.Delay(300);
+}
 if (id is null)
 {
     Console.Error.WriteLine("Programmer found, but no servo is attached to it.");
@@ -94,6 +100,9 @@ Console.WriteLine($"Sensitivity  : {block.Sensitivity}{(block.SensitivityKnown ?
 Console.WriteLine($"Damping      : {block.Damping}");
 Console.WriteLine($"PWM power    : {block.PwmPowerPercent}%");
 Console.WriteLine($"Inversion    : {block.Inversion}");
+Console.WriteLine($"Left range   : {block.LeftRange}");
+Console.WriteLine($"Right range  : {block.RightRange}");
+Console.WriteLine($"Center offset: {block.Neutral}");
 for (int l = 1; l <= 3; l++)
     Console.WriteLine($"Over load {l}  : {block.OverLoadSeconds(l)} s, {block.OverLoadPercent(l)}%");
 return 0;

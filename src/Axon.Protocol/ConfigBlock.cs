@@ -65,6 +65,26 @@ public sealed class ConfigBlock
     public void SetOverLoadSeconds(int level, double seconds) =>
         Set(0x0F + level, (byte)Math.Clamp((int)Math.Round(seconds * 13.0), 0, 255));
 
+    // ---- travel limits and centre (decoded from the stock window: L 250, R 242, Neutral -2) -----------
+
+    /// <summary>The stock window clamps both ranges to this span (zeros in the block show as the minimum).</summary>
+    public const int RangeMin = 10, RangeMax = 250;
+
+    /// <summary>Right range, address 0x09 (stock shows it as "R").</summary>
+    public byte RightRange { get => At(0x09); set => Set(0x09, ClampRange(value)); }
+
+    /// <summary>Left range, address 0x0A (stock shows it as "L").</summary>
+    public byte LeftRange { get => At(0x0A); set => Set(0x0A, ClampRange(value)); }
+
+    private static byte ClampRange(int v) => (byte)Math.Clamp(v, RangeMin, RangeMax);
+
+    /// <summary>Centre ("Neutral") offset: signed 16-bit little-endian at 0x17..0x18 (fe ff = -2).</summary>
+    public short Neutral
+    {
+        get => (short)(At(0x17) | (At(0x18) << 8));
+        set { Set(0x17, (byte)(value & 0xFF)); Set(0x18, (byte)((value >> 8) & 0xFF)); }
+    }
+
     /// <summary>Flags byte at 0x15. Bit 0 = inversion; other bits only partly understood.</summary>
     public byte Flags { get => At(0x15); set => Set(0x15, value); }
     public bool Inversion

@@ -313,3 +313,67 @@ public class TelemetryTests
         Assert.Equal(1200, servo.CurrentPulse);
     }
 }
+
+public class RangeAndCentreTests
+{
+    // Block read from a real servo while the stock window showed L 250, R 242, Neutral -2.
+    private const string Servo2 =
+        "3e781948f02fff78f2faffdcca7352346888dc0a2290feff1200010014001400303030302a2a2a2a2a2a2a2a1408194d41584d4b322a2a2a2a2a2a";
+
+    [Fact]
+    public void Decodes_what_the_stock_window_showed()
+    {
+        var b = ConfigBlock.Parse(Servo2);
+        Assert.Equal(250, b.LeftRange);
+        Assert.Equal(242, b.RightRange);
+        Assert.Equal(-2, b.Neutral);
+    }
+
+    [Fact]
+    public void First_servo_had_250_250_and_neutral_0()
+    {
+        var b = ConfigBlock.Parse(SimulatedServo.RealMaxMk2Hex);
+        Assert.Equal(250, b.LeftRange);
+        Assert.Equal(250, b.RightRange);
+        Assert.Equal(0, b.Neutral);
+    }
+
+    [Theory]
+    [InlineData(0, 0x00, 0x00)]
+    [InlineData(-2, 0xFE, 0xFF)]
+    [InlineData(1, 0x01, 0x00)]
+    [InlineData(100, 0x64, 0x00)]
+    [InlineData(-100, 0x9C, 0xFF)]
+    public void Neutral_is_a_signed_16_bit_little_endian_value(int value, int lo, int hi)
+    {
+        var b = ConfigBlock.Parse(Servo2);
+        b.Neutral = (short)value;
+        Assert.Equal((byte)lo, b.At(0x17));
+        Assert.Equal((byte)hi, b.At(0x18));
+        Assert.Equal(value, b.Neutral);
+    }
+
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(10, 10)]
+    [InlineData(123, 123)]
+    [InlineData(250, 250)]
+    [InlineData(255, 250)]
+    public void Ranges_are_clamped_to_the_stock_limits(int input, int expected)
+    {
+        var b = ConfigBlock.Parse(Servo2);
+        b.LeftRange = (byte)input; b.RightRange = (byte)input;
+        Assert.Equal(expected, b.LeftRange);
+        Assert.Equal(expected, b.RightRange);
+    }
+
+    [Fact]
+    public void Editing_these_fields_touches_only_their_own_bytes()
+    {
+        var orig = ConfigBlock.Parse(Servo2);
+        var b = orig.Clone();
+        b.LeftRange = 100; b.RightRange = 120; b.Neutral = 5;
+        var diff = Enumerable.Range(0, ConfigBlock.Size).Where(i => b.Raw[i] != orig.Raw[i]).Select(i => i + 1).ToList();
+        Assert.Equal(new[] { 0x09, 0x0A, 0x17, 0x18 }, diff);
+    }
+}

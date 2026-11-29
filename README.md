@@ -41,31 +41,34 @@ firmware/
   plaintext/Axon_MAX_MK2_Servo_Mode.hex  Decrypted firmware (extended Intel HEX)
   plaintext/*.header.bin                 16-byte .sfm header, for round-trip
   spec/sfm_format.md                 Container + crypto + plaintext spec
-  disasm/README.md                   Chip ID, flash map, init-routine walk-through
-  disasm/axon_mk2_servo.d52          3291-line 8051 disassembly (N76E003 SFRs)
-  disasm/axon_mk2_servo.ctl          d52's control file (code vs data decisions)
+  disasm/README.md                   Shared chip ID + cross-cutting notes
+  disasm/<name>/firmware.d52         3000-ish-line 8051 disassembly (N76E003 SFRs)
+  disasm/<name>/firmware.ctl         d52's control file (code vs data decisions)
+  disasm/<name>/summary.txt          header, erase map, flash range, embedded strings
+  disasm/<name>/walkthrough.md       deep notes (Servo-Mode has the big one)
 tools/
   sfm_decrypt.py                     .sfm → plaintext
   sfm_encrypt.py                     plaintext → .sfm  (byte-exact round-trip)
   d52                                patched 8051 disassembler
   sfr_n76e003_patch.txt              SFR-name patch applied by build_d52.sh
   build_d52.sh                       rebuild d52 from source + patch
-  disasm.sh                          .sfm → .d52 end-to-end pipeline
+  process_sfm.sh                     .sfm → firmware/{original,plaintext,disasm}/
 ```
 
 ## Quick start
 
 ```bash
-# decrypt + disassemble in one shot
-tools/disasm.sh firmware/original/Axon_MAX_MK2_Servo_Mode.sfm firmware/disasm/
+# process one .sfm end-to-end (copies into firmware/original/, decrypts,
+# disassembles, writes a summary).
+tools/process_sfm.sh ~/Downloads/Axon_MAX_MK2_Servo_Mode.sfm
 
-# edit the plaintext hex / patch bytes / ...
+# edit firmware/plaintext/Axon_MAX_MK2_Servo_Mode.hex (patch bytes etc.)
 
 # re-encrypt (header preserved so the stock flasher is happy)
 tools/sfm_encrypt.py \
-    firmware/disasm/firmware.plaintext.hex \
+    firmware/plaintext/Axon_MAX_MK2_Servo_Mode.hex \
     /tmp/custom.sfm \
-    --header firmware/disasm/firmware.header.bin
+    --header firmware/plaintext/Axon_MAX_MK2_Servo_Mode.header.bin
 ```
 
 Tools shell out to `openssl` and `gcc`; no Python dependencies.

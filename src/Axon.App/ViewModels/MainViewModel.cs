@@ -164,6 +164,9 @@ public partial class MainViewModel : ViewModelBase
 
     // --- servo hot-plug monitor -------------------------------------------------------
 
+    private static readonly TimeSpan IdentityIntervalWithServo = TimeSpan.FromMilliseconds(1200);
+    private static readonly TimeSpan IdentityIntervalNoServo = TimeSpan.FromMilliseconds(250);
+
     private void StartMonitor()
     {
         _monitorCts?.Cancel();
@@ -178,7 +181,12 @@ public partial class MainViewModel : ViewModelBase
     /// </summary>
     private async Task MonitorAsync(CancellationToken ct)
     {
+        // IMPORTANT: every identity request is relayed to the servo, and the servo firmware ends
+        // some error paths in an endless loop that only a power cycle clears. The stock program asks
+        // once every ~1.2 s while a servo is present (about every 0.16 s while none is), so we do
+        // the same. Telemetry (0xAF) is answered by the programmer itself and is polled faster.
         int misses = 0;
+        var nextIdentity = DateTime.MinValue;
         while (!ct.IsCancellationRequested)
         {
             try
@@ -188,16 +196,20 @@ public partial class MainViewModel : ViewModelBase
                 var tele = await servo.ReadTelemetryAsync(ct);
                 if (tele is not null) await Dispatcher.UIThread.InvokeAsync(() => ApplyTelemetry(tele));
 
-                var id = await servo.TryReadIdentityAsync(ct);
-                if (id is not null)
+                if (DateTime.UtcNow >= nextIdentity)
                 {
-                    misses = 0;
-                    if (!IsServoPresent) await Dispatcher.UIThread.InvokeAsync(OnServoArrivedAsync);
-                }
-                else if (IsServoPresent && ++misses >= 2)
-                {
-                    misses = 0;
-                    await Dispatcher.UIThread.InvokeAsync(OnServoLost);
+                    var id = await servo.TryReadIdentityAsync(ct);
+                    nextIdentity = DateTime.UtcNow + (IsServoPresent ? IdentityIntervalWithServo : IdentityIntervalNoServo);
+                    if (id is not null)
+                    {
+                        misses = 0;
+                        if (!IsServoPresent) await Dispatcher.UIThread.InvokeAsync(OnServoArrivedAsync);
+                    }
+                    else if (IsServoPresent && ++misses >= 2)
+                    {
+                        misses = 0;
+                        await Dispatcher.UIThread.InvokeAsync(OnServoLost);
+                    }
                 }
                 await Task.Delay(120, ct);
             }

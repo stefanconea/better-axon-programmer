@@ -48,11 +48,35 @@ the poll, so a client must match on the reply header and discard the rest.
 | `0x8A` | `04 8a 00 00 04` | servo identity. Reply `04 01 22 22 8a 34 11 22 08`. The servo answers `06 00 34 11 <b> <c>`; `11 22 08` is the "AISV112208" firmware string | **firmware confirmed** (dispatcher `0x0935`) |
 | `0xCD` | `04 cd 00 00 3b` | read config block. `P1` = start offset, `P2` = count, **clamped to 0x3B (59)** | **firmware confirmed** (`0x099E`) |
 | `0xCB` | `04 cb 00 00 2c <44 bytes>` | write config block. `P1` start offset, count = frame length - 3, **clamped to 0x2C (44)**; `P1 + count` must be <= 0x2C. Reply echoes the written bytes | **firmware confirmed** (`0x0A4A`) |
+| `0xAB` | `04 ab 00 00 00 <hi> <lo>` | **set servo position**: pulse width in microseconds, big-endian. Reply `04 01 00 ff 00 <hi> <lo>` (echo). See section 3.1 | capture (stock program, presets and slider) |
+| `0xAC` | `04 ac 00 0b b8 05 dc 09 c4 01 f4 05 dc 0b b8` | sent at startup and again after `0xAA`. Looks like six 16-bit values: 3000, 1500, 2500, 500, 1500, 3000 us (pulse limits / neutral?). Reply echoes the payload | capture only, meaning is a guess |
+| `0xAA` | `04 aa 00 02` | mode switch (probably the Pulse source button, USB vs Joystick). Reply `04 01 00 00 aa` | capture only, trigger not confirmed |
 | `0x5A` | not sent by the stock program in our captures | **hidden**, see section 6 | firmware only, **never sent** |
 
 Sequence seen: `91`, `b0`, then repeated `af` polls. When a servo appears the program sends `8a`
 then `cd`. The Read button sends `8a`, `cd`. The Write button sends `cd` (a read first), then `cb`,
 which the servo acknowledges.
+
+### 3.1 Position control (`0xAB`)
+
+Captured by clicking the stock program's pulse presets and dragging its slider (Pulse source
+"USB"). The servo itself never sees `0xAB` or `0xAC`: its firmware only dispatches `8A`, `CD`,
+`CB`, `5A`, so these two are handled by the adapter, which generates the pulse on the servo signal
+wire.
+
+| stock preset | bytes `<hi> <lo>` | pulse |
+|---|---|---|
+| 500 | `01 f4` | 500 us |
+| 900 | `03 84` | 900 us |
+| 1500 | `05 dc` | 1500 us |
+| 2100 | `08 34` | 2100 us |
+| 2500 | `09 c4` | 2500 us |
+
+- Dragging the slider sends every intermediate value with no smoothing (seen: 506, 1892, 2313 us).
+  A client should throttle (latest value wins).
+- The stock UI range is 500..2500 us; this project clamps to that range.
+- Unknown: whether the pulse keeps running after the host stops sending, and what `0xAA` / `0xAC`
+  change. Do not assume the servo holds position without the program running.
 
 ## 4. Servo-side serial protocol (from firmware)
 

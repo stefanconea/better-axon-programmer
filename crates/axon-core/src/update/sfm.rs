@@ -1,0 +1,158 @@
+//! An Axon `.sfm` firmware file: 16-byte opaque header + AES-128-CBC (no padding) text. The text is
+//!
+//! ```text
+//! @0822MAXMK2        bootloader id (4 hex digits) + model
+//! $0400 ... $1C00    erase-page commands
+//! :10199A00...       Intel-HEX data records, last one ":00000001FF"
+//! ```
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use aes::cipher::{block_padding::NoPadding, BlockDecryptMut, KeyIvInit};
+
+use crate::error::{Error, Result};
+
+pub const HEADER_LEN: usize = 16;
+const KEY: [u8; 16] = [0x77, 0x0B, 0xAC, 0xD9, 0x28, 0x01, 0xCE, 0x8A, 0x30, 0x2D, 0xA2, 0x10, 0xCD, 0x24, 0x8D, 0x1F];
+
+type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
+
+/// One Intel-HEX data record, e.g. `:10199A00...`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HexRecord {
+    pub address: u16,
+    pub data: Vec<u8>,
+    /// length, address hi, address lo, type, data..., checksum
+    pub raw: Vec<u8>,
+}
+
+impl HexRecord {
+    /// Last byte of the record (its checksum). The device echoes it back as the ack.
+    pub fn checksum(&self) -> u8 {
+        *self.raw.last().expect("record is never empty")
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SfmFile {
+    pub header: [u8; HEADER_LEN],
+    /// Four hex digits, e.g. "0822". Must equal what the bootloader reports.
+    pub bootloader_id: String,
+    /// e.g. "MAXMK2".
+    pub model: String,
+    pub erase_pages: Vec<u16>,
+    pub records: Vec<HexRecord>,
+}
+
+fn fw(msg: impl Into<String>) -> Error {
+    Error::Firmware(msg.into())
+}
+
+impl SfmFile {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        let bytes = std::fs::read(path.as_ref()).map_err(|e| fw(format!("cannot read {}: {e}", path.as_ref().display())))?;
+        Self::parse(&bytes)
+    }
+
+    pub fn parse(file: &[u8]) -> Result<Self> {
+        if file.len() < HEADER_LEN + 16 || (file.len() - HEADER_LEN) % 16 != 0 || file.len() > 65536 {
+            return Err(fw(format!("Not a valid .sfm file (size {}).", file.len())));
+        }
+        let mut header = [0u8; HEADER_LEN];
+        header.copy_from_slice(&file[..HEADER_LEN]);
+        let mut buf = file[HEADER_LEN..].to_vec();
+        let plain = Aes128CbcDec::new(&KEY.into(), &[0u8; 16].into())
+            .decrypt_padded_mut::<NoPadding>(&mut buf)
+            .map_err(|_| fw("could not decrypt the firmware"))?;
+        Self::parse_text(header, plain)
+    }
+
+    /// Parses already decrypted text. Public for tests.
+    pub fn parse_text(header: [u8; HEADER_LEN], plain: &[u8]) -> Result<Self> {
+        let end = plain.iter().position(|&b| b == 0).unwrap_or(plain.len());
+        let text = std::str::from_utf8(&plain[..end]).map_err(|_| fw("firmware text is not ASCII"))?;
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+
+        let first = lines.next().unwrap_or("");
+        if first.len() < 6 || !first.starts_with('@') {
+            return Err(fw("Firmware header line ('@<id><model>') is missing. Wrong file?"));
+        }
+        let boot_id = first[1..5].to_uppercase();
+        if !boot_id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(fw(format!("Bad bootloader id '{boot_id}'.")));
+        }
+        let model = first[5..].to_string();
+
+        let mut pages = Vec::new();
+        let mut records: Vec<HexRecord> = Vec::new();
+        let mut eof = false;
+        for line in lines {
+            if eof {
+                return Err(fw("Data after the end-of-file record."));
+            }
+            if let Some(rest) = line.strip_prefix('$') {
+                if !records.is_empty() {
+                    return Err(fw("Erase command after data records."));
+                }
+                if rest.len() != 4 || !rest.chars().all(|c| c.is_ascii_hexdigit()) {
+                    return Err(fw(format!("Bad erase line '{line}'.")));
+                }
+                pages.push(u16::from_str_radix(rest, 16).expect("validated"));
+            } else if let Some(hex) = line.strip_prefix(':') {
+                if hex.len() % 2 != 0 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                    return Err(fw(format!("Bad hex in '{line}'.")));
+                }
+                let raw: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("validated")).collect();
+                if raw.len() < 5 {
+                    return Err(fw(format!("Record too short: '{line}'.")));
+                }
+                let len = raw[0] as usize;
+                if raw.len() != len + 5 {
+                    return Err(fw(format!("Record length mismatch in '{line}'.")));
+                }
+                if len > 16 {
+                    return Err(fw(format!("Record longer than 16 data bytes: '{line}'.")));
+                }
+                if raw.iter().fold(0u8, |a, &b| a.wrapping_add(b)) != 0 {
+                    return Err(fw(format!("Bad checksum in '{line}'.")));
+                }
+                match raw[3] {
+                    0x01 => {
+                        eof = true;
+                        continue;
+                    }
+                    0x00 => {}
+                    t => return Err(fw(format!("Unsupported record type {t:02X} in '{line}'."))),
+                }
+                records.push(HexRecord { address: u16::from_be_bytes([raw[1], raw[2]]), data: raw[4..raw.len() - 1].to_vec(), raw });
+            } else {
+                return Err(fw(format!("Unrecognised line '{line}'.")));
+            }
+        }
+        if !eof {
+            return Err(fw("Missing end-of-file record."));
+        }
+        if pages.is_empty() || records.is_empty() {
+            return Err(fw("Firmware has no erase pages or no data."));
+        }
+
+        // Every record must land inside a page that is erased first, never over old data.
+        let erased: HashSet<u16> = pages.iter().map(|p| p >> 9).collect();
+        for r in &records {
+            let last = r.address as usize + r.data.len().max(1) - 1;
+            if !erased.contains(&(r.address >> 9)) || !erased.contains(&((last >> 9) as u16)) {
+                return Err(fw(format!("Record at 0x{:04X} is outside the erased pages.", r.address)));
+            }
+        }
+
+        Ok(SfmFile { header, bootloader_id: boot_id, model, erase_pages: pages, records })
+    }
+
+    /// Lowest and highest flash address written by the image.
+    pub fn address_range(&self) -> (u16, u16) {
+        let lo = self.records.iter().map(|r| r.address).min().unwrap_or(0);
+        let hi = self.records.iter().map(|r| r.address + r.data.len() as u16 - 1).max().unwrap_or(0);
+        (lo, hi)
+    }
+}

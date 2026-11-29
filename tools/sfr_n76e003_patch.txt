@@ -1,0 +1,37 @@
+// Generated from Nuvoton N76E003.h. Addresses that are "Page 1" aliases keep
+// the base-page name (SFRS page selector tells you which page is active).
+
+struct sfrentry sfr[128] = {
+    {"P0"},      {"SP"},      {"DPL"},     {"DPH"},     // 80 - 83
+    {"RCTRIM0"}, {"RCTRIM1"}, {"RWK"},     {"PCON"},    // 84 - 87
+    {"TCON"},    {"TMOD"},    {"TL0"},     {"TL1"},     // 88 - 8b
+    {"TH0"},     {"TH1"},     {"CKCON"},   {"WKCON"},   // 8c - 8f
+    {"P1"},      {"SFRS"},    {"CAPCON0"}, {"CAPCON1"}, // 90 - 93
+    {"CAPCON2"}, {"CKDIV"},   {"CKSWT"},   {"CKEN"},    // 94 - 97
+    {"SCON"},    {"SBUF"},    {"SBUF_1"},  {"EIE"},     // 98 - 9b
+    {"EIE1"},    {"9dh"},     {"9eh"},     {"CHPCON"},  // 9c - 9f
+    {"P2"},      {"0a1h"},    {"AUXR1"},   {"BODCON0"}, // a0 - a3
+    {"IAPTRG"},  {"IAPUEN"},  {"IAPAL"},   {"IAPAH"},   // a4 - a7
+    {"IE"},      {"SADDR"},   {"WDCON"},   {"BODCON1"}, // a8 - ab
+    {"P3M1"},    {"P3M2"},    {"IAPFD"},   {"IAPCN"},   // ac - af
+    {"P3"},      {"P0M1"},    {"P0M2"},    {"P1M1"},    // b0 - b3
+    {"P1M2"},    {"P2S"},     {"0b6h"},    {"IPH"},     // b4 - b7
+    {"IP"},      {"SADEN"},   {"SADEN_1"}, {"SADDR_1"}, // b8 - bb
+    {"I2DAT"},   {"I2STAT"},  {"I2CLK"},   {"I2TOC"},   // bc - bf
+    {"I2CON"},   {"I2ADDR"},  {"ADCRL"},   {"ADCRH"},   // c0 - c3
+    {"T3CON"},   {"RL3"},     {"RH3"},     {"TA"},      // c4 - c7
+    {"T2CON"},   {"T2MOD"},   {"RCMP2L"},  {"RCMP2H"},  // c8 - cb
+    {"TL2"},     {"TH2"},     {"ADCMPL"},  {"ADCMPH"},  // cc - cf
+    {"PSW"},     {"PWMPH"},   {"PWM0H"},   {"PWM1H"},   // d0 - d3
+    {"PWM2H"},   {"PWM3H"},   {"PNP"},     {"FBD"},     // d4 - d7
+    {"PWMCON0"}, {"PWMPL"},   {"PWM0L"},   {"PWM1L"},   // d8 - db
+    {"PWM2L"},   {"PWM3L"},   {"PIOCON0"}, {"PWMCON1"}, // dc - df
+    {"ACC"},     {"ADCCON1"}, {"ADCCON2"}, {"ADCDLY"},  // e0 - e3
+    {"C0L"},     {"C0H"},     {"C1L"},     {"C1H"},     // e4 - e7
+    {"ADCCON0"}, {"PICON"},   {"PINEN"},   {"PIPEN"},   // e8 - eb
+    {"PIF"},     {"C2L"},     {"C2H"},     {"EIP"},     // ec - ef
+    {"B"},       {"CAPCON3"}, {"CAPCON4"}, {"SPCR"},    // f0 - f3
+    {"SPSR"},    {"SPDR"},    {"AINDIDS"}, {"EIPH"},    // f4 - f7
+    {"SCON_1"},  {"PDTEN"},   {"PDTCNT"},  {"PMEN"},    // f8 - fb
+    {"PMD"},     {"0fdh"},    {"EIP1"},    {"EIPH1"}    // fc - ff
+} ;

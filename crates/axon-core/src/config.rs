@@ -114,9 +114,26 @@ impl ConfigBlock {
         self.set(0x07, raw)
     }
 
-    /// Soft start level coding is not understood yet (0xFF = Level 11 observed).
+    /// The raw Soft Start byte at address 0x0B.
     pub fn soft_start_raw(&self) -> u8 {
         self.at(0x0B)
+    }
+
+    /// Soft Start level 1..=11, as the stock program codes it (read from its own code): levels 1..=10 are stored as
+    /// the level itself, **Level 11 is stored as 0xFF**. Anything else (0, or 11..=254) is not a value the stock window
+    /// can produce, so it is reported as `None` and never silently mapped.
+    pub fn soft_start_level(&self) -> Option<u8> {
+        match self.soft_start_raw() {
+            n @ 1..=10 => Some(n),
+            0xFF => Some(11),
+            _ => None,
+        }
+    }
+
+    /// Sets Soft Start to level 1..=11 (clamped).
+    pub fn set_soft_start_level(&mut self, level: u8) {
+        let level = level.clamp(1, 11);
+        self.set(0x0B, if level == 11 { 0xFF } else { level });
     }
 
     /// Over Load protection, level 1..=3. Percent = byte/255, time = byte/13 seconds.

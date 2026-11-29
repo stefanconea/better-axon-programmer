@@ -18,6 +18,8 @@ pub struct EditableSettings {
     /// Percent.
     pub pwm_power: f32,
     pub inversion: bool,
+    /// Soft Start level 1..=11; `None` when the stored byte is not a value the stock window can produce.
+    pub soft_start: Option<u8>,
     pub left_range: f32,
     pub right_range: f32,
     pub neutral: f32,
@@ -39,6 +41,7 @@ impl EditableSettings {
             damping: b.damping() as f32,
             pwm_power: b.pwm_power_percent() as f32,
             inversion: b.inversion(),
+            soft_start: b.soft_start_level(),
             left_range: b.left_range() as f32,
             right_range: b.right_range() as f32,
             neutral: b.neutral() as f32,
@@ -62,6 +65,11 @@ impl EditableSettings {
         }
         if self.inversion != baseline.inversion {
             block.set_inversion(self.inversion);
+        }
+        if self.soft_start != baseline.soft_start {
+            if let Some(level) = self.soft_start {
+                block.set_soft_start_level(level);
+            }
         }
         if self.left_range != baseline.left_range {
             block.set_left_range(self.left_range.round() as i32);

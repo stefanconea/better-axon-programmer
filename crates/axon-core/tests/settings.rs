@@ -131,3 +131,74 @@ fn settings_file_rejects_bad_input() {
         assert!(SettingsFile::parse(&text).is_err(), "{text}");
     }
 }
+
+// ---- Soft Start (coding read from the stock program's own code) ----------------------------------------
+
+#[test]
+fn soft_start_matches_the_two_values_seen_on_real_servos() {
+    // 0xFF was Level 11 in the stock window, and one level down wrote 0x0A
+    let b = real();
+    assert_eq!(b.soft_start_raw(), 0xFF);
+    assert_eq!(b.soft_start_level(), Some(11));
+    let mut b = real();
+    b.set_soft_start_level(10);
+    assert_eq!(b.soft_start_raw(), 0x0A);
+    assert_eq!(b.soft_start_level(), Some(10));
+}
+
+#[test]
+fn soft_start_levels_1_to_10_are_stored_as_themselves_and_11_as_0xff() {
+    for level in 1..=10u8 {
+        let mut b = real();
+        b.set_soft_start_level(level);
+        assert_eq!(b.at(0x0B), level);
+        assert_eq!(b.soft_start_level(), Some(level));
+    }
+    let mut b = real();
+    b.set_soft_start_level(11);
+    assert_eq!(b.at(0x0B), 0xFF);
+    assert_eq!(b.soft_start_level(), Some(11));
+}
+
+#[test]
+fn soft_start_clamps_and_never_maps_unknown_bytes() {
+    let mut b = real();
+    b.set_soft_start_level(0);
+    assert_eq!(b.at(0x0B), 1);
+    b.set_soft_start_level(200);
+    assert_eq!(b.at(0x0B), 0xFF);
+    for raw in [0u8, 11, 12, 100, 254] {
+        let mut b = real();
+        b.set(0x0B, raw);
+        assert_eq!(b.soft_start_level(), None, "raw {raw}");
+    }
+}
+
+#[test]
+fn changing_soft_start_touches_only_its_own_byte() {
+    let orig = real();
+    let base = EditableSettings::from_block(&orig);
+    assert_eq!(base.soft_start, Some(11));
+    let mut edited = base.clone();
+    edited.soft_start = Some(4);
+    let mut b = orig.clone();
+    edited.apply(&mut b, &base);
+    assert_eq!(changed(&orig, &b), vec![0x0B]);
+    assert_eq!(b.soft_start_level(), Some(4));
+}
+
+#[test]
+fn an_unknown_soft_start_byte_is_kept_unless_the_user_picks_a_level() {
+    let mut orig = real();
+    orig.set(0x0B, 0x00); // e.g. a freshly flashed servo
+    let base = EditableSettings::from_block(&orig);
+    assert_eq!(base.soft_start, None);
+    let mut untouched = orig.clone();
+    base.clone().apply(&mut untouched, &base);
+    assert_eq!(untouched.at(0x0B), 0x00);
+    let mut picked = base.clone();
+    picked.soft_start = Some(3);
+    let mut b = orig.clone();
+    picked.apply(&mut b, &base);
+    assert_eq!(b.at(0x0B), 3);
+}

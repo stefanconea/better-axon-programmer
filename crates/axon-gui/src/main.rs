@@ -32,6 +32,7 @@ fn blank_settings() -> EditableSettings {
         damping: 0.0,
         pwm_power: 0.0,
         inversion: false,
+        soft_start: Some(11),
         left_range: 250.0,
         right_range: 250.0,
         neutral: 0.0,
@@ -469,6 +470,14 @@ impl eframe::App for App {
                             ui.end_row();
                             ui.label("Inversion");
                             ui.checkbox(&mut self.s.inversion, "On");
+                            ui.end_row();
+                            ui.label("Soft start");
+                            let ss_text = self.s.soft_start.map(|l| format!("Level {l}")).unwrap_or_else(|| "unknown (custom value)".into());
+                            egui::ComboBox::from_id_salt("soft_start").selected_text(ss_text).show_ui(ui, |ui| {
+                                for level in 1..=11u8 {
+                                    ui.selectable_value(&mut self.s.soft_start, Some(level), format!("Level {level}"));
+                                }
+                            });
                             ui.end_row();
                         });
 

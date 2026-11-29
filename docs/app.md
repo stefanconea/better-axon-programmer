@@ -1,6 +1,6 @@
 # Axon Programmer (cross-platform app)
 
-C# / .NET 8 / Avalonia 11. Runs on Windows, Linux and macOS (only Windows tested so far).
+C# / .NET 8 / Avalonia 11. Meant to run on Windows, Linux and macOS (only Windows tested so far; see the checklist at the end).
 
 ```
 src/Axon.Protocol   frames, config block decoding, IServoTransport, SimulatedServo (no hardware)
@@ -42,7 +42,54 @@ project is on Avalonia 11.3). `nuget.config` at the repo root pins nuget.org as 
 - Hidden firmware command `0x5A` is intentionally not implemented.
 - The servo is polled at the stock program's pace (about once per 1.2 s). Faster polling is suspected of hanging a servo's firmware.
 
-## Platform notes (untested)
+## Testing on macOS / Linux (checklist for Andrei)
 
-- Linux: needs a udev rule granting access to the hidraw device for `0473:13aa`.
-- macOS: first run may prompt for Input Monitoring permission.
+Only Windows has been tested so far. This list goes from harmless to risky; stop and report at the first step
+that does not behave as described.
+
+**Where the code is:** branch `avalonia-app` (it already contains the spec from `protocol-spec`). `main` only has the stock exe.
+
+```
+git clone https://github.com/stefanconea/better-axon-programmer.git
+cd better-axon-programmer
+git switch avalonia-app
+```
+
+Install the **.NET 8 SDK** (https://dotnet.microsoft.com/download/dotnet/8.0). Check with `dotnet --version` (8.0.x).
+Use SDK 8, not 10 or 11: the project is pinned to Avalonia 11.
+
+1. **Build and unit tests (no hardware).**
+   `dotnet build` then `dotnet test tests/Axon.Protocol.Tests`. All tests should pass. They rebuild every frame of a
+   recorded firmware update byte for byte and run a full flash against a simulated bootloader.
+2. **UI with the simulator (no hardware).**
+   `dotnet run --project src/Axon.App`, leave "Simulator" ticked, click Connect. You should see a servo (MAXMK2),
+   sliders, the travel gauge (drag the round handles) and the live needle. "Flash servo..." and "Recover..." work
+   against a simulated bootloader with any valid `.sfm` (a vendor `.sfm` is not in the repo).
+3. **Programmer plugged in, read only (first hardware test).**
+   `dotnet run --project src/Axon.Cli -- info`. It only reads. Expect `Connected: USB programmer (USBBootloaderV1.4)`,
+   then the servo's firmware, model and settings. Variants:
+   - `No programmer found (VID 0x0473, PID 0x13AA)`: the OS does not show the device to the app. **macOS:** allow
+     the terminal / app under System Settings, Privacy & Security, Input Monitoring. **Linux:** needs a udev rule (below).
+   - `Programmer found, but no servo is attached to it`: plug a servo into the programmer, wait 2 s, retry.
+   - A timeout or a reply that does not match: report it (see "What to report"). The report framing is the thing most
+     likely to differ per OS (first byte = report ID `04`, 64 bytes).
+4. **App with the real servo.** Untick Simulator, Connect, wait for "Servo plug-in!". The settings should match what the
+   stock Windows program shows, and the needle should follow the programmer's joystick.
+5. **Only after 1 to 4:** position control moves the servo, and Write / Flash change what is stored on it. Do those
+   only on a servo you can afford to lose. Back up first (`dotnet run --project src/Axon.Cli -- dump` saves the
+   59-byte settings block as hex). If a servo stops answering, **Recover...** with the same `.sfm`, or use the stock
+   program on Windows. Never run polling loops faster than the app does (about once per 1.2 s per servo): it is
+   suspected of hanging a servo's firmware.
+
+**What to report:** OS, version and CPU (Intel or Apple Silicon), `dotnet --version`, the exact error text or the app's
+log box, and for USB problems the output of `info`. A screenshot of the window helps for drawing problems.
+
+**Linux udev rule** (adjust the group to your system), save as `/etc/udev/rules.d/99-axon.rules`, then replug:
+
+```
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0473", ATTRS{idProduct}=="13aa", MODE="0666"
+```
+
+**Known risks on other platforms (all untested):** HID report framing and report length (HidSharp normally includes
+the report ID in the first byte, as on Windows), device permissions, and font fallback for the log box
+(`Consolas,Menlo,monospace`).

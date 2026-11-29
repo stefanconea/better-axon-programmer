@@ -240,3 +240,76 @@ public class HandshakeTests
         Assert.False(Frame.IsInitReply(hello));
     }
 }
+
+public class PulseSetupTests
+{
+    [Fact]
+    public void Setup_frame_matches_the_stock_frame()
+    {
+        var f = Pulse.SetupFrame();
+        Assert.Equal("04ac000bb805dc09c401f405dc0bb8", Convert.ToHexString(f[..15]).ToLowerInvariant());
+        Assert.All(f[15..], b => Assert.Equal(0, b));
+    }
+
+    [Fact]
+    public void Setup_reply_is_recognised()
+    {
+        var r = new byte[64];   // captured echo
+        new byte[] { 0x04, 0x01, 0x00, 0x0B, 0xB8, 0x05, 0xDC, 0x09, 0xC4 }.CopyTo(r, 0);
+        Assert.True(Frame.IsPulseSetupReply(r));
+        Assert.False(Frame.IsPulseSetupReply(new byte[64]));
+    }
+}
+
+public class TelemetryTests
+{
+    private static byte[] Frame64(string hex) { var f = new byte[64]; Convert.FromHexString(hex.Replace(" ", "")).CopyTo(f, 0); return f; }
+
+    [Theory]
+    // captured from the stock program: idle joystick, laptop after 0xAC, laptop after 0xAB 2464 us
+    [InlineData("04 01 00 00 af 05 cc 04 1f 03 e4 01 e4 00 21 02 03 07 a0", 1484, ControlSource.Joystick)]
+    [InlineData("04 01 00 00 af 05 dc 04 1f 03 e8 01 ba 00 0f 01 03 07 a0", 1500, ControlSource.Laptop)]
+    [InlineData("04 01 00 00 af 09 a0 04 1f 03 e8 01 be 00 1e 01 03 07 a1", 2464, ControlSource.Laptop)]
+    public void Captured_frames_decode_pulse_and_control_source(string hex, int pulse, ControlSource source)
+    {
+        Assert.True(Telemetry.TryParse(Frame64(hex), out var t));
+        Assert.Equal(pulse, t!.OutputPulseUs);
+        Assert.Equal(source, t.Source);
+    }
+
+    [Fact]
+    public void Non_telemetry_frames_are_rejected()
+    {
+        Assert.False(Telemetry.TryParse(Frame64("04 01 22 22 8a 34 11 22 08"), out _));
+    }
+
+    [Fact]
+    public async Task Simulator_joystick_takeover_flow()
+    {
+        using var servo = new SimulatedServo();
+        Assert.Equal(ControlSource.Joystick, (await servo.ReadTelemetryAsync())!.Source);
+
+        await servo.TakeControlAsync();
+        var t = (await servo.ReadTelemetryAsync())!;
+        Assert.Equal(ControlSource.Laptop, t.Source);
+        Assert.Equal(1500, t.OutputPulseUs);
+
+        await servo.SetPulseAsync(2000);
+        Assert.Equal(2000, (await servo.ReadTelemetryAsync())!.OutputPulseUs);
+
+        servo.PressJoystick();   // user presses the programmer joystick
+        Assert.Equal(ControlSource.Joystick, (await servo.ReadTelemetryAsync())!.Source);
+    }
+
+    [Fact]
+    public async Task SetPulse_retakes_control_after_the_joystick_took_it_back()
+    {
+        using var servo = new SimulatedServo();
+        await servo.SetPulseAsync(1800);
+        Assert.Equal(ControlSource.Laptop, (await servo.ReadTelemetryAsync())!.Source);
+        servo.PressJoystick();
+        await servo.SetPulseAsync(1200);
+        Assert.Equal(ControlSource.Laptop, (await servo.ReadTelemetryAsync())!.Source);
+        Assert.Equal(1200, servo.CurrentPulse);
+    }
+}

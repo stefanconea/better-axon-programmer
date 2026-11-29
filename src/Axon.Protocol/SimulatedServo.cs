@@ -16,6 +16,12 @@ public sealed class SimulatedServo : IServoTransport
     /// <summary>Last pulse width "sent" to the simulated servo, in microseconds.</summary>
     public int CurrentPulse { get; private set; } = Pulse.NeutralMicroseconds;
 
+    /// <summary>Who is driving the (simulated) signal.</summary>
+    public ControlSource Source { get; private set; } = ControlSource.Joystick;
+
+    /// <summary>Simulates pressing the joystick on the programmer: it takes control back.</summary>
+    public void PressJoystick() => Source = ControlSource.Joystick;
+
     /// <summary>Set to false to simulate unplugging the servo from the programmer.</summary>
     public bool ServoPresent { get; set; } = true;
 
@@ -32,10 +38,22 @@ public sealed class SimulatedServo : IServoTransport
     public Task<ConfigBlock> ReadBlockAsync(CancellationToken ct = default) =>
         Task.FromResult(new ConfigBlock(_block));
 
-    public Task<int> SetPulseAsync(int microseconds, CancellationToken ct = default)
+    public Task<Telemetry?> ReadTelemetryAsync(CancellationToken ct = default) =>
+        Task.FromResult<Telemetry?>(new Telemetry(
+            Source == ControlSource.Joystick ? 1515 + Random.Shared.Next(-3, 4) : CurrentPulse, Source));
+
+    public Task TakeControlAsync(CancellationToken ct = default)
     {
+        Source = ControlSource.Laptop;
+        CurrentPulse = Pulse.NeutralMicroseconds;
+        return Task.CompletedTask;
+    }
+
+    public async Task<int> SetPulseAsync(int microseconds, CancellationToken ct = default)
+    {
+        if (Source != ControlSource.Laptop) await TakeControlAsync(ct);
         CurrentPulse = Pulse.Clamp(microseconds);
-        return Task.FromResult(CurrentPulse);
+        return CurrentPulse;
     }
 
     public Task WriteBlockAsync(ConfigBlock block, CancellationToken ct = default)

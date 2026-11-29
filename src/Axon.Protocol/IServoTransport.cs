@@ -34,6 +34,15 @@ public interface IServoTransport : IDisposable
     /// <summary>Reads the 59-byte config block (cmd 0xCD).</summary>
     Task<ConfigBlock> ReadBlockAsync(CancellationToken ct = default);
 
+    /// <summary>One telemetry sample (0xAF): output pulse and who is in control. Null if no sample arrived in time.</summary>
+    Task<Telemetry?> ReadTelemetryAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Takes control of the servo signal from the joystick (sends the 0xAC setup frame). The stock
+    /// program does this when you switch to laptop control; output starts at neutral 1500 us.
+    /// </summary>
+    Task TakeControlAsync(CancellationToken ct = default);
+
     /// <summary>
     /// Moves the servo by sending a pulse width (cmd 0xAB). The value is clamped to
     /// <see cref="Pulse.MinMicroseconds"/>..<see cref="Pulse.MaxMicroseconds"/>. Returns the value actually sent.

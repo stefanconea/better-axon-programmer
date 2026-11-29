@@ -67,7 +67,12 @@
         <!-- position -->
         <Border Grid.Row="3" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
             <StackPanel Spacing="8">
-                <CheckBox Content="Enable position control (this MOVES the servo)"
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="{Binding ControlText, StringFormat=Control: {0}}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <ProgressBar Grid.Column="1" Minimum="500" Maximum="2500" Value="{Binding LivePulseUs}" Height="10" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding LivePulseText, StringFormat=Output: {0}}" MinWidth="110" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+                <CheckBox Content="Take control from the joystick (this MOVES the servo)"
                           IsChecked="{Binding PositionEnabled}" IsEnabled="{Binding IsServoPresent}" />
                 <Grid ColumnDefinitions="*,80" IsEnabled="{Binding PositionEnabled}">
                     <Slider Grid.Column="0" Minimum="{Binding PulseMin}" Maximum="{Binding PulseMax}" Value="{Binding PulseUs}" />

@@ -45,7 +45,8 @@ public sealed class HidServoTransport : IServoTransport
         // Short deadline: with no servo the programmer answers at once (status 0xFA), so a
         // missing reply means the programmer itself is not responding.
         var r = await ExchangeAsync(Frame.Build(Cmd.Identity, 0, 4), x => Frame.IsIdentityResponse(x), ct, TimeSpan.FromSeconds(1.5));
-        return r[1] == 0x01 ? new ServoIdentity(r[5], r[6], r[7], r[8]) : null;
+        if (r[1] != 0x01) return null;
+        return new ServoIdentity(r[5], r[6], r[7], r[8]);
     }
 
     public async Task<ServoIdentity> ReadIdentityAsync(CancellationToken ct = default) =>
@@ -58,9 +59,27 @@ public sealed class HidServoTransport : IServoTransport
         return new ConfigBlock(r.AsSpan(5, ConfigBlock.Size));
     }
 
+    public async Task<Telemetry?> ReadTelemetryAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var r = await ExchangeAsync(Frame.Build(0xAF), x => Frame.IsTelemetry(x), ct, TimeSpan.FromSeconds(1));
+            return Telemetry.TryParse(r, out var t) ? t : null;
+        }
+        catch (TimeoutException) { return null; }
+    }
+
+    public async Task TakeControlAsync(CancellationToken ct = default) =>
+        await ExchangeAsync(Pulse.SetupFrame(), x => Frame.IsPulseSetupReply(x), ct);
+
     public async Task<int> SetPulseAsync(int microseconds, CancellationToken ct = default)
     {
         int v = Pulse.Clamp(microseconds);
+        // The programmer only follows 0xAB once the laptop has control (telemetry source flag = 1).
+        // If the joystick has it, take control first. This also covers the user pressing the
+        // joystick on the programmer to take control back in the middle of a session.
+        var t = await ReadTelemetryAsync(ct);
+        if (t?.Source != ControlSource.Laptop) await TakeControlAsync(ct);
         await ExchangeAsync(Frame.Build(Cmd.SetPulse, 0, 0, Pulse.ToPayload(v)), x => Frame.IsPulseReply(x, v), ct);
         return v;
     }
@@ -87,7 +106,7 @@ public sealed class HidServoTransport : IServoTransport
                     int n;
                     try { n = _stream.Read(buf); }
                     catch (TimeoutException) { continue; }
-                    if (n < 5 || Frame.IsTelemetry(buf)) continue;
+                    if (n < 5) continue;
                     var copy = buf.AsSpan(0, n).ToArray();
                     if (isReply(copy)) return copy;
                 }

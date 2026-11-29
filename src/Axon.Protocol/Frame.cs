@@ -17,6 +17,12 @@ public static class Cmd
     public const byte SetPulse = 0xAB;
 
     /// <summary>
+    /// Pulse setup the stock program sends before its first position. Observed: position frames
+    /// moved the servo only after this one was sent. Fixed payload, see <see cref="Pulse.SetupFrame"/>.
+    /// </summary>
+    public const byte PulseSetup = 0xAC;
+
+    /// <summary>
     /// Hidden firmware instruction, never sent by the stock program. Loads 44 bytes from flash
     /// 0x1F90 over the config and saves. Deliberately NOT exposed by this library until its
     /// source data is understood.
@@ -56,6 +62,10 @@ public static class Frame
     public static bool IsPulseReply(ReadOnlySpan<byte> r, int microseconds) =>
         r.Length >= 7 && r[0] == ReportId && r[1] == 0x01 && r[3] == 0xFF &&
         r[5] == (byte)(microseconds >> 8) && r[6] == (byte)microseconds;
+
+    /// <summary>Reply to PulseSetup: echo of the payload, 04 01 00 0B B8 05 DC ...</summary>
+    public static bool IsPulseSetupReply(ReadOnlySpan<byte> r) =>
+        r.Length >= 7 && r[0] == ReportId && r[1] == 0x01 && r[3] == 0x0B && r[4] == 0xB8 && r[5] == 0x05 && r[6] == 0xDC;
 
     /// <summary>Reply to Hello: 04 01 00 00 00 22 ...</summary>
     public static bool IsHelloReply(ReadOnlySpan<byte> r) =>

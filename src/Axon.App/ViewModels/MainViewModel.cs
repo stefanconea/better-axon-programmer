@@ -57,6 +57,35 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private bool _positionEnabled;
     [ObservableProperty] private double _pulseUs = Protocol.Pulse.NeutralMicroseconds;
 
+    // live telemetry (read from the programmer about 7 times a second)
+    [ObservableProperty] private string _controlText = "-";
+    [ObservableProperty] private double _livePulseUs = Protocol.Pulse.NeutralMicroseconds;
+    [ObservableProperty] private string _livePulseText = "-";
+    private ControlSource _lastSource = ControlSource.Unknown;
+
+    /// <summary>Ticking the box takes control from the joystick (sends the 0xAC setup frame, output goes to 1500).</summary>
+    partial void OnPositionEnabledChanged(bool value)
+    {
+        if (value && _servo is { } servo && IsServoPresent)
+            _ = TakeControlAsync(servo);
+    }
+
+    private async Task TakeControlAsync(IServoTransport servo)
+    {
+        try
+        {
+            await servo.TakeControlAsync();
+            PulseUs = Protocol.Pulse.NeutralMicroseconds;   // output starts at neutral
+            Append("Laptop took control (output 1500 us).");
+        }
+        catch (Exception ex)
+        {
+            Status = $"Take control failed: {ex.Message}";
+            Append(Status);
+            PositionEnabled = false;
+        }
+    }
+
     private int _pendingPulse;
     private int _pulseSending;
 
@@ -156,6 +185,9 @@ public partial class MainViewModel : ViewModelBase
             {
                 var servo = _servo;
                 if (servo is null) return;
+                var tele = await servo.ReadTelemetryAsync(ct);
+                if (tele is not null) await Dispatcher.UIThread.InvokeAsync(() => ApplyTelemetry(tele));
+
                 var id = await servo.TryReadIdentityAsync(ct);
                 if (id is not null)
                 {
@@ -167,7 +199,7 @@ public partial class MainViewModel : ViewModelBase
                     misses = 0;
                     await Dispatcher.UIThread.InvokeAsync(OnServoLost);
                 }
-                await Task.Delay(IsServoPresent ? 1000 : 500, ct);
+                await Task.Delay(120, ct);
             }
             catch (OperationCanceledException) { return; }
             catch (Exception ex)
@@ -177,6 +209,26 @@ public partial class MainViewModel : ViewModelBase
                 return;
             }
         }
+    }
+
+    private void ApplyTelemetry(Telemetry t)
+    {
+        LivePulseUs = Math.Clamp(t.OutputPulseUs, Protocol.Pulse.MinMicroseconds, Protocol.Pulse.MaxMicroseconds);
+        LivePulseText = $"{t.OutputPulseUs} us";
+        ControlText = t.Source switch
+        {
+            Protocol.ControlSource.Laptop => "Laptop (software)",
+            Protocol.ControlSource.Joystick => "Joystick (programmer)",
+            _ => "Unknown",
+        };
+        // The user pressed the joystick on the programmer to take control back: show it.
+        if (PositionEnabled && t.Source == Protocol.ControlSource.Joystick && _lastSource == Protocol.ControlSource.Laptop)
+        {
+            PositionEnabled = false;
+            Append("Programmer joystick took control back.");
+            Status = "Joystick has control. Tick the box to take it back.";
+        }
+        _lastSource = t.Source;
     }
 
     private async Task OnServoArrivedAsync()

@@ -44,12 +44,12 @@ the poll, so a client must match on the reply header and discard the rest.
 |---|---|---|---|
 | `0x91` | `04 91` | adapter info at startup. Reply `04 01 00 00 00 22 00 de 02 b4 07 ed 07 f5 0c` | capture only (adapter firmware not available) |
 | `0xB0` | `04 b0 00 01` | adapter setup at startup, sent once | capture only |
-| `0xAF` | `04 af` | status poll, about every 30 ms. Reply is live telemetry (`04 01 00 00 af 05 d6 04 1f 03 eb 01 ...`); bytes vary between replies (likely supply voltage, current, power) | capture only, fields not decoded |
+| `0xAF` | `04 af` | status poll, about every 30 ms. Reply is live telemetry, decoded in section 3.2: output pulse (bytes 5-6) and control source (byte 15) | capture; two fields verified on hardware |
 | `0x8A` | `04 8a 00 00 04` | servo identity. Reply `04 01 22 22 8a 34 11 22 08`. The servo answers `06 00 34 11 <b> <c>`; `11 22 08` is the "AISV112208" firmware string | **firmware confirmed** (dispatcher `0x0935`) |
 | `0xCD` | `04 cd 00 00 3b` | read config block. `P1` = start offset, `P2` = count, **clamped to 0x3B (59)** | **firmware confirmed** (`0x099E`) |
 | `0xCB` | `04 cb 00 00 2c <44 bytes>` | write config block. `P1` start offset, count = frame length - 3, **clamped to 0x2C (44)**; `P1 + count` must be <= 0x2C. Reply echoes the written bytes | **firmware confirmed** (`0x0A4A`) |
 | `0xAB` | `04 ab 00 00 00 <hi> <lo>` | **set servo position**: pulse width in microseconds, big-endian. Reply `04 01 00 ff 00 <hi> <lo>` (echo). See section 3.1 | capture (stock program, presets and slider) |
-| `0xAC` | `04 ac 00 0b b8 05 dc 09 c4 01 f4 05 dc 0b b8` | sent at startup and again after `0xAA`. Looks like six 16-bit values: 3000, 1500, 2500, 500, 1500, 3000 us (pulse limits / neutral?). Reply echoes the payload | capture only, meaning is a guess |
+| `0xAC` | `04 ac 00 0b b8 05 dc 09 c4 01 f4 05 dc 0b b8` | **take control from the programmer joystick** (laptop control). Output starts at 1500 us. `0xAB` positions only move the servo after this. Looks like six 16-bit values 3000, 1500, 2500, 500, 1500, 3000 us; the meaning of the order is a guess. Reply echoes the payload | **verified on hardware**: the app's position control works after sending it |
 | `0xAA` | `04 aa 00 02` | mode switch (probably the Pulse source button, USB vs Joystick). Reply `04 01 00 00 aa` | capture only, trigger not confirmed |
 | `0x5A` | not sent by the stock program in our captures | **hidden**, see section 6 | firmware only, **never sent** |
 
@@ -75,8 +75,35 @@ wire.
 - Dragging the slider sends every intermediate value with no smoothing (seen: 506, 1892, 2313 us).
   A client should throttle (latest value wins).
 - The stock UI range is 500..2500 us; this project clamps to that range.
-- Unknown: whether the pulse keeps running after the host stops sending, and what `0xAA` / `0xAC`
-  change. Do not assume the servo holds position without the program running.
+- `0xAB` only drives the servo once the laptop has control, i.e. after `0xAC` (section 3.2).
+- Unknown: whether the pulse keeps running after the host stops sending, and what `0xAA` changes.
+  Do not assume the servo holds position without the program running.
+
+### 3.2 Telemetry (`0xAF`) and control source
+
+Reply: `04 01 00 00 af <b5> <b6> ... <b15> <b16> ...`. Decoded by moving the programmer joystick, then
+taking control from the stock program, with the hook recording (capture of ~160 s):
+
+| bytes | meaning | evidence |
+|---|---|---|
+| 5-6 (big-endian) | **output pulse in us**: the joystick position while the joystick has control (idle about 1515, sweeping 500..2500 as the joystick moves); after `0xAC` it is 1500 and then equals each `0xAB` value within 200 ms (2049, 2464, 1406, 1027) | captured |
+| 15 | **control source: `0x02` = joystick, `0x01` = laptop** | flipped 02 to 01 at the instant `0xAC` was sent and stayed 01 for the rest of the capture |
+| 16 | constant `03` | |
+| 7-14, 17-18 | vary with servo load / supply (ranges seen: 900..1055, 778..1001, 219..639, 20..459, 714..3364) | not decoded |
+| 19.. | zero | |
+
+Notes:
+- With the joystick in control the stock program sends **no commands at all**; the programmer drives
+  the servo itself and the host only reads telemetry.
+- Telemetry is available even when no servo is attached to the programmer (use `0x8A` for servo
+  presence: reply status byte `0x01` = servo answered, `0xFA` = no servo).
+- Pressing the joystick on the programmer to take control back was observed to work with our
+  client (the source flag returns to `02`, and the client re-takes control with `0xAC` before the next `0xAB`).
+
+### 3.3 Start-up handshake
+
+The stock program starts with `04 91` (reply `04 01 00 00 00 22 ...`) and `04 b0 00 01` (reply `04 01 00 00 b0 ...`) before
+polling. Our client sends the same two frames when connecting.
 
 ## 4. Servo-side serial protocol (from firmware)
 
@@ -169,3 +196,41 @@ for _ in range(40):
         block = bytes(r[5:64])                    # block[0] is address 0x01
         break
 ```
+
+## 9. Firmware update (partial: structure captured, payload encoding NOT decoded)
+
+Captured by clicking **UPF** in the stock program and flashing `Axon_MAX_MK2_Servo_Mode (3).sfm`
+(`ASSV32 07/07/25`, identical to the file on `reverse-engineer-sfm`) to a MAX MK2. The flash
+succeeded. Raw frames: `docs/captures/firmware-update-servo-mode.txt` (828 frames).
+
+Sequence (all frames are 64 bytes, report ID `04`):
+
+| step | frame | reply |
+|---|---|---|
+| 1 | `04 ac ...` (pulse values) | echo |
+| 2 | `04 80 04 01 02 03 04` | `04 01 00 01 80 56 30 2e 33 08 22`: contains ASCII **"V0.3"**, probably the bootloader version |
+| 3 | (user picks the file; about 58 s in our capture) | |
+| 4 | `04 81 16 <22 random bytes>` | `04 01 00 <first 2 bytes echoed> <21+ bytes of a stepping pattern>` |
+| 5 | **411 x** `04 82 16 <b3> <b4> <b5> <data...>` | echo of the frame with only byte 5 changed (410 of 411 frames) |
+| 6 | `04 83 16 00 00 ff 55 aa` | echo |
+| 7 | the program goes back to polling `04 8a` until the servo answers again (about 8 s) | |
+
+What the stock code does (from the decompiled C#, class `c`, control-flow flattened):
+- The `.sfm` is decrypted with AES (same key as `firmware/spec/sfm_format.md`) to **Intel HEX text**
+  and split into lines. The progress percentage is line index / line count.
+- The `0x81` frame is built from **22 random bytes** (`new Random()`), so each flash uses a new challenge.
+- `0x82` frames are built from the HEX lines, but the data in them is **not** the file bytes: no
+  8-byte window of any `0x82` frame appears in the `.sfm` file or in the decrypted firmware. The
+  data is therefore re-encrypted or scrambled per session using the `0x81` challenge.
+- In the 411 `0x82` frames: byte 2 is always `0x16`; byte 3 is `0x00` (398 frames) or `0x30` (13);
+  byte 4 takes 28 distinct values (0x20..0x3F), not in sequence; byte 5 varies per frame, and the
+  reply carries a different byte 5 (looks like a per-frame check computed by the programmer).
+
+**Not known yet:** how the challenge turns into the session key, how HEX lines become `0x82`
+payloads, what bytes 3-5 mean, and what the reply pattern to `0x81` encodes. **Do not implement a
+flasher from this yet.** A wrong frame could leave a servo in its bootloader. The servo's bootloader
+(LDROM) is not part of the `.sfm`, so re-flashing with the stock program should recover it, but that
+is untested.
+
+Side effect worth knowing: the `.sfm` image covers flash up to `0x1C5F`, which includes the config
+page at `0x1C00`, so a flash rewrites the servo's settings and serial/model slots from the file.

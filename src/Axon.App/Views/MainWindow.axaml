@@ -6,14 +6,14 @@
         mc:Ignorable="d" d:DesignWidth="760" d:DesignHeight="640"
         x:Class="Axon.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Width="760" Height="680" MinWidth="560"
+        Width="760" Height="860" MinWidth="560"
         Title="Axon Programmer">
 
     <Design.DataContext>
         <vm:MainViewModel />
     </Design.DataContext>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="16" RowSpacing="12">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Margin="16" RowSpacing="12">
 
         <!-- connection -->
         <Border Grid.Row="0" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
@@ -88,12 +88,29 @@
             </StackPanel>
         </Border>
 
+        <!-- firmware -->
+        <Border Grid.Row="4" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+            <StackPanel Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="Firmware" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button Content="Flash servo..." Command="{Binding FlashCommand}"
+                            ToolTip.Tip="Flash a .sfm file to the detected servo (the model must match)." />
+                    <Button Content="Recover..." Command="{Binding RecoverCommand}"
+                            ToolTip.Tip="For a servo that no longer answers: flash a .sfm through the programmer's update mode." />
+                </StackPanel>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding IsFlashing}">
+                    <ProgressBar Grid.Column="0" Minimum="0" Maximum="1" Value="{Binding FlashFraction}" Height="12" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding FlashPhase}" MinWidth="160" />
+                </Grid>
+            </StackPanel>
+        </Border>
+
         <!-- log -->
-        <TextBox Grid.Row="4" Text="{Binding Log}" IsReadOnly="True" AcceptsReturn="True"
+        <TextBox Grid.Row="5" Text="{Binding Log}" IsReadOnly="True" AcceptsReturn="True"
                  FontFamily="Consolas,Menlo,monospace" />
 
         <!-- status -->
-        <StackPanel Grid.Row="5" Spacing="2">
+        <StackPanel Grid.Row="6" Spacing="2">
             <TextBlock Text="{Binding Status}" FontWeight="SemiBold" />
             <TextBlock Opacity="0.6" FontSize="12" TextWrapping="Wrap"
                        Text="Each Write erases and reprograms a flash page on the servo. Only the fields verified in docs/hid-protocol.md are editable; every other byte is written back exactly as read." />

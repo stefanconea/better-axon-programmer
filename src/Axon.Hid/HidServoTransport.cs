@@ -59,6 +59,10 @@ public sealed class HidServoTransport : IServoTransport
         return new ConfigBlock(r.AsSpan(5, ConfigBlock.Size));
     }
 
+    /// <summary>Raw frame exchange, used by the firmware updater.</summary>
+    public Task<byte[]> ExchangeAsync(byte[] frame, Func<byte[], bool> isReply, TimeSpan timeout, CancellationToken ct = default) =>
+        ExchangeAsync(frame, isReply, ct, timeout);
+
     public async Task<Telemetry?> ReadTelemetryAsync(CancellationToken ct = default)
     {
         try

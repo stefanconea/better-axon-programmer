@@ -25,6 +25,12 @@ public sealed class SimulatedServo : IServoTransport
     /// <summary>Set to false to simulate unplugging the servo from the programmer.</summary>
     public bool ServoPresent { get; set; } = true;
 
+    /// <summary>The simulated bootloader behind the firmware update (Flash / Recover in simulator mode).</summary>
+    public Update.SimulatedBootloader Bootloader { get; } = new();
+
+    public Task<byte[]> ExchangeAsync(byte[] frame, Func<byte[], bool> isReply, TimeSpan timeout, CancellationToken ct = default) =>
+        Bootloader.ExchangeAsync(frame, isReply, timeout, ct);
+
     public string Description => "Simulated MAX MK2";
 
     public Task HandshakeAsync(CancellationToken ct = default) => Task.CompletedTask;

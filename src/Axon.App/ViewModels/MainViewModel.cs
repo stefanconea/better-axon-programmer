@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using Axon.Hid;
 using Axon.Protocol;
+using Axon.Protocol.Update;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -18,6 +19,9 @@ public partial class MainViewModel : ViewModelBase
     private ConfigBlock? _block;
     private CancellationTokenSource? _monitorCts;
 
+    /// <summary>Held by the monitor while it polls and by a flash for its whole duration: no polling mid-flash.</summary>
+    private readonly SemaphoreSlim _pollGate = new(1, 1);
+
     // --- connection state -------------------------------------------------------------
     // IsConnected    = we hold the programmer (USB adapter).
     // IsServoPresent = a servo is attached to the programmer and answered the identity command.
@@ -25,10 +29,10 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private bool _useSimulator = true;
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(DisconnectCommand), nameof(RecoverCommand), nameof(FlashCommand))]
     private bool _isConnected;
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ReadCommand), nameof(WriteCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ReadCommand), nameof(WriteCommand), nameof(FlashCommand))]
     private bool _isServoPresent;
 
     /// <summary>Simulator only: lets you test plug / unplug without hardware.</summary>
@@ -101,7 +105,10 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private string _overLoad = "-";
 
     private bool CanConnect() => !IsConnected;
-    private bool HasServo() => IsServoPresent;
+    private bool HasServo() => IsServoPresent && !IsFlashing;
+    private bool CanFlash() => IsConnected && IsServoPresent && !IsFlashing;
+    private bool CanRecover() => IsConnected && !IsFlashing;
+    private bool CanDisconnect() => IsConnected && !IsFlashing;
 
     // --- connect / disconnect ---------------------------------------------------------
 
@@ -137,7 +144,7 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanDisconnect))]
     private void Disconnect() => ShutDown("Disconnected.");
 
     private void ShutDown(string message)
@@ -191,6 +198,9 @@ public partial class MainViewModel : ViewModelBase
         {
             try
             {
+                await _pollGate.WaitAsync(ct);
+                try
+                {
                 var servo = _servo;
                 if (servo is null) return;
                 var tele = await servo.ReadTelemetryAsync(ct);
@@ -211,6 +221,8 @@ public partial class MainViewModel : ViewModelBase
                         await Dispatcher.UIThread.InvokeAsync(OnServoLost);
                     }
                 }
+                }
+                finally { _pollGate.Release(); }
                 await Task.Delay(120, ct);
             }
             catch (OperationCanceledException) { return; }
@@ -256,6 +268,111 @@ public partial class MainViewModel : ViewModelBase
         PositionEnabled = false;
         Status = "Servo unplugged. Waiting for a servo...";
         Append("Servo plug-out!");
+    }
+
+    // --- firmware: Flash and Recover ----------------------------------------------------
+
+    /// <summary>Set by the window: shows a file picker and returns the chosen .sfm path (or null).</summary>
+    public Func<Task<string?>>? PickFirmwareAsync { get; set; }
+
+    /// <summary>Set by the window: shows a confirmation box (title, message, confirm-button text).</summary>
+    public Func<string, string, string, Task<bool>>? ConfirmAsync { get; set; }
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ReadCommand), nameof(WriteCommand), nameof(FlashCommand), nameof(RecoverCommand), nameof(DisconnectCommand), nameof(ConnectCommand))]
+    private bool _isFlashing;
+
+    [ObservableProperty] private double _flashFraction;
+    [ObservableProperty] private string _flashPhase = "";
+
+    /// <summary>Flash a firmware file to the servo that is currently detected. Refuses a different model.</summary>
+    [RelayCommand(CanExecute = nameof(CanFlash))]
+    private Task FlashAsync() => RunFlashAsync(recover: false);
+
+    /// <summary>
+    /// For a servo that no longer answers: the programmer, not the servo's own software, drives the servo into
+    /// its bootloader, so a servo whose firmware has hung or is damaged can often still be flashed.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRecover))]
+    private Task RecoverAsync() => RunFlashAsync(recover: true);
+
+    private async Task RunFlashAsync(bool recover)
+    {
+        var servo = _servo;
+        if (servo is null || PickFirmwareAsync is null || ConfirmAsync is null) return;
+
+        var path = await PickFirmwareAsync();
+        if (path is null) return;
+
+        SfmFile image;
+        try { image = SfmFile.Load(path); }
+        catch (Exception ex)
+        {
+            Status = $"Not a usable firmware file: {ex.Message}";
+            Append(Status);
+            return;
+        }
+
+        string servoModel = _block?.Model ?? "";
+        if (!recover && !string.Equals(servoModel, image.Model, StringComparison.OrdinalIgnoreCase))
+        {
+            Status = $"Firmware is for {image.Model} but the servo is {(servoModel.Length == 0 ? "unknown" : servoModel)}. Nothing was changed.";
+            Append(Status);
+            return;
+        }
+
+        string file = System.IO.Path.GetFileName(path);
+        var (lo, hi) = image.AddressRange;
+        string what = $"{file}\nModel {image.Model}, bootloader {image.BootloaderId}, {image.ErasePages.Count} pages, {image.Records.Count} records (0x{lo:X4}..0x{hi:X4}).";
+        bool go = recover
+            ? await ConfirmAsync("Recover servo",
+                  what + "\n\nUse this only when the servo does not respond. The programmer will put the servo into its update mode and write this firmware, replacing everything on it, including its settings.\n\n" +
+                  "Do not unplug the programmer or the servo, and do not let the PC sleep, until it says Done. If it fails, run Recover again with the same file.",
+                  "Recover")
+            : await ConfirmAsync("Flash firmware",
+                  what + "\n\nThis erases the servo's current firmware and settings and writes this file.\n\n" +
+                  "Do not unplug anything or let the PC sleep until it says Done. If it fails, use Recover to try again.",
+                  "Flash");
+        if (!go) return;
+
+        PositionEnabled = false;
+        await _pollGate.WaitAsync();          // waits for the monitor's current poll, then keeps it quiet
+        IsFlashing = true;
+        FlashFraction = 0;
+        FlashPhase = "Starting";
+        Append($"{(recover ? "Recover" : "Flash")} started: {file}");
+        try
+        {
+            var progress = new Progress<FlashProgress>(p =>
+            {
+                FlashFraction = p.Fraction;
+                FlashPhase = p.Phase;
+                Status = $"{(recover ? "Recovering" : "Flashing")}: {p.Phase} ({p.Done}/{p.Total})";
+            });
+            await FirmwareFlasher.FlashAsync(servo, image, progress: progress);
+            Append("Update finished. The servo is restarting...");
+            Status = "Done. Waiting for the servo to restart...";
+            FlashPhase = "Done";
+            ClearServoState();   // the monitor re-detects the servo and reads it again
+        }
+        catch (FlashException ex)
+        {
+            Append($"Update failed: {ex.Message}");
+            Status = ex.ServoMayBeUnbootable
+                ? $"Update failed: {ex.Message} The servo may not start until it is flashed again: use Recover with the same file."
+                : $"Update failed: {ex.Message}";
+            FlashPhase = "Failed";
+        }
+        catch (Exception ex)
+        {
+            Append($"Update failed: {ex.Message}");
+            Status = $"Update failed: {ex.Message}";
+            FlashPhase = "Failed";
+        }
+        finally
+        {
+            IsFlashing = false;
+            _pollGate.Release();
+        }
     }
 
     // --- read / write -----------------------------------------------------------------

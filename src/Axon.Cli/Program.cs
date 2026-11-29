@@ -1,15 +1,57 @@
 using Axon.Hid;
 using Axon.Protocol;
+using Axon.Protocol.Update;
 
 // Usage: axon-cli info  [--sim]               read identity and config (read only)
 //        axon-cli dump  [--sim]               print the raw 59-byte block as hex
 //        axon-cli pulse <500..2500> --yes     MOVE the servo to that pulse width (us), clamped
+//        axon-cli bootprobe [--sim]           ask the programmer for its bootloader id (writes nothing)
+//        axon-cli flash <file.sfm> --yes [--sim]   ERASE and flash the servo with a firmware file
 var cmd = args.FirstOrDefault() ?? "info";
 bool sim = args.Contains("--sim");
 
 using IServoTransport servo = sim ? new SimulatedServo() : HidServoTransport.Open();
 Console.WriteLine($"Connected: {servo.Description}");
 await servo.HandshakeAsync();
+
+if (cmd == "bootprobe")
+{
+    string bootId = await FirmwareFlasher.ProbeBootloaderAsync(servo);
+    Console.WriteLine($"Bootloader id: {bootId}");
+    return 0;
+}
+
+if (cmd == "flash")
+{
+    if (args.Length < 2) { Console.Error.WriteLine("usage: axon-cli flash <file.sfm> --yes"); return 2; }
+    var image = SfmFile.Load(args[1]);
+    var (lo, hi) = image.AddressRange;
+    Console.WriteLine($"Firmware: model {image.Model}, bootloader {image.BootloaderId}, {image.ErasePages.Count} pages, {image.Records.Count} records, 0x{lo:X4}..0x{hi:X4}");
+    if (!args.Contains("--yes"))
+    {
+        Console.Error.WriteLine("This ERASES the servo's firmware and settings. Re-run with --yes to confirm.");
+        return 2;
+    }
+    string last = "";
+    var progress = new Progress<FlashProgress>(p =>
+    {
+        if (p.Phase != last && (p.Phase.StartsWith("Erasing") || p.Done % 50 == 0 || p.Phase is "Done" or "Finishing"))
+            Console.WriteLine($"  {p.Phase} ({p.Done}/{p.Total})");
+        last = p.Phase;
+    });
+    try
+    {
+        await FirmwareFlasher.FlashAsync(servo, image, progress: progress);
+        Console.WriteLine("Flash finished.");
+        return 0;
+    }
+    catch (FlashException ex)
+    {
+        Console.Error.WriteLine($"FLASH FAILED: {ex.Message}");
+        if (ex.ServoMayBeUnbootable) Console.Error.WriteLine("The servo may not start until it is flashed again. Run the same command again.");
+        return 4;
+    }
+}
 
 if (cmd == "pulse")
 {

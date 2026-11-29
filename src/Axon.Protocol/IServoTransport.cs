@@ -11,7 +11,7 @@ public sealed record ServoIdentity(byte DeviceCode, byte V1, byte V2, byte V3)
 /// One connection to a programmer + servo. Implementations: <c>HidServoTransport</c> (real USB)
 /// and <see cref="SimulatedServo"/> (no hardware needed).
 /// </summary>
-public interface IServoTransport : IDisposable
+public interface IServoTransport : IDisposable, Axon.Protocol.Update.IProgrammerLink
 {
     string Description { get; }
 

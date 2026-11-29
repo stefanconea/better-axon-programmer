@@ -22,12 +22,25 @@ dotnet run --project src/Axon.Cli -- info
 Needs the .NET 8 SDK (not 10/11: Avalonia 12 needs a newer compiler than SDK 8, so this
 project is on Avalonia 11.3). `nuget.config` at the repo root pins nuget.org as the only source.
 
+## Firmware: Flash and Recover
+
+- **Flash servo...** flashes a `.sfm` to the detected servo. It refuses a file for a different model.
+- **Recover...** is for a servo that no longer answers. The programmer puts the servo into its bootloader
+  itself, so a servo with hung or damaged firmware can still be flashed if its bootloader is intact.
+- Both ask for confirmation, show progress, stop at the first reply that is not what the protocol promises,
+  and pause the app's servo polling for the whole update.
+- `axon-cli flash <file.sfm> --yes [--sim]` and `axon-cli bootprobe` do the same from the command line.
+- The protocol is documented in `docs/hid-protocol.md`, section 9. Tests rebuild every frame of a recorded
+  session byte for byte and run a full flash against a simulated bootloader.
+- Verified on real hardware on Windows with a MAX MK2 (re-flashing the image it already ran).
+
 ## Safety rules baked in
 
 - Write is read-modify-write: bytes we do not understand are sent back exactly as read.
 - Only fields verified in `docs/hid-protocol.md` are editable.
 - Every servo write erases and reprograms a flash page, so there is no auto-write.
 - Hidden firmware command `0x5A` is intentionally not implemented.
+- The servo is polled at the stock program's pace (about once per 1.2 s). Faster polling is suspected of hanging a servo's firmware.
 
 ## Platform notes (untested)
 

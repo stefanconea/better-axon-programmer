@@ -285,6 +285,12 @@ already on it). The frame with non-zero values (`0b b8 05 dc ...`) is the differ
 
 ### 9.6 Safety notes
 
+- **The bootloader is never erased.** An update may only touch the application area **0x0400..0x1DFF**, the range used
+  by all four vendor images (MAX / MINI, Servo / CR; the last page erased is 0x1C00..0x1DFF), and erase pages must start
+  on a 0x200 boundary. Everything below 0x0400 is the bootloader: it is not in any `.sfm`, and it is what lets the
+  programmer re-flash a servo that no longer starts. The rule is checked when a file is loaded and again by the flasher
+  before it sends a single frame, so even a hand-built image is refused with nothing sent (`SfmFile::check_flash_range`).
+  A custom firmware that needs more space than the vendor range would need this limit raised on purpose.
 - The image covers flash `0x0400..0x1C5F`, which includes the settings page at `0x1C00`: a flash rewrites the
   settings and the serial/model slots from the file.
 - From the first erase frame on, the old firmware may be gone. If an update stops midway, flash again.

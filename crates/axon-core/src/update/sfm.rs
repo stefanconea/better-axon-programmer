@@ -14,6 +14,15 @@ use aes::cipher::{block_padding::NoPadding, BlockDecryptMut, KeyIvInit};
 use crate::error::{Error, Result};
 
 pub const HEADER_LEN: usize = 16;
+
+/// First flash address an update may touch. Everything below it is the bootloader, which lives in the chip, is not part
+/// of any `.sfm`, and must never be erased: it is what lets the programmer re-flash a servo that no longer starts.
+pub const APP_FLASH_START: u16 = 0x0400;
+/// Last flash address an update may touch: the end of the last page (0x1C00..=0x1DFF) that any of the four vendor
+/// images (MAX / MINI, Servo / CR) erases. Nothing above it is used by them, so nothing above it is touched.
+pub const APP_FLASH_END: u16 = 0x1DFF;
+/// Flash is erased in pages of this size (the `$XXXX` lines of a firmware file).
+pub const PAGE_SIZE: u16 = 0x0200;
 const KEY: [u8; 16] = [0x77, 0x0B, 0xAC, 0xD9, 0x28, 0x01, 0xCE, 0x8A, 0x30, 0x2D, 0xA2, 0x10, 0xCD, 0x24, 0x8D, 0x1F];
 
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
@@ -137,6 +146,9 @@ impl SfmFile {
             return Err(fw("Firmware has no erase pages or no data."));
         }
 
+        // The safety rule comes first, so a file aimed at the bootloader gets the clear explanation (and never gets further).
+        SfmFile { header, bootloader_id: boot_id.clone(), model: model.clone(), erase_pages: pages.clone(), records: records.clone() }.check_flash_range()?;
+
         // Every record must land inside a page that is erased first, never over old data.
         let erased: HashSet<u16> = pages.iter().map(|p| p >> 9).collect();
         for r in &records {
@@ -147,6 +159,33 @@ impl SfmFile {
         }
 
         Ok(SfmFile { header, bootloader_id: boot_id, model, erase_pages: pages, records })
+    }
+
+    /// The safety rule: every erase page and every data byte must lie inside the application area
+    /// ([`APP_FLASH_START`], [`APP_FLASH_END`]), and erase pages must start on a page boundary. Checked when a file is
+    /// parsed and again by the flasher before it sends anything, so a hand-built image cannot get past it either.
+    pub fn check_flash_range(&self) -> Result<()> {
+        for &page in &self.erase_pages {
+            if page < APP_FLASH_START || page as u32 + PAGE_SIZE as u32 - 1 > APP_FLASH_END as u32 {
+                return Err(fw(format!(
+                    "This firmware would erase flash at 0x{page:04X}..0x{:04X}, outside the application area 0x{APP_FLASH_START:04X}..0x{APP_FLASH_END:04X}. The bootloader lives below 0x{APP_FLASH_START:04X} and is never erased. Nothing was changed.",
+                    page as u32 + PAGE_SIZE as u32 - 1
+                )));
+            }
+            if page % PAGE_SIZE != 0 {
+                return Err(fw(format!("Erase page 0x{page:04X} does not start on a 0x{PAGE_SIZE:04X} page boundary. Nothing was changed.")));
+            }
+        }
+        for r in &self.records {
+            let last = r.address as u32 + r.data.len().max(1) as u32 - 1;
+            if r.address < APP_FLASH_START || last > APP_FLASH_END as u32 {
+                return Err(fw(format!(
+                    "This firmware would write flash at 0x{:04X}..0x{last:04X}, outside the application area 0x{APP_FLASH_START:04X}..0x{APP_FLASH_END:04X}. Nothing was changed.",
+                    r.address
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Lowest and highest flash address written by the image.

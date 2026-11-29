@@ -146,3 +146,36 @@ fn hit(p: Pos2, left: Pos2, right: Pos2) -> Option<Handle> {
         None
     }
 }
+
+/// The stock window's ammeter: a dial from 0 A (-53 degrees) to 5 A (+53 degrees) with the needle at the current.
+pub fn ammeter(ui: &mut egui::Ui, current_a: f32) {
+    use axon_core::telemetry::{ammeter_angle_deg, MAX_CURRENT_A};
+    let (rect, _) = ui.allocate_exact_size(vec2(210.0, 120.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let c = pos2(rect.center().x, rect.bottom() - 16.0);
+    let r = 78.0;
+    let fg = ui.visuals().text_color();
+    let track = Color32::from_rgba_unmultiplied(0x80, 0x80, 0x80, 90);
+    let green = Color32::from_rgb(0x2E, 0xA0, 0x43);
+    let orange = Color32::from_rgb(0xF2, 0x8C, 0x28);
+
+    let (a0, a4, a5) = (ammeter_angle_deg(0.0), ammeter_angle_deg(4.0), ammeter_angle_deg(MAX_CURRENT_A));
+    painter.add(Shape::line(arc_points(c, r, a0, a5), Stroke::new(10.0_f32, track)));
+    painter.add(Shape::line(arc_points(c, r, a0, a0.max(ammeter_angle_deg(current_a.min(4.0))).max(a0 + 0.5)), Stroke::new(10.0_f32, green)));
+    if current_a > 4.0 {
+        painter.add(Shape::line(arc_points(c, r, a4, ammeter_angle_deg(current_a)), Stroke::new(10.0_f32, orange)));
+    }
+    // ticks every 0.5 A, labels at whole amps
+    for i in 0..=10 {
+        let amps = i as f32 * 0.5;
+        let a = ammeter_angle_deg(amps);
+        let major = i % 2 == 0;
+        painter.line_segment([on_circle(c, r + 8.0, a), on_circle(c, r + if major { 15.0 } else { 12.0 }, a)], Stroke::new(if major { 1.5_f32 } else { 1.0_f32 }, fg));
+        if major {
+            painter.text(on_circle(c, r + 26.0, a), Align2::CENTER_CENTER, format!("{}", i / 2), FontId::proportional(11.0), fg);
+        }
+    }
+    painter.text(pos2(c.x, c.y - 30.0), Align2::CENTER_CENTER, "A", FontId::proportional(16.0), fg);
+    painter.line_segment([c, on_circle(c, r - 12.0, ammeter_angle_deg(current_a))], Stroke::new(2.4_f32, fg));
+    painter.circle_filled(c, 5.0, fg);
+}

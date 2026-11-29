@@ -9,10 +9,11 @@ use std::time::Instant;
 use axon_core::pulse;
 use axon_core::settings::NEUTRAL_LIMIT;
 use axon_core::settings_file::{self, SettingsFile};
+use axon_core::telemetry::PeakTracker;
 use axon_core::update::SfmFile;
-use axon_core::{ConfigBlock, ControlSource, EditableSettings, Sensitivity};
+use axon_core::{ConfigBlock, ControlSource, EditableSettings, Sensitivity, Telemetry};
 use eframe::egui::{self, Align2, Button, Color32, RichText};
-use gauge::{range_gauge, GaugeState};
+use gauge::{ammeter, range_gauge, GaugeState};
 use worker::{Cmd, Event, WorkerHandle};
 
 const ORANGE: Color32 = Color32::from_rgb(0xC7, 0x77, 0x00);
@@ -72,6 +73,10 @@ struct App {
     control_text: String,
     last_source: ControlSource,
 
+    // current indication (voltage, current, power: read from the programmer's telemetry)
+    tele: Option<Telemetry>,
+    peaks: PeakTracker,
+
     // firmware
     flashing: bool,
     flash_fraction: f32,
@@ -103,6 +108,8 @@ impl App {
             live_pulse: pulse::NEUTRAL_US as f32,
             control_text: "-".into(),
             last_source: ControlSource::Unknown,
+            tele: None,
+            peaks: PeakTracker::default(),
             flashing: false,
             flash_fraction: 0.0,
             flash_phase: String::new(),
@@ -154,6 +161,9 @@ impl App {
                 }
                 Event::ServoPresent(on) => {
                     self.servo_present = on;
+                    if on {
+                        self.peaks.reset(); // a new servo: start the peak readings again
+                    }
                     if !on {
                         self.clear_servo_state();
                         self.status = "Servo unplugged. Waiting for a servo...".into();
@@ -174,6 +184,8 @@ impl App {
                     self.servo_present = true;
                 }
                 Event::Telemetry(t) => {
+                    self.peaks.update(&t);
+                    self.tele = Some(t);
                     self.live_pulse = t.output_pulse_us.clamp(pulse::MIN_US, pulse::MAX_US) as f32;
                     self.control_text = match t.source {
                         ControlSource::Laptop => "Laptop (software)",
@@ -506,6 +518,46 @@ impl eframe::App for App {
                             ui.vertical_centered(|ui| ui.colored_label(ORANGE, "Changed. Click Write to save it to the servo."));
                         }
                         ui.vertical_centered(|ui| ui.label(RichText::new("Drag the round handles, or use the buttons. The needle shows the pulse the programmer is driving now. The scale is a visual aid.").small().weak()));
+                    });
+                });
+
+                // current indication (the stock window's panel: voltage, current, power, peaks)
+                ui.group(|ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label("Current indication");
+                    let t = self.tele;
+                    ui.horizontal(|ui| {
+                        ammeter(ui, t.map(|t| t.current_a).unwrap_or(0.0));
+                        ui.vertical(|ui| {
+                            egui::Grid::new("current").num_columns(2).spacing([20.0, 5.0]).show(ui, |ui| {
+                                ui.label("Output");
+                                ui.horizontal(|ui| {
+                                    let (dot, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                                    let good = t.is_some_and(|t| t.power_good);
+                                    ui.painter().circle_filled(dot.center(), 5.0, if good { Color32::from_rgb(173, 255, 47) } else { Color32::from_gray(120) });
+                                    ui.strong(match t {
+                                        Some(t) => format!("{:.1} V", t.voltage_v),
+                                        None => "-".into(),
+                                    });
+                                });
+                                ui.end_row();
+                                ui.label("Current");
+                                ui.strong(t.map(|t| format!("{:.2} A", t.current_a)).unwrap_or_else(|| "-".into()));
+                                ui.end_row();
+                                ui.label("Power");
+                                ui.strong(t.map(|t| format!("{:.1} W", t.power_w())).unwrap_or_else(|| "-".into()));
+                                ui.end_row();
+                                ui.label("Peak current");
+                                ui.label(format!("{:.1} A", self.peaks.peak_current_a));
+                                ui.end_row();
+                                ui.label("Peak power");
+                                ui.label(format!("{:.1} W", self.peaks.peak_power_w));
+                                ui.end_row();
+                            });
+                            if ui.small_button("Reset peaks").clicked() {
+                                self.peaks.reset();
+                            }
+                        });
                     });
                 });
 

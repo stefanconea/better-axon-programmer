@@ -1,7 +1,7 @@
 use axon_core::frame::{self, build, cmd, from_hex, hex};
 use axon_core::pulse;
 use axon_core::sim::SimulatedDevice;
-use axon_core::telemetry::{ControlSource, Telemetry};
+use axon_core::telemetry::{ammeter_angle_deg, ControlSource, PeakTracker, Telemetry};
 use axon_core::{Client, Sensitivity};
 
 fn pad(hexs: &str) -> Vec<u8> {
@@ -186,4 +186,75 @@ fn set_pulse_retakes_control_and_clamps() {
     assert_eq!(c.set_pulse(1200).unwrap(), 1200);
     assert_eq!(c.read_telemetry().unwrap().unwrap().source, ControlSource::Laptop);
     assert_eq!(c.link.current_pulse, 1200);
+}
+
+// ---- voltage, current, power (formulas from the stock program's own code) ----------------------------------
+
+fn tele(h: &str) -> Telemetry {
+    Telemetry::parse(&pad(h)).unwrap()
+}
+
+#[test]
+fn idle_frames_decode_to_about_4_8_volts_and_no_current() {
+    // recorded while the stock window showed 4.8 V: bytes 9..10 = 0x03e4 = 996
+    let t = tele("04 01 00 00 af 05 cc 04 1f 03 e4 01 e4 00 21 02 03 07 a0");
+    assert!((t.voltage_v - 4.807).abs() < 0.01, "{}", t.voltage_v);
+    assert_eq!(t.current_a, 0.0); // raw 33 = 0.044 A, under the 0.08 A dead zone
+    assert!(t.power_good); // byte 16 == 3
+    assert_eq!(t.power_w(), 0.0);
+}
+
+#[test]
+fn a_loaded_frame_decodes_current_voltage_and_power() {
+    // the most loaded frame in 44,551 recorded frames: current raw 644, voltage raw 927
+    let t = tele("04 01 00 00 af 05 ff 03 ea 03 9f 01 ff 02 84 02 03 08 1a");
+    assert!((t.current_a - 0.8648).abs() < 0.001, "{}", t.current_a);
+    assert!((t.voltage_v - 4.4744).abs() < 0.001, "{}", t.voltage_v);
+    assert!((t.power_w() - 3.869).abs() < 0.01, "{}", t.power_w());
+}
+
+#[test]
+fn current_has_a_dead_zone_and_a_cap_like_the_stock_window() {
+    // raw 100 = 0.134 A (kept); raw 90 = 0.121 A (kept); raw 60 = 0.08 A is the edge; raw 40 = 0.054 A -> 0
+    assert!(tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 64 01 03").current_a > 0.13);
+    assert_eq!(tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 28 01 03").current_a, 0.0);
+    // a huge reading is capped at 5 A
+    assert_eq!(tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 0f ff 01 03").current_a, 5.0);
+}
+
+#[test]
+fn power_flag_is_byte_16() {
+    assert!(tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 10 01 03").power_good);
+    assert!(!tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 10 01 00").power_good);
+}
+
+#[test]
+fn ammeter_needle_goes_from_minus_53_to_plus_53_degrees() {
+    assert_eq!(ammeter_angle_deg(0.0), -53.0);
+    assert!((ammeter_angle_deg(5.0) - 53.0).abs() < 0.001);
+    assert!((ammeter_angle_deg(2.5) - 0.0).abs() < 0.001); // the middle of the dial
+    assert_eq!(ammeter_angle_deg(9.0), ammeter_angle_deg(5.0)); // beyond the scale it stays at the end
+}
+
+#[test]
+fn peaks_keep_the_largest_values_and_can_be_reset() {
+    let mut p = PeakTracker::default();
+    p.update(&tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 c8 01 03")); // 200 raw = 0.268 A
+    p.update(&tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 02 84 01 03")); // 644 raw = 0.865 A
+    p.update(&tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 64 01 03")); // lower again: peak unchanged
+    assert!((p.peak_current_a - 0.8648).abs() < 0.001);
+    assert!(p.peak_power_w > 4.0 && p.peak_power_w < 4.3);
+    p.reset();
+    assert_eq!(p, PeakTracker::default());
+}
+
+#[test]
+fn the_simulator_reports_a_realistic_voltage_and_a_load_that_grows_with_movement() {
+    let mut c = client();
+    let idle = c.read_telemetry().unwrap().unwrap();
+    assert!((idle.voltage_v - 4.81).abs() < 0.02);
+    assert!(idle.power_good);
+    c.set_pulse(2400).unwrap();
+    let moving = c.read_telemetry().unwrap().unwrap();
+    assert!(moving.current_a > idle.current_a);
 }

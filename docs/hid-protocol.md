@@ -88,8 +88,10 @@ taking control from the stock program, with the hook recording (capture of ~160 
 |---|---|---|
 | 5-6 (big-endian) | **output pulse in us**: the joystick position while the joystick has control (idle about 1515, sweeping 500..2500 as the joystick moves); after `0xAC` it is 1500 and then equals each `0xAB` value within 200 ms (2049, 2464, 1406, 1027) | captured |
 | 15 | **control source: `0x02` = joystick, `0x01` = laptop** | flipped 02 to 01 at the instant `0xAC` was sent and stayed 01 for the rest of the capture |
-| 16 | constant `03` | |
-| 7-14, 17-18 | vary with servo load / supply (ranges seen: 900..1055, 778..1001, 219..639, 20..459, 714..3364) | not decoded |
+| 9-10 (big-endian) | **supply voltage**: `(b9*256 + b10) / 4096 * 3.3 * 5.99` volts (12-bit reading, 3.3 V reference, 5.99 divider). Typical raw 996 = 4.81 V; 44,551 recorded frames give 3.5 to 4.9 V | formula read from the stock program's own code; checked against the stock window's 4.8 V |
+| 13-14 (big-endian) | **current**: `(b13*256 + b14) / 4096 * 3.3 / 0.6` amps; the stock window shows 0 below 0.08 A and caps at 5 A. Highest recorded: raw 644 = 0.86 A | same |
+| 16 | `03` = power good (the green dot beside the voltage in the stock window) | same |
+| 7-8, 11-12, 17-18 | vary too (ranges seen: 900..1055, 219..639, 714..3364), not decoded | |
 | 19.. | zero | |
 
 Notes:
@@ -289,3 +291,7 @@ already on it). The frame with non-zero values (`0b b8 05 dc ...`) is the differ
 - Never poll the servo (`8A`) during an update. The app pauses its monitor for the whole flash.
 - Polling `8A` faster than the stock rate (about once per 1.2 s with a servo present) is suspected of hanging
   a servo's firmware; the firmware has error paths that end in an endless loop.
+
+Derived readings (as the stock window computes them, from its own code): power = voltage x current; **Peak Current** and
+**Peak Power** are the largest values seen so far (tracked in software, not in the telemetry); the ammeter needle sits at
+`-53 + current * 21.2` degrees (0 A at -53, 5 A at +53).

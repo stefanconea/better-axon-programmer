@@ -26,6 +26,8 @@ pub struct SimulatedDevice {
     /// Who is driving the (simulated) signal. Starts with the joystick, as the real programmer does.
     pub source: ControlSource,
     pub current_pulse: u16,
+    /// Raw 12-bit current reading reported in telemetry (about 0.03 A when idle). Tests and the simulator UI can change it.
+    pub load_adc: u16,
     /// Number of settings writes (each is a flash erase/program cycle on a real servo).
     pub write_count: u32,
 
@@ -62,6 +64,7 @@ impl SimulatedDevice {
             servo_present: true,
             source: ControlSource::Joystick,
             current_pulse: pulse::NEUTRAL_US,
+            load_adc: 40,
             write_count: 0,
             bootloader_version: "V0.3".into(),
             bootloader_id: "0822".into(),
@@ -139,6 +142,11 @@ impl SimulatedDevice {
                     self.current_pulse
                 };
                 r[5..7].copy_from_slice(&pulse.to_be_bytes());
+                // voltage reading 0x03E4 = 4.81 V; current grows as the output moves away from centre (visible in the app)
+                let swing = (pulse as i32 - pulse::NEUTRAL_US as i32).unsigned_abs() as u16;
+                let adc = self.load_adc + swing / 2;
+                r[9..11].copy_from_slice(&0x03E4u16.to_be_bytes());
+                r[13..15].copy_from_slice(&adc.to_be_bytes());
                 r[15] = match self.source {
                     ControlSource::Laptop => 1,
                     ControlSource::Joystick => 2,

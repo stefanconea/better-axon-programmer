@@ -9,6 +9,7 @@ bool sim = args.Contains("--sim");
 
 using IServoTransport servo = sim ? new SimulatedServo() : HidServoTransport.Open();
 Console.WriteLine($"Connected: {servo.Description}");
+await servo.HandshakeAsync();
 
 if (cmd == "pulse")
 {
@@ -29,7 +30,12 @@ if (cmd == "pulse")
     return 0;
 }
 
-var id = await servo.ReadIdentityAsync();
+var id = await servo.TryReadIdentityAsync();
+if (id is null)
+{
+    Console.Error.WriteLine("Programmer found, but no servo is attached to it.");
+    return 3;
+}
 var block = await servo.ReadBlockAsync();
 
 if (cmd == "dump")

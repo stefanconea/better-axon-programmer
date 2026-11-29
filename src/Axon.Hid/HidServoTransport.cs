@@ -34,11 +34,22 @@ public sealed class HidServoTransport : IServoTransport
         return new HidServoTransport(device, stream);
     }
 
-    public async Task<ServoIdentity> ReadIdentityAsync(CancellationToken ct = default)
+    public async Task HandshakeAsync(CancellationToken ct = default)
     {
-        var r = await ExchangeAsync(Frame.Build(Cmd.Identity, 0, 4), x => Frame.IsIdentityReply(x), ct);
-        return new ServoIdentity(r[5], r[6], r[7], r[8]);
+        await ExchangeAsync(Frame.Build(Cmd.Hello), x => Frame.IsHelloReply(x), ct);
+        await ExchangeAsync(Frame.Build(Cmd.Init, 1), x => Frame.IsInitReply(x), ct);   // 04 b0 00 01
     }
+
+    public async Task<ServoIdentity?> TryReadIdentityAsync(CancellationToken ct = default)
+    {
+        // Short deadline: with no servo the programmer answers at once (status 0xFA), so a
+        // missing reply means the programmer itself is not responding.
+        var r = await ExchangeAsync(Frame.Build(Cmd.Identity, 0, 4), x => Frame.IsIdentityResponse(x), ct, TimeSpan.FromSeconds(1.5));
+        return r[1] == 0x01 ? new ServoIdentity(r[5], r[6], r[7], r[8]) : null;
+    }
+
+    public async Task<ServoIdentity> ReadIdentityAsync(CancellationToken ct = default) =>
+        await TryReadIdentityAsync(ct) ?? throw new InvalidOperationException("No servo is attached to the programmer.");
 
     public async Task<ConfigBlock> ReadBlockAsync(CancellationToken ct = default)
     {
@@ -60,7 +71,7 @@ public sealed class HidServoTransport : IServoTransport
         await ExchangeAsync(Frame.Build(Cmd.WriteBlock, 0, count, block.ToWriteData()), x => Frame.IsBlockReply(x, count), ct);
     }
 
-    private async Task<byte[]> ExchangeAsync(byte[] frame, Func<byte[], bool> isReply, CancellationToken ct)
+    private async Task<byte[]> ExchangeAsync(byte[] frame, Func<byte[], bool> isReply, CancellationToken ct, TimeSpan? timeout = null)
     {
         await _lock.WaitAsync(ct);
         try
@@ -68,7 +79,7 @@ public sealed class HidServoTransport : IServoTransport
             return await Task.Run(() =>
             {
                 _stream.Write(frame);
-                var deadline = DateTime.UtcNow.AddSeconds(3);
+                var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(3));
                 var buf = new byte[Math.Max(Frame.Length, frame.Length)];
                 while (DateTime.UtcNow < deadline)
                 {

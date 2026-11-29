@@ -21,6 +21,7 @@
                 <Button Content="Connect" Command="{Binding ConnectCommand}" />
                 <Button Content="Disconnect" Command="{Binding DisconnectCommand}" IsEnabled="{Binding IsConnected}" />
                 <CheckBox Content="Simulator (no hardware)" IsChecked="{Binding UseSimulator}" IsEnabled="{Binding !IsConnected}" />
+                <CheckBox Content="Sim servo plugged in" IsChecked="{Binding SimServoPlugged}" IsVisible="{Binding UseSimulator}" />
                 <Button Content="Read" Command="{Binding ReadCommand}" />
                 <Button Content="Write" Command="{Binding WriteCommand}" />
             </StackPanel>
@@ -67,7 +68,7 @@
         <Border Grid.Row="3" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
             <StackPanel Spacing="8">
                 <CheckBox Content="Enable position control (this MOVES the servo)"
-                          IsChecked="{Binding PositionEnabled}" IsEnabled="{Binding IsConnected}" />
+                          IsChecked="{Binding PositionEnabled}" IsEnabled="{Binding IsServoPresent}" />
                 <Grid ColumnDefinitions="*,80" IsEnabled="{Binding PositionEnabled}">
                     <Slider Grid.Column="0" Minimum="{Binding PulseMin}" Maximum="{Binding PulseMax}" Value="{Binding PulseUs}" />
                     <TextBlock Grid.Column="1" Text="{Binding PulseUs, StringFormat={}{0:0} us}" VerticalAlignment="Center" HorizontalAlignment="Right" />

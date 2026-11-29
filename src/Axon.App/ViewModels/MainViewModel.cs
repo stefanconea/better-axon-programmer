@@ -1,5 +1,7 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using Axon.Hid;
 using Axon.Protocol;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -12,13 +14,26 @@ public partial class MainViewModel : ViewModelBase
     public Sensitivity[] SensitivityOptions { get; } = Enum.GetValues<Sensitivity>();
 
     private IServoTransport? _servo;
+    private SimulatedServo? _sim;
     private ConfigBlock? _block;
+    private CancellationTokenSource? _monitorCts;
+
+    // --- connection state -------------------------------------------------------------
+    // IsConnected    = we hold the programmer (USB adapter).
+    // IsServoPresent = a servo is attached to the programmer and answered the identity command.
 
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private bool _useSimulator = true;
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ReadCommand), nameof(WriteCommand), nameof(ConnectCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private bool _isConnected;
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ReadCommand), nameof(WriteCommand))]
+    private bool _isServoPresent;
+
+    /// <summary>Simulator only: lets you test plug / unplug without hardware.</summary>
+    [ObservableProperty] private bool _simServoPlugged = true;
+    partial void OnSimServoPluggedChanged(bool value) { if (_sim is not null) _sim.ServoPresent = value; }
 
     [ObservableProperty] private string _status = "Not connected. Plug in the programmer, or tick Simulator.";
     [ObservableProperty] private string _log = "";
@@ -36,7 +51,6 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private bool _inversion;
 
     // position control (moves the servo; off until the user ticks the box)
-    public int[] PulsePresets { get; } = Protocol.Pulse.Presets;
     public int PulseMin => Protocol.Pulse.MinMicroseconds;
     public int PulseMax => Protocol.Pulse.MaxMicroseconds;
 
@@ -48,57 +62,40 @@ public partial class MainViewModel : ViewModelBase
 
     partial void OnPulseUsChanged(double value)
     {
-        if (PositionEnabled && IsConnected) QueuePulse((int)Math.Round(value));
+        if (PositionEnabled && IsServoPresent) QueuePulse((int)Math.Round(value));
     }
 
     [RelayCommand]
-    private void SetPreset(int microseconds) => PulseUs = microseconds;   // goes through OnPulseChanged
-
-    /// <summary>Latest value wins: dragging the slider never queues a backlog of frames.</summary>
-    private void QueuePulse(int microseconds)
-    {
-        _pendingPulse = microseconds;
-        if (System.Threading.Interlocked.Exchange(ref _pulseSending, 1) == 0)
-            _ = PumpPulseAsync();
-    }
-
-    private async Task PumpPulseAsync()
-    {
-        try
-        {
-            while (_servo is { } servo)
-            {
-                int v = _pendingPulse;
-                int sent = await servo.SetPulseAsync(v);
-                Status = $"Position: {sent} us";
-                await Task.Delay(30);
-                if (v == _pendingPulse) break;
-            }
-        }
-        catch (Exception ex)
-        {
-            Status = $"Position failed: {ex.Message}";
-            Append(Status);
-            PositionEnabled = false;
-        }
-        finally { System.Threading.Interlocked.Exchange(ref _pulseSending, 0); }
-    }
+    private void SetPreset(int microseconds) => PulseUs = microseconds;   // goes through OnPulseUsChanged
 
     // overload (display only for now)
     [ObservableProperty] private string _overLoad = "-";
 
     private bool CanConnect() => !IsConnected;
-    private bool IsReady() => IsConnected;
+    private bool HasServo() => IsServoPresent;
+
+    // --- connect / disconnect ---------------------------------------------------------
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private async Task ConnectAsync()
     {
         try
         {
-            _servo = UseSimulator ? new SimulatedServo() : HidServoTransport.Open();
-            IsConnected = true;
+            if (UseSimulator)
+            {
+                _sim = new SimulatedServo { ServoPresent = SimServoPlugged };
+                _servo = _sim;
+            }
+            else
+            {
+                _servo = HidServoTransport.Open();
+            }
             Append($"Connected: {_servo.Description}");
-            await ReadAsync();
+            await _servo.HandshakeAsync();
+            Append("Handshake sent (software announced to the programmer).");
+            IsConnected = true;
+            Status = "Programmer connected. Waiting for a servo...";
+            StartMonitor();
         }
         catch (Exception ex)
         {
@@ -106,23 +103,100 @@ public partial class MainViewModel : ViewModelBase
             Append($"Connect failed: {ex.Message}");
             _servo?.Dispose();
             _servo = null;
+            _sim = null;
             IsConnected = false;
         }
     }
 
     [RelayCommand]
-    private void Disconnect()
+    private void Disconnect() => ShutDown("Disconnected.");
+
+    private void ShutDown(string message)
     {
-        _servo?.Dispose();
+        _monitorCts?.Cancel();
+        _monitorCts = null;
+        var servo = _servo;
         _servo = null;
-        _block = null;
+        _sim = null;
+        servo?.Dispose();
+        ClearServoState();
         PositionEnabled = false;
         IsConnected = false;
-        Status = "Disconnected.";
-        Append("Disconnected.");
+        Status = message;
+        Append(message);
     }
 
-    [RelayCommand(CanExecute = nameof(IsReady))]
+    private void ClearServoState()
+    {
+        _block = null;
+        IsServoPresent = false;
+        Model = Firmware = Serial = Manufactured = OverLoad = "-";
+    }
+
+    // --- servo hot-plug monitor -------------------------------------------------------
+
+    private void StartMonitor()
+    {
+        _monitorCts?.Cancel();
+        _monitorCts = new CancellationTokenSource();
+        var ct = _monitorCts.Token;
+        _ = Task.Run(() => MonitorAsync(ct));
+    }
+
+    /// <summary>
+    /// Asks the programmer "is a servo there?" every 0.5 s (1 s once one is found). The programmer
+    /// answers at once either way, so this is cheap. Two misses in a row count as unplugged.
+    /// </summary>
+    private async Task MonitorAsync(CancellationToken ct)
+    {
+        int misses = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var servo = _servo;
+                if (servo is null) return;
+                var id = await servo.TryReadIdentityAsync(ct);
+                if (id is not null)
+                {
+                    misses = 0;
+                    if (!IsServoPresent) await Dispatcher.UIThread.InvokeAsync(OnServoArrivedAsync);
+                }
+                else if (IsServoPresent && ++misses >= 2)
+                {
+                    misses = 0;
+                    await Dispatcher.UIThread.InvokeAsync(OnServoLost);
+                }
+                await Task.Delay(IsServoPresent ? 1000 : 500, ct);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested) return;
+                await Dispatcher.UIThread.InvokeAsync(() => ShutDown($"Programmer lost: {ex.Message}"));
+                return;
+            }
+        }
+    }
+
+    private async Task OnServoArrivedAsync()
+    {
+        IsServoPresent = true;
+        Append("Servo plug-in!");
+        await ReadAsync();
+    }
+
+    private void OnServoLost()
+    {
+        ClearServoState();
+        PositionEnabled = false;
+        Status = "Servo unplugged. Waiting for a servo...";
+        Append("Servo plug-out!");
+    }
+
+    // --- read / write -----------------------------------------------------------------
+
+    [RelayCommand(CanExecute = nameof(HasServo))]
     private async Task ReadAsync()
     {
         if (_servo is null) return;
@@ -152,7 +226,7 @@ public partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>Write = read-modify-write: unknown bytes are sent back exactly as read.</summary>
-    [RelayCommand(CanExecute = nameof(IsReady))]
+    [RelayCommand(CanExecute = nameof(HasServo))]
     private async Task WriteAsync()
     {
         if (_servo is null || _block is null) return;
@@ -173,6 +247,38 @@ public partial class MainViewModel : ViewModelBase
             Status = $"Write failed: {ex.Message}";
             Append(Status);
         }
+    }
+
+    // --- position ---------------------------------------------------------------------
+
+    /// <summary>Latest value wins: dragging the slider never queues a backlog of frames.</summary>
+    private void QueuePulse(int microseconds)
+    {
+        _pendingPulse = microseconds;
+        if (Interlocked.Exchange(ref _pulseSending, 1) == 0)
+            _ = PumpPulseAsync();
+    }
+
+    private async Task PumpPulseAsync()
+    {
+        try
+        {
+            while (_servo is { } servo)
+            {
+                int v = _pendingPulse;
+                int sent = await servo.SetPulseAsync(v);
+                Status = $"Position: {sent} us";
+                await Task.Delay(30);
+                if (v == _pendingPulse) break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Status = $"Position failed: {ex.Message}";
+            Append(Status);
+            PositionEnabled = false;
+        }
+        finally { Interlocked.Exchange(ref _pulseSending, 0); }
     }
 
     private void Append(string line) => Log += $"{DateTime.Now:HH:mm:ss}  {line}\n";

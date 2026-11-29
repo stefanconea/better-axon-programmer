@@ -187,3 +187,56 @@ public class PositionTests
         Assert.Equal(1234, await servo.SetPulseAsync(1234));
     }
 }
+
+public class HotPlugTests
+{
+    [Fact]
+    public void Identity_replies_are_classified_by_status_byte()
+    {
+        var ok = new byte[64];       // servo answered (captured)
+        new byte[] { 0x04, 0x01, 0x22, 0x22, 0x8A, 0x34, 0x11, 0x22, 0x08 }.CopyTo(ok, 0);
+        var none = new byte[64];     // no servo attached (captured)
+        new byte[] { 0x04, 0xFA, 0x00, 0x22, 0x8A, 0x00, 0x00, 0x00, 0x00 }.CopyTo(none, 0);
+
+        Assert.True(Frame.IsIdentityResponse(ok));
+        Assert.True(Frame.IsIdentityReply(ok));
+        Assert.True(Frame.IsIdentityResponse(none));
+        Assert.False(Frame.IsIdentityReply(none));
+    }
+
+    [Fact]
+    public async Task Simulator_reports_no_servo_then_servo_when_plugged()
+    {
+        using var servo = new SimulatedServo { ServoPresent = false };
+        Assert.Null(await servo.TryReadIdentityAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => servo.ReadIdentityAsync());
+
+        servo.ServoPresent = true;
+        var id = await servo.TryReadIdentityAsync();
+        Assert.NotNull(id);
+        Assert.Equal("AISV112208", id!.Firmware);
+    }
+}
+
+public class HandshakeTests
+{
+    [Fact]
+    public void Hello_and_init_frames_match_the_stock_program()
+    {
+        Assert.Equal("04910000", Convert.ToHexString(Frame.Build(Cmd.Hello)[..4]).ToLowerInvariant());
+        Assert.Equal("04b00001", Convert.ToHexString(Frame.Build(Cmd.Init, 1)[..4]).ToLowerInvariant());
+    }
+
+    [Fact]
+    public void Hello_and_init_replies_are_recognised()
+    {
+        var hello = new byte[64];   // captured: 04 01 00 00 00 22 00 de 02 b4 ...
+        new byte[] { 0x04, 0x01, 0x00, 0x00, 0x00, 0x22, 0x00, 0xDE, 0x02, 0xB4 }.CopyTo(hello, 0);
+        var init = new byte[64];    // captured: 04 01 00 00 b0 ...
+        new byte[] { 0x04, 0x01, 0x00, 0x00, 0xB0 }.CopyTo(init, 0);
+        Assert.True(Frame.IsHelloReply(hello));
+        Assert.False(Frame.IsHelloReply(init));
+        Assert.True(Frame.IsInitReply(init));
+        Assert.False(Frame.IsInitReply(hello));
+    }
+}

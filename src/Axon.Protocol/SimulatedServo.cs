@@ -16,10 +16,18 @@ public sealed class SimulatedServo : IServoTransport
     /// <summary>Last pulse width "sent" to the simulated servo, in microseconds.</summary>
     public int CurrentPulse { get; private set; } = Pulse.NeutralMicroseconds;
 
+    /// <summary>Set to false to simulate unplugging the servo from the programmer.</summary>
+    public bool ServoPresent { get; set; } = true;
+
     public string Description => "Simulated MAX MK2";
 
-    public Task<ServoIdentity> ReadIdentityAsync(CancellationToken ct = default) =>
-        Task.FromResult(new ServoIdentity(0x34, 0x11, 0x22, 0x08));
+    public Task HandshakeAsync(CancellationToken ct = default) => Task.CompletedTask;
+
+    public Task<ServoIdentity?> TryReadIdentityAsync(CancellationToken ct = default) =>
+        Task.FromResult<ServoIdentity?>(ServoPresent ? new ServoIdentity(0x34, 0x11, 0x22, 0x08) : null);
+
+    public async Task<ServoIdentity> ReadIdentityAsync(CancellationToken ct = default) =>
+        await TryReadIdentityAsync(ct) ?? throw new InvalidOperationException("No servo is attached to the programmer.");
 
     public Task<ConfigBlock> ReadBlockAsync(CancellationToken ct = default) =>
         Task.FromResult(new ConfigBlock(_block));

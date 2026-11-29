@@ -15,7 +15,21 @@ public interface IServoTransport : IDisposable
 {
     string Description { get; }
 
+    /// <summary>
+    /// The start-up handshake the stock program performs (Hello, then Init). Call once after
+    /// opening, before polling for a servo. Without it the programmer may keep waiting for a
+    /// button hold, as if no software were present.
+    /// </summary>
+    Task HandshakeAsync(CancellationToken ct = default);
+
+    /// <summary>Identity, or throws if no servo answers.</summary>
     Task<ServoIdentity> ReadIdentityAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Presence check used for hot-plug detection: the identity, or null when the programmer
+    /// reports that no servo is attached. Throws only if the programmer itself is gone.
+    /// </summary>
+    Task<ServoIdentity?> TryReadIdentityAsync(CancellationToken ct = default);
 
     /// <summary>Reads the 59-byte config block (cmd 0xCD).</summary>
     Task<ConfigBlock> ReadBlockAsync(CancellationToken ct = default);

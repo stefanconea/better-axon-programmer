@@ -3,6 +3,12 @@ namespace Axon.Protocol;
 /// <summary>Commands seen on the USB HID link (see docs/hid-protocol.md).</summary>
 public static class Cmd
 {
+    /// <summary>First frame the stock program sends; the programmer answers with 04 01 00 00 00 22 ...</summary>
+    public const byte Hello = 0x91;
+
+    /// <summary>Sent as 04 B0 00 01 right after Hello. Meaning unknown; the stock program always sends it.</summary>
+    public const byte Init = 0xB0;
+
     public const byte Identity = 0x8A;
     public const byte ReadBlock = 0xCD;
     public const byte WriteBlock = 0xCB;
@@ -51,7 +57,22 @@ public static class Frame
         r.Length >= 7 && r[0] == ReportId && r[1] == 0x01 && r[3] == 0xFF &&
         r[5] == (byte)(microseconds >> 8) && r[6] == (byte)microseconds;
 
-    /// <summary>Reply to Identity: 04 01 .. .. 8A dev v1 v2 v3.</summary>
+    /// <summary>Reply to Hello: 04 01 00 00 00 22 ...</summary>
+    public static bool IsHelloReply(ReadOnlySpan<byte> r) =>
+        r.Length >= 6 && r[0] == ReportId && r[1] == 0x01 && r[4] == 0x00 && r[5] == 0x22;
+
+    /// <summary>Reply to Init: 04 01 00 00 B0 ...</summary>
+    public static bool IsInitReply(ReadOnlySpan<byte> r) =>
+        r.Length >= 5 && r[0] == ReportId && r[1] == 0x01 && r[4] == Cmd.Init;
+
+    /// <summary>Any reply to the Identity command, whether or not a servo answered.</summary>
+    public static bool IsIdentityResponse(ReadOnlySpan<byte> r) =>
+        r.Length >= 9 && r[0] == ReportId && r[4] == Cmd.Identity;
+
+    /// <summary>
+    /// Identity reply from a servo that answered: 04 01 .. .. 8A dev v1 v2 v3.
+    /// With no servo attached the programmer answers 04 FA 00 22 8A 00 00 ... (status 0xFA).
+    /// </summary>
     public static bool IsIdentityReply(ReadOnlySpan<byte> r) =>
-        r.Length >= 9 && r[0] == ReportId && r[1] == 0x01 && r[4] == Cmd.Identity;
+        IsIdentityResponse(r) && r[1] == 0x01;
 }

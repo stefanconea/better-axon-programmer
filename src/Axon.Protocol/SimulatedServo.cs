@@ -13,6 +13,9 @@ public sealed class SimulatedServo : IServoTransport
     /// <summary>Number of flash erase/program cycles a real servo would have used.</summary>
     public int WriteCount { get; private set; }
 
+    /// <summary>Last pulse width "sent" to the simulated servo, in microseconds.</summary>
+    public int CurrentPulse { get; private set; } = Pulse.NeutralMicroseconds;
+
     public string Description => "Simulated MAX MK2";
 
     public Task<ServoIdentity> ReadIdentityAsync(CancellationToken ct = default) =>
@@ -20,6 +23,12 @@ public sealed class SimulatedServo : IServoTransport
 
     public Task<ConfigBlock> ReadBlockAsync(CancellationToken ct = default) =>
         Task.FromResult(new ConfigBlock(_block));
+
+    public Task<int> SetPulseAsync(int microseconds, CancellationToken ct = default)
+    {
+        CurrentPulse = Pulse.Clamp(microseconds);
+        return Task.FromResult(CurrentPulse);
+    }
 
     public Task WriteBlockAsync(ConfigBlock block, CancellationToken ct = default)
     {

@@ -47,6 +47,13 @@ public sealed class HidServoTransport : IServoTransport
         return new ConfigBlock(r.AsSpan(5, ConfigBlock.Size));
     }
 
+    public async Task<int> SetPulseAsync(int microseconds, CancellationToken ct = default)
+    {
+        int v = Pulse.Clamp(microseconds);
+        await ExchangeAsync(Frame.Build(Cmd.SetPulse, 0, 0, Pulse.ToPayload(v)), x => Frame.IsPulseReply(x, v), ct);
+        return v;
+    }
+
     public async Task WriteBlockAsync(ConfigBlock block, CancellationToken ct = default)
     {
         byte count = ConfigBlock.WritableSize;

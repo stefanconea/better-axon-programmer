@@ -136,3 +136,54 @@ public class SimulatedServoTests
         Assert.Equal("MAXMK2", again.Model);      // read-only area untouched
     }
 }
+
+public class PositionTests
+{
+    [Theory]
+    [InlineData(500, "04ab000000" + "01f4")]
+    [InlineData(900, "04ab000000" + "0384")]
+    [InlineData(1500, "04ab000000" + "05dc")]
+    [InlineData(2100, "04ab000000" + "0834")]
+    [InlineData(2500, "04ab000000" + "09c4")]
+    [InlineData(2313, "04ab000000" + "0909")]   // seen while dragging the stock slider
+    public void Pulse_frame_matches_frames_captured_from_the_stock_program(int us, string expectedHead)
+    {
+        var f = Frame.Build(Cmd.SetPulse, 0, 0, Pulse.ToPayload(us));
+        Assert.Equal(64, f.Length);
+        Assert.Equal(expectedHead, Convert.ToHexString(f[..7]).ToLowerInvariant());
+        Assert.All(f[7..], b => Assert.Equal(0, b));
+    }
+
+    [Theory]
+    [InlineData(0, 500)]
+    [InlineData(499, 500)]
+    [InlineData(1500, 1500)]
+    [InlineData(2501, 2500)]
+    [InlineData(65535, 2500)]
+    [InlineData(-10, 500)]
+    public void Pulse_is_clamped_to_the_stock_range(int input, int expected)
+    {
+        Assert.Equal(expected, Pulse.Clamp(input));
+        var p = Pulse.ToPayload(input);
+        Assert.Equal(expected, (p[0] << 8) | p[1]);
+    }
+
+    [Fact]
+    public void Pulse_reply_is_recognised_by_value()
+    {
+        // captured echo for 900 us: 04 01 00 ff 00 03 84
+        var r = new byte[64];
+        new byte[] { 0x04, 0x01, 0x00, 0xFF, 0x00, 0x03, 0x84 }.CopyTo(r, 0);
+        Assert.True(Frame.IsPulseReply(r, 900));
+        Assert.False(Frame.IsPulseReply(r, 901));
+    }
+
+    [Fact]
+    public async Task Simulator_clamps_and_reports_the_value_sent()
+    {
+        using var servo = new SimulatedServo();
+        Assert.Equal(2500, await servo.SetPulseAsync(9999));
+        Assert.Equal(2500, servo.CurrentPulse);
+        Assert.Equal(1234, await servo.SetPulseAsync(1234));
+    }
+}

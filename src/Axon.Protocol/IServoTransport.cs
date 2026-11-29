@@ -21,6 +21,13 @@ public interface IServoTransport : IDisposable
     Task<ConfigBlock> ReadBlockAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Moves the servo by sending a pulse width (cmd 0xAB). The value is clamped to
+    /// <see cref="Pulse.MinMicroseconds"/>..<see cref="Pulse.MaxMicroseconds"/>. Returns the value actually sent.
+    /// The servo physically moves.
+    /// </summary>
+    Task<int> SetPulseAsync(int microseconds, CancellationToken ct = default);
+
+    /// <summary>
     /// Writes the first 44 bytes of <paramref name="block"/> (cmd 0xCB). Every write erases and
     /// reprograms a flash page on the servo, so callers must write on explicit user action only.
     /// </summary>

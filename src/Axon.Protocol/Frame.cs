@@ -7,6 +7,9 @@ public static class Cmd
     public const byte ReadBlock = 0xCD;
     public const byte WriteBlock = 0xCB;
 
+    /// <summary>Set servo position: pulse width in microseconds, big-endian (adapter command).</summary>
+    public const byte SetPulse = 0xAB;
+
     /// <summary>
     /// Hidden firmware instruction, never sent by the stock program. Loads 44 bytes from flash
     /// 0x1F90 over the config and saves. Deliberately NOT exposed by this library until its
@@ -42,6 +45,11 @@ public static class Frame
     /// <summary>Reply to ReadBlock / WriteBlock: 04 01 00 00 &lt;count&gt; data...</summary>
     public static bool IsBlockReply(ReadOnlySpan<byte> r, byte count) =>
         r.Length >= 5 && r[0] == ReportId && r[1] == 0x01 && r[2] == 0 && r[3] == 0 && r[4] == count;
+
+    /// <summary>Reply to SetPulse: 04 01 00 ff 00 &lt;hi&gt; &lt;lo&gt; (echo of the value).</summary>
+    public static bool IsPulseReply(ReadOnlySpan<byte> r, int microseconds) =>
+        r.Length >= 7 && r[0] == ReportId && r[1] == 0x01 && r[3] == 0xFF &&
+        r[5] == (byte)(microseconds >> 8) && r[6] == (byte)microseconds;
 
     /// <summary>Reply to Identity: 04 01 .. .. 8A dev v1 v2 v3.</summary>
     public static bool IsIdentityReply(ReadOnlySpan<byte> r) =>

@@ -35,6 +35,55 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private double _pwmPower;
     [ObservableProperty] private bool _inversion;
 
+    // position control (moves the servo; off until the user ticks the box)
+    public int[] PulsePresets { get; } = Protocol.Pulse.Presets;
+    public int PulseMin => Protocol.Pulse.MinMicroseconds;
+    public int PulseMax => Protocol.Pulse.MaxMicroseconds;
+
+    [ObservableProperty] private bool _positionEnabled;
+    [ObservableProperty] private double _pulseUs = Protocol.Pulse.NeutralMicroseconds;
+
+    private int _pendingPulse;
+    private int _pulseSending;
+
+    partial void OnPulseUsChanged(double value)
+    {
+        if (PositionEnabled && IsConnected) QueuePulse((int)Math.Round(value));
+    }
+
+    [RelayCommand]
+    private void SetPreset(int microseconds) => PulseUs = microseconds;   // goes through OnPulseChanged
+
+    /// <summary>Latest value wins: dragging the slider never queues a backlog of frames.</summary>
+    private void QueuePulse(int microseconds)
+    {
+        _pendingPulse = microseconds;
+        if (System.Threading.Interlocked.Exchange(ref _pulseSending, 1) == 0)
+            _ = PumpPulseAsync();
+    }
+
+    private async Task PumpPulseAsync()
+    {
+        try
+        {
+            while (_servo is { } servo)
+            {
+                int v = _pendingPulse;
+                int sent = await servo.SetPulseAsync(v);
+                Status = $"Position: {sent} us";
+                await Task.Delay(30);
+                if (v == _pendingPulse) break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Status = $"Position failed: {ex.Message}";
+            Append(Status);
+            PositionEnabled = false;
+        }
+        finally { System.Threading.Interlocked.Exchange(ref _pulseSending, 0); }
+    }
+
     // overload (display only for now)
     [ObservableProperty] private string _overLoad = "-";
 
@@ -67,6 +116,7 @@ public partial class MainViewModel : ViewModelBase
         _servo?.Dispose();
         _servo = null;
         _block = null;
+        PositionEnabled = false;
         IsConnected = false;
         Status = "Disconnected.";
         Append("Disconnected.");

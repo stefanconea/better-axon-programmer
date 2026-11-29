@@ -1,0 +1,35 @@
+namespace Axon.Protocol;
+
+/// <summary>A servo that lives in memory, seeded with a block captured from a real MAX MK2.</summary>
+public sealed class SimulatedServo : IServoTransport
+{
+    /// <summary>Block read from the real test servo (MAXMK2, AISV112208, 2025/08/20).</summary>
+    public const string RealMaxMk2Hex =
+        "3e 78 19 48 f0 2f f8 78 fa fa ff dc ca 73 52 34 68 88 dc 0a 23 90 00 00 12 00 01 00 14 00 14 00 " +
+        "30 30 30 30 2a 2a 2a 2a 2a 2a 2a 2a 14 08 19 4d 41 58 4d 4b 32 2a 2a 2a 2a 2a 2a";
+
+    private byte[] _block = ConfigBlock.Parse(RealMaxMk2Hex).Raw.ToArray();
+
+    /// <summary>Number of flash erase/program cycles a real servo would have used.</summary>
+    public int WriteCount { get; private set; }
+
+    public string Description => "Simulated MAX MK2";
+
+    public Task<ServoIdentity> ReadIdentityAsync(CancellationToken ct = default) =>
+        Task.FromResult(new ServoIdentity(0x34, 0x11, 0x22, 0x08));
+
+    public Task<ConfigBlock> ReadBlockAsync(CancellationToken ct = default) =>
+        Task.FromResult(new ConfigBlock(_block));
+
+    public Task WriteBlockAsync(ConfigBlock block, CancellationToken ct = default)
+    {
+        // Same limit as the firmware: only addresses 0x01..0x2C are writable.
+        var next = (byte[])_block.Clone();
+        block.Raw[..ConfigBlock.WritableSize].CopyTo(next);
+        _block = next;
+        WriteCount++;
+        return Task.CompletedTask;
+    }
+
+    public void Dispose() { }
+}

@@ -1,0 +1,87 @@
+using Axon.Protocol;
+using HidSharp;
+
+namespace Axon.Hid;
+
+/// <summary>Talks to the real USB programmer (VID 0x0473, PID 0x13AA) via HidSharp (Windows, Linux, macOS).</summary>
+public sealed class HidServoTransport : IServoTransport
+{
+    public const int Vid = 0x0473;
+    public const int Pid = 0x13AA;
+
+    private readonly HidStream _stream;
+    private readonly SemaphoreSlim _lock = new(1, 1);
+
+    public string Description { get; }
+
+    private HidServoTransport(HidDevice device, HidStream stream)
+    {
+        _stream = stream;
+        Description = $"USB programmer ({device.GetProductName()})";
+    }
+
+    public static bool IsPresent() => DeviceList.Local.GetHidDevices(Vid, Pid).Any();
+
+    /// <exception cref="InvalidOperationException">No programmer plugged in.</exception>
+    public static HidServoTransport Open()
+    {
+        var device = DeviceList.Local.GetHidDevices(Vid, Pid).FirstOrDefault()
+            ?? throw new InvalidOperationException(
+                $"No programmer found (VID 0x{Vid:X4}, PID 0x{Pid:X4}). Plug it in and try again.");
+        var stream = device.Open();
+        stream.ReadTimeout = 300;
+        stream.WriteTimeout = 1000;
+        return new HidServoTransport(device, stream);
+    }
+
+    public async Task<ServoIdentity> ReadIdentityAsync(CancellationToken ct = default)
+    {
+        var r = await ExchangeAsync(Frame.Build(Cmd.Identity, 0, 4), x => Frame.IsIdentityReply(x), ct);
+        return new ServoIdentity(r[5], r[6], r[7], r[8]);
+    }
+
+    public async Task<ConfigBlock> ReadBlockAsync(CancellationToken ct = default)
+    {
+        byte count = ConfigBlock.Size;
+        var r = await ExchangeAsync(Frame.Build(Cmd.ReadBlock, 0, count), x => Frame.IsBlockReply(x, count), ct);
+        return new ConfigBlock(r.AsSpan(5, ConfigBlock.Size));
+    }
+
+    public async Task WriteBlockAsync(ConfigBlock block, CancellationToken ct = default)
+    {
+        byte count = ConfigBlock.WritableSize;
+        await ExchangeAsync(Frame.Build(Cmd.WriteBlock, 0, count, block.ToWriteData()), x => Frame.IsBlockReply(x, count), ct);
+    }
+
+    private async Task<byte[]> ExchangeAsync(byte[] frame, Func<byte[], bool> isReply, CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                _stream.Write(frame);
+                var deadline = DateTime.UtcNow.AddSeconds(3);
+                var buf = new byte[Math.Max(Frame.Length, frame.Length)];
+                while (DateTime.UtcNow < deadline)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int n;
+                    try { n = _stream.Read(buf); }
+                    catch (TimeoutException) { continue; }
+                    if (n < 5 || Frame.IsTelemetry(buf)) continue;
+                    var copy = buf.AsSpan(0, n).ToArray();
+                    if (isReply(copy)) return copy;
+                }
+                throw new TimeoutException("The programmer did not answer. Is the servo plugged into it?");
+            }, ct);
+        }
+        finally { _lock.Release(); }
+    }
+
+    public void Dispose()
+    {
+        _stream.Dispose();
+        _lock.Dispose();
+    }
+}

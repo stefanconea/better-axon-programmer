@@ -1,0 +1,138 @@
+using Axon.Protocol;
+using Xunit;
+
+namespace Axon.Protocol.Tests;
+
+public class FrameTests
+{
+    [Fact]
+    public void ReadBlock_matches_captured_request()
+    {
+        // Captured from the stock program: 04 cd 00 00 3b, zero padded to 64 bytes.
+        var f = Frame.Build(Cmd.ReadBlock, 0, 0x3B);
+        Assert.Equal(64, f.Length);
+        Assert.Equal(new byte[] { 0x04, 0xCD, 0x00, 0x00, 0x3B }, f[..5]);
+        Assert.All(f[5..], b => Assert.Equal(0, b));
+    }
+
+    [Fact]
+    public void Identity_matches_captured_request()
+    {
+        var f = Frame.Build(Cmd.Identity, 0, 4);
+        Assert.Equal(new byte[] { 0x04, 0x8A, 0x00, 0x00, 0x04 }, f[..5]);
+    }
+
+    [Fact]
+    public void Telemetry_replies_are_recognised_and_skipped()
+    {
+        var t = new byte[64];
+        new byte[] { 0x04, 0x01, 0x00, 0x00, 0xAF, 0x05, 0xD6 }.CopyTo(t, 0);
+        Assert.True(Frame.IsTelemetry(t));
+        Assert.False(Frame.IsBlockReply(t, 0x3B));
+    }
+
+    [Fact]
+    public void Block_reply_header_is_matched_by_count()
+    {
+        var r = new byte[64];
+        new byte[] { 0x04, 0x01, 0x00, 0x00, 0x3B }.CopyTo(r, 0);
+        Assert.True(Frame.IsBlockReply(r, 0x3B));
+        Assert.False(Frame.IsBlockReply(r, 0x2C));
+    }
+
+    [Fact]
+    public void Too_much_data_is_rejected()
+    {
+        Assert.Throws<ArgumentException>(() => Frame.Build(Cmd.WriteBlock, 0, 60, new byte[60]));
+    }
+}
+
+public class ConfigBlockTests
+{
+    private static ConfigBlock Real() => ConfigBlock.Parse(SimulatedServo.RealMaxMk2Hex);
+
+    [Fact]
+    public void Decodes_identity_slots_from_the_real_servo()
+    {
+        var b = Real();
+        Assert.Equal("MAXMK2", b.Model);
+        Assert.Equal("0000********", b.Serial);
+        Assert.Equal(new DateOnly(2025, 8, 20), b.ManufactureDate);
+    }
+
+    [Fact]
+    public void Decodes_the_settings_shown_by_the_stock_program()
+    {
+        var b = Real();
+        Assert.Equal(Sensitivity.UltraHigh, b.Sensitivity);
+        Assert.Equal(120, b.Damping);
+        Assert.Equal(97.3, b.PwmPowerPercent);          // UI showed 97.3%
+        Assert.Equal(79, b.OverLoadPercent(1));          // UI: 79 / 45 / 32 %
+        Assert.Equal(45, b.OverLoadPercent(2));
+        Assert.Equal(32, b.OverLoadPercent(3));
+        Assert.Equal(4.0, b.OverLoadSeconds(1));         // UI: 4.0 / 8.0 / 10.5 s
+        Assert.Equal(8.0, b.OverLoadSeconds(2));
+        Assert.Equal(10.5, b.OverLoadSeconds(3));
+        Assert.True(b.Inversion);                        // UI: Inversion on
+    }
+
+    [Theory]
+    [InlineData(Sensitivity.Low, 0x96)]
+    [InlineData(Sensitivity.Medium, 0x64)]
+    [InlineData(Sensitivity.High, 0x32)]
+    [InlineData(Sensitivity.UltraHigh, 0x19)]
+    public void Sensitivity_encoding_matches_captured_writes(Sensitivity s, byte expected)
+    {
+        var b = Real();
+        b.Sensitivity = s;
+        Assert.Equal(expected, b.At(0x03));
+        // Only that one byte may differ from the original block.
+        var diff = Enumerable.Range(0, ConfigBlock.Size).Where(i => b.Raw[i] != Real().Raw[i]).ToList();
+        Assert.True(diff.Count <= 1);
+    }
+
+    [Fact]
+    public void Write_data_is_the_first_44_bytes_and_matches_captured_frame()
+    {
+        // Captured write frame payload: 3e 78 19 48 f0 ... (bytes 5.. of `04 cb 00 00 2c ...`)
+        var d = Real().ToWriteData();
+        Assert.Equal(44, d.Length);
+        Assert.Equal(new byte[] { 0x3E, 0x78, 0x19, 0x48, 0xF0, 0x2F }, d[..6]);
+    }
+
+    [Fact]
+    public void Round_trip_preserves_unknown_bytes()
+    {
+        var b = Real().Clone();
+        b.Damping = 100;
+        Assert.Equal(100, b.Damping);
+        Assert.Equal(Real().Raw.Length, b.Raw.Length);
+        Assert.Equal(Real().At(0x15), b.At(0x15));   // flags untouched
+    }
+
+    [Fact]
+    public void Wrong_size_is_rejected()
+    {
+        Assert.Throws<ArgumentException>(() => new ConfigBlock(new byte[10]));
+    }
+}
+
+public class SimulatedServoTests
+{
+    [Fact]
+    public async Task Read_modify_write_read_round_trips_and_counts_flash_writes()
+    {
+        using var servo = new SimulatedServo();
+        var id = await servo.ReadIdentityAsync();
+        Assert.Equal("AISV112208", id.Firmware);
+
+        var b = await servo.ReadBlockAsync();
+        b.Sensitivity = Sensitivity.Low;
+        await servo.WriteBlockAsync(b);
+
+        var again = await servo.ReadBlockAsync();
+        Assert.Equal(Sensitivity.Low, again.Sensitivity);
+        Assert.Equal(1, servo.WriteCount);
+        Assert.Equal("MAXMK2", again.Model);      // read-only area untouched
+    }
+}

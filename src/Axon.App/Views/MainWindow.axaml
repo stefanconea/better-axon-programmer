@@ -1,0 +1,77 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Axon.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="760" d:DesignHeight="640"
+        x:Class="Axon.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Width="760" Height="680" MinWidth="560"
+        Title="Axon Programmer">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16" RowSpacing="12">
+
+        <!-- connection -->
+        <Border Grid.Row="0" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Content="Connect" Command="{Binding ConnectCommand}" />
+                <Button Content="Disconnect" Command="{Binding DisconnectCommand}" IsEnabled="{Binding IsConnected}" />
+                <CheckBox Content="Simulator (no hardware)" IsChecked="{Binding UseSimulator}" IsEnabled="{Binding !IsConnected}" />
+                <Button Content="Read" Command="{Binding ReadCommand}" />
+                <Button Content="Write" Command="{Binding WriteCommand}" />
+            </StackPanel>
+        </Border>
+
+        <!-- identity -->
+        <Border Grid.Row="1" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+            <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="4">
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Model" Opacity="0.6" />
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Model}" FontWeight="SemiBold" />
+                <TextBlock Grid.Row="0" Grid.Column="2" Text="Firmware" Opacity="0.6" />
+                <TextBlock Grid.Row="0" Grid.Column="3" Text="{Binding Firmware}" FontWeight="SemiBold" />
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Serial" Opacity="0.6" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Serial}" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Text="Manufactured" Opacity="0.6" />
+                <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding Manufactured}" />
+            </Grid>
+        </Border>
+
+        <!-- settings -->
+        <Border Grid.Row="2" Padding="12" CornerRadius="8" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+            <Grid ColumnDefinitions="140,*,70" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="12">
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Sensitivity" VerticalAlignment="Center" />
+                <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding SensitivityOptions}"
+                          SelectedItem="{Binding Sensitivity}" HorizontalAlignment="Left" MinWidth="180" />
+
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Damping factor" VerticalAlignment="Center" />
+                <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="255" Value="{Binding Damping}" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Damping, StringFormat={}{0:0}}" VerticalAlignment="Center" />
+
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="PWM power" VerticalAlignment="Center" />
+                <Slider Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding PwmPower}" />
+                <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding PwmPower, StringFormat={}{0:0.0} %}" VerticalAlignment="Center" />
+
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="Inversion" VerticalAlignment="Center" />
+                <ToggleSwitch Grid.Row="3" Grid.Column="1" IsChecked="{Binding Inversion}" />
+
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="Over load" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding OverLoad}" Opacity="0.8" />
+            </Grid>
+        </Border>
+
+        <!-- log -->
+        <TextBox Grid.Row="3" Text="{Binding Log}" IsReadOnly="True" AcceptsReturn="True"
+                 FontFamily="Consolas,Menlo,monospace" />
+
+        <!-- status -->
+        <StackPanel Grid.Row="4" Spacing="2">
+            <TextBlock Text="{Binding Status}" FontWeight="SemiBold" />
+            <TextBlock Opacity="0.6" FontSize="12" TextWrapping="Wrap"
+                       Text="Each Write erases and reprograms a flash page on the servo. Only the fields verified in docs/hid-protocol.md are editable; every other byte is written back exactly as read." />
+        </StackPanel>
+    </Grid>
+</Window>

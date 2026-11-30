@@ -1822,11 +1822,24 @@ fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bo
     });
 }
 
+/// The app icon for the window and the taskbar (the same picture as the Android and macOS app icons).
+#[cfg(not(target_os = "android"))]
+fn window_icon() -> egui::IconData {
+    let png = include_bytes!("../../../assets/icon/icon-256.png");
+    match image::load_from_memory(png) {
+        Ok(img) => {
+            let rgba = img.to_rgba8();
+            egui::IconData { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() }
+        }
+        Err(_) => egui::IconData::default(),
+    }
+}
+
 /// The desktop program (Windows, Linux, macOS).
 #[cfg(not(target_os = "android"))]
 pub fn run_desktop() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([720.0, 690.0]).with_min_inner_size([680.0, 480.0]).with_title("Axon Programmer"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([720.0, 690.0]).with_min_inner_size([680.0, 480.0]).with_title("Axon Programmer").with_icon(window_icon()),
         persist_window: false,
         ..Default::default()
     };

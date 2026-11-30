@@ -27,6 +27,14 @@ is the same code as on the desktop. The simulator is desktop only.
   cache and read from there. The settings library and the jingle live in the app's private files folder.
 - **Screen.** Keep the screen on while flashing; do not switch apps until it says Done.
 
+## Icons
+
+`tools/make_icon.py` draws the icon (the Travel gauge: green arc, ticks, needle, handles) and writes everything from it:
+`assets/icon/` (1024 px picture, 256 px window icon, `icon.icns` for macOS, `icon.ico` for Windows) and the Android launcher
+icons in `android/res` (an adaptive icon plus legacy sizes). The desktop program sets the window/taskbar icon from the 256 px
+picture. For a macOS `.app`, copy `icon.icns` to `Contents/Resources/AppIcon.icns` and add `CFBundleIconFile` = `AppIcon`
+to `Info.plist`. (Putting the `.ico` into a Windows `.exe` needs a resource step that is not set up.)
+
 ## Building
 
 Needs the Android SDK with an NDK, a JDK 17, rustup with the Android targets and `cargo-ndk`:
@@ -35,6 +43,7 @@ Needs the Android SDK with an NDK, a JDK 17, rustup with the Android targets and
 rustup target add aarch64-linux-android x86_64-linux-android
 cargo install cargo-ndk
 android/build.sh                       # -> android/build/axon-programmer.apk (64-bit ARM phones)
+FEATURES=sim-ui android/build.sh       # a build with the simulator controls, for looking at the whole UI without a programmer
 ABIS="arm64-v8a x86_64" android/build.sh   # also for the x86_64 emulator
 adb install -r android/build/axon-programmer.apk
 ```

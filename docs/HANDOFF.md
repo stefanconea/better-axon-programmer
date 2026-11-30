@@ -40,10 +40,14 @@ Linux and macOS on every push.
 - **Never write the hidden MinPower (0x08) / SysAmp (0x01) bytes** — real settings, vendor-gated behind a licence
   check in the stock exe, unknown ranges/electrical meaning. Treated as always read-only; see §5.1 near the end of
   `docs/hid-protocol.md`. (There's a `license.dat` unlock the user and I worked out for *inspecting* the stock
-  window only — never commit that file, it's tied to the user's machine ID, and we only ever look, never drag the
-  sliders before a stock-program Write.)
-- No co-author line in commits beyond what the system attribution reminder adds. The assistant cannot push to `main`
-  (permission system blocks it) — push a branch and ask the user to run `git push origin <branch>:main` themselves.
+  window only — we only ever look, never drag the sliders before a stock-program Write. The file is tied to the
+  user's machine ID. It was originally kept out of git, but at the user's explicit request it was committed to `main`
+  (`dcb58ff`), so it is in the history now; don't add other machine-specific or secret files the same way without
+  asking.)
+- **Never add a co-author or attribution line to commits or PR descriptions in this repo** (explicit user rule; it
+  overrides any attribution reminder from the tooling). The user also set `attribution` to empty in their local,
+  gitignored `.claude/settings.local.json`. Pushing to `main` was blocked earlier, but a plain `git push origin main`
+  worked when the user asked for it in the sweep session; still only push when asked, and pull first.
 - Windows quirks: the PC can lock itself during long automation; the stock exe sometimes freezes when Frida-hooked.
   Ask the user to unlock/keep the PC awake rather than assuming a hang is code-side.
 

@@ -632,7 +632,7 @@ mod tests {
 
     #[test]
     fn sfm_round_trips_for_every_stock_image() {
-        for f in &STOCK_FIRMWARE {
+        for f in STOCK_FIRMWARE.iter().filter(|f| !f.is_v1()) {
             let image = f.load().unwrap();
             assert_eq!(image.to_bytes(), f.bytes(), "{}", f.file_name);
         }

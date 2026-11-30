@@ -405,7 +405,7 @@ mod v1_flash {
 
     #[test]
     fn a_v1_firmware_flashes_into_the_simulated_v1_bootloader() {
-        for name in ["Axon_Mini_Servo_Mode (1).sfw", "Axon_Max_CR_Mode (2).sfw"] {
+        for name in ["Axon_Mini_Servo_Mode.sfw", "Axon_Max_CR_Mode.sfw"] {
             let image = sfw(name);
             let mut dev = SimulatedV1Device::new();
             run(&mut dev, &image).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -438,7 +438,7 @@ mod v1_flash {
 
     #[test]
     fn a_v1_firmware_is_refused_by_a_v2_bootloader_before_anything_is_erased() {
-        let image = sfw("Axon_Mini_Servo_Mode (1).sfw");
+        let image = sfw("Axon_Mini_Servo_Mode.sfw");
         let mut dev = SimulatedDevice::new();
         let err = run(&mut dev, &image).unwrap_err();
         assert!(!err.servo_may_be_unbootable, "{err}");

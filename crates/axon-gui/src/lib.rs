@@ -1533,13 +1533,11 @@ impl App {
         let v1 = self.is_v1();
         // A normal flash only offers the firmware for the connected servo. Recover cannot read the servo's model, so it
         // offers all of them and says so.
-        let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| !v1 && (recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model))).collect();
+        let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| STOCK_FIRMWARE[i].is_v1() == v1 && (recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model))).collect();
         let mut choice = None;
         egui::Window::new(if recover { "Recover servo" } else { "Flash firmware" }).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.set_max_width(window_width(ctx, 460.0));
-            if v1 {
-                ui.label("Choose the firmware file (.sfw) for your v1 servo. The programmer checks that it is for this model.");
-            } else if recover {
+            if recover {
                 ui.label("The servo does not answer, so its model cannot be read. Pick the firmware that matches your servo, or choose a file.");
             } else if entries.is_empty() {
                 let what = if servo_model.is_empty() { "this servo".to_string() } else { servo_model.clone() };
@@ -2114,6 +2112,58 @@ mod tests {
         assert!(harness.query_by_label_contains("CR Mode   (tag ASSV34 08/06/25)").is_some());
         assert!(harness.query_by_label_contains("MINI").is_none(), "MINI firmware must not be offered for a MAX servo");
         assert!(harness.get_by_label("Continue").is_disabled(), "nothing is chosen yet, so Continue must be disabled");
+    }
+
+    /// A v1 servo gets the same picker as a v2 one: the built-in Servo Mode / CR Mode firmware for its model (here the
+    /// simulated Max, `SA81BHMW`), never the Mini or an MK2 image; the whole flash runs to Done.
+    #[test]
+    fn a_v1_servo_is_offered_its_built_in_firmware_and_flashes_it() {
+        let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
+        let shared = app.clone();
+        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).with_max_steps(HARNESS_MAX_STEPS).build(move |ctx| {
+            let mut slot = shared.borrow_mut();
+            let app = slot.get_or_insert_with(|| {
+                theme::apply(ctx);
+                let mut a = App::with_library(ctx, None);
+                a.simulator = true;
+                a.sim_v1 = true;
+                a.send(Cmd::Connect { simulator: true, sim_v1: true });
+                a
+            });
+            app.ui(ctx);
+        });
+        for _ in 0..400 {
+            harness.step();
+            if app.borrow().as_ref().is_some_and(|a| a.v1.block.is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.borrow().as_ref().is_some_and(|a| a.v1.block.is_some()), "the simulated v1 servo was never read");
+        harness.run();
+        harness.get_by_label("Flash...").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("Axon Max (v1)").is_none(), "the radio list shows the mode, the model is in the heading");
+        assert!(harness.query_by_label_contains("Built-in firmware for SA81BHMW").is_some());
+        assert!(harness.query_by_label_contains("CR Mode").is_some() && harness.query_by_label_contains("Servo Mode").is_some());
+        assert!(harness.query_by_label_contains("MINI").is_none() && harness.query_by_label_contains("MAX MK2").is_none());
+        harness.get_by_label_contains("Servo Mode").click();
+        harness.run();
+        harness.get_by_label("Continue").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("Built-in firmware: Axon Max (v1), Servo Mode").is_some(), "the confirmation does not name the firmware");
+        harness.get_by_label("Flash").click();
+        let mut phase = String::new();
+        for _ in 0..3000 {
+            harness.step();
+            phase = app.borrow().as_ref().unwrap().flash_phase.clone();
+            if phase == "Done" || phase == "Failed" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let status = app.borrow().as_ref().unwrap().status.clone();
+        assert_eq!(phase, "Done", "status: {status}");
     }
 
     /// Recover cannot read the servo's model, so it offers every built-in firmware and says so.

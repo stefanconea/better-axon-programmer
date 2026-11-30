@@ -1609,6 +1609,11 @@ mod tests {
     use egui_kittest::Harness;
     use std::{cell::RefCell, rc::Rc, time::Duration};
 
+    /// `Harness::run` stops once a frame asks for no repaint, and fails after this many frames. The default is 4, which is
+    /// too few here: egui needs about 3 frames to settle after a click, and the simulated worker thread also asks for a
+    /// repaint whenever it sends an event (every ~120 ms), so a busy machine pushed the count over the limit now and then.
+    const HARNESS_MAX_STEPS: u64 = 30;
+
     /// Runs the whole real window against the simulated programmer until the servo's settings have been read.
     fn connected_window() -> (Harness<'static>, Rc<RefCell<Option<App>>>) {
         connected_window_with(None)
@@ -1619,7 +1624,7 @@ mod tests {
         let mut library = library;
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
         let shared = app.clone();
-        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).build(move |ctx| {
+        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).with_max_steps(HARNESS_MAX_STEPS).build(move |ctx| {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);
@@ -1770,7 +1775,7 @@ mod tests {
     fn the_simulator_is_off_when_the_app_opens() {
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
         let shared = app.clone();
-        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).build(move |ctx| {
+        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).with_max_steps(HARNESS_MAX_STEPS).build(move |ctx| {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);

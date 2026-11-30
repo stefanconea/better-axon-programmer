@@ -973,26 +973,26 @@ impl App {
                 if ui.add_enabled(self.connected && idle, Button::new("Disconnect")).clicked() {
                     self.send(Cmd::Disconnect);
                 }
-                ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.simulator, "Simulator (no hardware)"));
+                ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.simulator, "Use simulator"));
                 ui.separator();
-                if ui.add_enabled(self.servo_present && idle, Button::new("Read from servo")).on_hover_text("Read the servo's settings into the window. Changes you have not written are lost.").clicked() {
+                if ui.add_enabled(self.servo_present && idle, Button::new("Read")).on_hover_text("Read from servo: read the servo's settings into the window. Changes you have not written are lost.").clicked() {
                     self.send(Cmd::Read);
                 }
-                let write_label = if dirty > 0 { format!("Write to servo ({dirty})") } else { "Write to servo".to_string() };
+                let write_label = if dirty > 0 { format!("Write ({dirty})") } else { "Write".to_string() };
                 let write = ui
                     .add_enabled(self.servo_present && idle && self.block.is_some() && dirty > 0, Button::new(write_label))
                     .on_hover_text("Send only the settings marked * to the servo. Each write erases and reprograms a flash page on the servo. Nothing to write until you change a setting.");
                 if write.clicked() {
                     self.write_clicked();
                 }
-                if ui.add_enabled(dirty > 0 && idle, Button::new("Revert changes")).on_hover_text("Put the window back to what the servo holds. Nothing is sent.").clicked() {
+                if ui.add_enabled(dirty > 0 && idle, Button::new("Revert")).on_hover_text("Put the window back to what the servo holds. Nothing is sent.").clicked() {
                     self.revert_clicked();
                 }
                 ui.separator();
-                if ui.add_enabled(self.servo_present && idle, Button::new("Flash firmware...")).on_hover_text("Flash a .sfm file to the detected servo (the model must match).").clicked() {
+                if ui.add_enabled(self.servo_present && idle, Button::new("Flash...")).on_hover_text("Flash firmware: flash a .sfm file to the detected servo (the model must match).").clicked() {
                     self.open_picker(false);
                 }
-                if ui.add_enabled(self.connected && idle, Button::new("Recover servo...")).on_hover_text("For a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
+                if ui.add_enabled(self.connected && idle, Button::new("Recover...")).on_hover_text("Recover servo: for a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
                     self.open_picker(true);
                 }
             });
@@ -1202,7 +1202,7 @@ impl App {
                 ui.strong(&self.control_text);
                 ui.add_space(14.0);
                 ui.label("Output pulse");
-                ui.add(egui::ProgressBar::new((self.live_pulse - 500.0) / 2000.0).corner_radius(egui::CornerRadius::ZERO).desired_width(110.0));
+                ui.add(egui::ProgressBar::new((self.live_pulse - 500.0) / 2000.0).corner_radius(egui::CornerRadius::ZERO).desired_width(70.0));
                 ui.label(format!("{:.0} us", self.live_pulse));
             });
             ui.add_space(4.0);
@@ -1484,7 +1484,7 @@ impl App {
         self.status_bar(ctx);
         self.log_panel(ctx);
 
-        egui::SidePanel::left("settings_column").resizable(false).exact_width(392.0).show(ctx, |ui| {
+        egui::SidePanel::left("settings_column").resizable(false).exact_width(358.0).show(ctx, |ui| {
             egui::ScrollArea::vertical().id_salt("left").auto_shrink([false, false]).show(ui, |ui| self.settings_column(ui, editable, dirty));
         });
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -1519,7 +1519,7 @@ fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bo
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([860.0, 690.0]).with_min_inner_size([800.0, 480.0]).with_title("Axon Programmer"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([720.0, 690.0]).with_min_inner_size([680.0, 480.0]).with_title("Axon Programmer"),
         persist_window: false,
         ..Default::default()
     };
@@ -1550,7 +1550,7 @@ mod tests {
         let mut library = library;
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
         let shared = app.clone();
-        let mut harness = Harness::builder().with_size(egui::vec2(860.0, 640.0)).build(move |ctx| {
+        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).build(move |ctx| {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);
@@ -1578,7 +1578,7 @@ mod tests {
         let (harness, _app) = connected_window();
         let top = |label: &str| harness.get_by_label(label).raw_bounds().expect("button has bounds").y0;
         let first = top("Disconnect");
-        for label in ["Read from servo", "Write to servo", "Revert changes", "Flash firmware...", "Recover servo..."] {
+        for label in ["Read", "Write", "Revert", "Flash...", "Recover..."] {
             assert!((top(label) - first).abs() < 2.0, "{label} wrapped onto another row");
         }
     }
@@ -1602,7 +1602,7 @@ mod tests {
         let toolbar = harness.get_by_label("Disconnect").raw_bounds().expect("toolbar has bounds");
         assert!((logo.y0 - file.y0).abs() < 8.0 && logo.y1 < toolbar.y0, "logo is not on the menu row");
         assert!(logo.x0 > ui_menu.x1 + 50.0, "logo overlaps the menus");
-        assert!(logo.x1 > 860.0 - 40.0, "logo is not at the right-hand end");
+        assert!(logo.x1 > 720.0 - 40.0, "logo is not at the right-hand end");
         assert!(logo.y1 - logo.y0 <= 22.0, "logo is too tall for the menu bar");
     }
 
@@ -1610,7 +1610,7 @@ mod tests {
     #[test]
     fn flash_offers_only_the_firmware_for_the_connected_servo() {
         let (mut harness, app) = connected_window();
-        harness.get_by_label("Flash firmware...").click();
+        harness.get_by_label("Flash...").click();
         harness.run();
         assert!(app.borrow().as_ref().unwrap().picker.is_some(), "the picker did not open");
         assert!(harness.query_by_label_contains("Built-in firmware for MAXMK2").is_some());
@@ -1624,7 +1624,7 @@ mod tests {
     #[test]
     fn recover_offers_all_built_in_firmware() {
         let (mut harness, _app) = connected_window();
-        harness.get_by_label("Recover servo...").click();
+        harness.get_by_label("Recover...").click();
         harness.run();
         assert!(harness.query_by_label_contains("cannot be read").is_some());
         for title in ["MAX MK2, Servo Mode", "MAX MK2, CR Mode", "MINI MK2, Servo Mode", "MINI MK2, CR Mode"] {
@@ -1636,7 +1636,7 @@ mod tests {
     #[test]
     fn cancelling_the_picker_changes_nothing() {
         let (mut harness, app) = connected_window();
-        harness.get_by_label("Flash firmware...").click();
+        harness.get_by_label("Flash...").click();
         harness.run();
         harness.get_by_label("Cancel").click();
         harness.run();
@@ -1649,7 +1649,7 @@ mod tests {
     #[test]
     fn a_built_in_firmware_flashes_to_the_simulated_servo() {
         let (mut harness, app) = connected_window();
-        harness.get_by_label("Flash firmware...").click();
+        harness.get_by_label("Flash...").click();
         harness.run();
         harness.get_by_label_contains("Servo Mode").click();
         harness.run();
@@ -1701,7 +1701,7 @@ mod tests {
     fn the_simulator_is_off_when_the_app_opens() {
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
         let shared = app.clone();
-        let mut harness = Harness::builder().with_size(egui::vec2(860.0, 640.0)).build(move |ctx| {
+        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).build(move |ctx| {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);
@@ -1776,7 +1776,7 @@ mod tests {
             assert_eq!(a.block_to_write().unwrap().min_power(), new_min);
         }
         harness.run();
-        harness.get_by_label("Write to servo (1)").click();
+        harness.get_by_label("Write (1)").click();
         harness.run();
         assert!(app.borrow().as_ref().unwrap().mfg_write.is_some(), "the extra question did not appear");
         assert!(harness.query_by_label_contains(&format!("MinPower: {old_min} -> {new_min}")).is_some(), "the question must name the value");
@@ -1798,7 +1798,7 @@ mod tests {
         }
 
         // Confirm: written, and only that byte changed
-        harness.get_by_label("Write to servo (1)").click();
+        harness.get_by_label("Write (1)").click();
         harness.run();
         harness.get_by_label("Write").click();
         wait_until(&mut harness, &app, "the servo to hold the new MinPower", |a| a.block.as_ref().is_some_and(|b| b.min_power() == new_min));
@@ -1821,7 +1821,7 @@ mod tests {
             a.s.damping = new_damping as f32;
         }
         harness.run();
-        harness.get_by_label("Write to servo (1)").click();
+        harness.get_by_label("Write (1)").click();
         harness.run();
         assert!(app.borrow().as_ref().unwrap().mfg_write.is_none(), "no manufacturer question when no manufacturer value changed");
         wait_until(&mut harness, &app, "the servo to hold the new damping", |a| a.block.as_ref().is_some_and(|b| b.damping() == new_damping));
@@ -1842,13 +1842,13 @@ mod tests {
             a.mfg.min_power = if old_min < 255 { old_min + 1 } else { old_min - 1 };
         }
         harness.run();
-        assert!(!harness.get_by_label("Write to servo (1)").is_disabled());
+        assert!(!harness.get_by_label("Write (1)").is_disabled());
         click_menu(&mut harness, "Manufacturer", "Lock manufacturer settings");
         let guard = app.borrow();
         let a = guard.as_ref().unwrap();
         assert!(!a.mfg.unlocked && a.mfg.min_power == old_min && a.mfg.count() == 0 && !a.has_changes());
         assert!(!manufacturer_box_visible(&harness));
-        assert!(harness.get_by_label("Write to servo").is_disabled(), "nothing to write after locking");
+        assert!(harness.get_by_label("Write").is_disabled(), "nothing to write after locking");
     }
 
     /// A folder in the system temp dir for one test's library, removed when the test ends.

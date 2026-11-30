@@ -151,6 +151,15 @@ and back; checksums `B9` and `BA`). It starts 130 ms after the read it follows (
 and the next read, 330 ms later, already returns the new value. The HID layer's P2 (the byte count, `2C`) is dropped on
 the wire. Not seen yet: the `0x5A` frame, and what the programmer sends to enter the bootloader for a firmware update.
 
+**During a firmware update the wire runs at 115200 baud** (watched with the edge sniffer while `axon-cli flash` flashed the stock
+MAXMK2 Servo Mode image on the real servo; the whole update, 13 erased pages and 398 records, took 4 s). The dominant bit
+time during the update is 8.7 us (5202 pulses of 9 us, 1101 of 8 us), twice the 17.4 us of the application's 57600 baud. The
+update is a long run of frames about 2 ms (about 21 bytes) apart by 11 ms, carrying what looks like the AES-encrypted data of the
+HID update frames (high-entropy bytes). The edge sniffer could not decode them: it lost 29494 of about 61000 edges (the ESP32's
+USB output cannot keep up with the update's edge rate) and a 1-2 us timing jitter is too large at 8.7 us bits. A clean capture
+needs the ESP32's hardware UART at 115200 baud (sniffer_uart with BAUD set to 115200). The `0x80` enter frame and the
+challenge exchange have therefore not been read on the wire yet.
+
 ### 3.3 Start-up handshake
 
 The stock program starts with `04 91` (reply `04 01 00 00 00 22 ...`) and `04 b0 00 01` (reply `04 01 00 00 b0 ...`) before

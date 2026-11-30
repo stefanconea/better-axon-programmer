@@ -7,14 +7,11 @@
 //!   different identity reply, and a 95-byte settings block read and written in two chunks (59 bytes at offset 0,
 //!   36 bytes at offset 0x3B).
 //! * **read from the stock v1 program's code** (disassembled; its "block -> window" routine at 0x404B28 and its
-//!   "window -> block" routine at 0x405518): what the bytes mean. Only two settings are editable here:
-//!   - Sensitivity: byte 0x0C = (position + 1) << 4, position 0..3 = Ultra High, High, Medium, Low. Read back as
-//!     n = byte >> 4, position = n - 1 when n > 1, otherwise 0. (The stock window labels this slider "Deadband:",
-//!     but its handler shows "Sensitivity: ...".)
-//!   - Soft Start: bit 0x10 of byte 0x25 (set = on).
-//!   Also from the code, shown read-only: Inversion = bit 0x02 of byte 0x25.
+//!   "window -> block" routine at 0x405518): what the bytes mean, for every setting of the stock v1 window; see
+//!   [`V1Settings`] for each field's bytes and rule. For example Sensitivity: byte 0x0C = (position + 1) << 4 (the stock
+//!   window labels that slider "Deadband:", but its handler shows "Sensitivity: ..."); Soft Start: bit 0x10 of 0x25.
 //!
-//! Every other byte is sent back exactly as it was read.
+//! Only settings that were changed are re-encoded; every other byte is sent back exactly as it was read.
 
 use std::time::{Duration, Instant};
 
@@ -197,34 +194,290 @@ impl V1Block {
     }
 }
 
-/// The two settings this app edits on a v1 servo. Like the v2 settings, only fields that differ from what was read
-/// are written, so a byte nobody touched keeps its exact original value (byte 0x0C would otherwise be normalised).
+/// "Lose PPM Protection": what the servo does when the signal is lost. Bits 0x60 of byte 0x25, from the stock code:
+/// none = Release, 0x40 = Keep Position, 0x40 | 0x20 = Go Neutral Position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct V1Edits {
-    pub sensitivity: V1Sensitivity,
-    pub soft_start: bool,
+pub enum V1LosePpm {
+    Release,
+    KeepPosition,
+    GoNeutral,
 }
 
-impl V1Edits {
-    pub fn from_block(b: &V1Block) -> V1Edits {
-        V1Edits { sensitivity: b.sensitivity(), soft_start: b.soft_start() }
+impl V1LosePpm {
+    pub const ALL: [V1LosePpm; 3] = [V1LosePpm::Release, V1LosePpm::KeepPosition, V1LosePpm::GoNeutral];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            V1LosePpm::Release => "Release",
+            V1LosePpm::KeepPosition => "Keep Position",
+            V1LosePpm::GoNeutral => "Go Neutral Position",
+        }
+    }
+
+    fn from_flags(f: u8) -> V1LosePpm {
+        match (f & 0x40 != 0, f & 0x20 != 0) {
+            (false, _) => V1LosePpm::Release,
+            (true, false) => V1LosePpm::KeepPosition,
+            (true, true) => V1LosePpm::GoNeutral,
+        }
+    }
+
+    fn apply(self, f: &mut u8) {
+        match self {
+            V1LosePpm::Release => *f &= 0x9F,
+            V1LosePpm::KeepPosition => *f = (*f & 0xDF) | 0x40,
+            V1LosePpm::GoNeutral => *f |= 0x60,
+        }
+    }
+}
+
+/// The input pulse range in standard mode. The stock window keeps this slider hidden, so this app shows it but does not
+/// offer it for editing; bytes 0..=3 are timing values the stock code writes for each position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum V1PpmRange {
+    /// 500~2500 us: `3B D0 0B F6` (the captured servo)
+    Wide,
+    /// 900~2100 us: `32 3E 15 88`
+    Medium,
+    /// 1100~1900 us: `2D 75 1A 51`
+    Narrow,
+}
+
+impl V1PpmRange {
+    pub fn label(self) -> &'static str {
+        match self {
+            V1PpmRange::Wide => "500~2500 us",
+            V1PpmRange::Medium => "900~2100 us",
+            V1PpmRange::Narrow => "1100~1900 us",
+        }
+    }
+
+    fn bytes(self) -> [u8; 4] {
+        match self {
+            V1PpmRange::Wide => [0x3B, 0xD0, 0x0B, 0xF6],
+            V1PpmRange::Medium => [0x32, 0x3E, 0x15, 0x88],
+            V1PpmRange::Narrow => [0x2D, 0x75, 0x1A, 0x51],
+        }
+    }
+
+    /// The stock reading: (byte0 * 256 + byte1) * 0.16326531 is the top of the range in us; > 2450 wide, > 2005 medium.
+    fn from_bytes(b0: u8, b1: u8) -> V1PpmRange {
+        let top = (b0 as u32 * 256 + b1 as u32) as f64 * 0.163_265_306_122_448_97;
+        if top > 2450.0 {
+            V1PpmRange::Wide
+        } else if top > 2005.0 {
+            V1PpmRange::Medium
+        } else {
+            V1PpmRange::Narrow
+        }
+    }
+}
+
+/// Input signal: standard PPM (with its range), Narrow Band or SANWA SSR (the stock window's two check boxes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum V1Signal {
+    Standard(V1PpmRange),
+    /// Byte 0x25 bit 0x08, bytes 0..=3 = `19 1F 0A C4`; the stock window shows "PPM Range: 450~1050 us".
+    NarrowBand,
+    /// Byte 0x25 bit 0x04, bytes 0..=3 = `0B 3E 03 1C`; the stock window shows "PPM Range: 130~470 us".
+    SanwaSsr,
+}
+
+impl V1Signal {
+    pub fn label(self) -> String {
+        match self {
+            V1Signal::Standard(r) => format!("Standard ({})", r.label()),
+            V1Signal::NarrowBand => "Narrow Band (450~1050 us)".into(),
+            V1Signal::SanwaSsr => "SANWA SSR (130~470 us)".into(),
+        }
+    }
+
+    fn from_block(b: &[u8; BLOCK_SIZE]) -> V1Signal {
+        let f = b[FLAGS_ADDR];
+        if f & 0x08 != 0 {
+            V1Signal::NarrowBand
+        } else if f & 0x04 != 0 {
+            V1Signal::SanwaSsr
+        } else {
+            V1Signal::Standard(V1PpmRange::from_bytes(b[0], b[1]))
+        }
+    }
+
+    /// As the stock code, except that choosing one of Narrow Band / SANWA SSR also clears the other's bit (the stock
+    /// code only sets its own; its window never has both ticked).
+    fn apply(self, b: &mut [u8; BLOCK_SIZE]) {
+        let (bits, timing) = match self {
+            V1Signal::NarrowBand => (0x08, [0x19, 0x1F, 0x0A, 0xC4]),
+            V1Signal::SanwaSsr => (0x04, [0x0B, 0x3E, 0x03, 0x1C]),
+            V1Signal::Standard(r) => (0x00, r.bytes()),
+        };
+        b[FLAGS_ADDR] = (b[FLAGS_ADDR] & 0xF3) | bits;
+        b[0..4].copy_from_slice(&timing);
+    }
+}
+
+/// One Over Load protection level: the power it limits to and after how long.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct V1OverloadLevel {
+    /// 29..=100 % in the stock window; stored as round(percent * 255 / 100).
+    pub power_pct: f32,
+    /// 0..=10.5 s in the stock window; stored as round(seconds * 9.8039216), read back as byte * 0.102 s.
+    pub time_s: f32,
+}
+
+impl V1OverloadLevel {
+    fn from_bytes(power: u8, time: u8) -> V1OverloadLevel {
+        V1OverloadLevel { power_pct: power as f32 * 100.0 / 255.0, time_s: time as f32 * 0.102 }
+    }
+
+    fn to_bytes(self) -> (u8, u8) {
+        let p = (self.power_pct as f64 * 255.0 / 100.0).round_ties_even().clamp(0.0, 255.0) as u8;
+        let t = (self.time_s as f64 * 9.803_921_568_627_452).round_ties_even().clamp(0.0, 255.0) as u8;
+        (p, t)
+    }
+}
+
+/// Every setting the stock v1 window edits, decoded as its code does. Only fields that differ from what was read are
+/// written back, each with the stock code's own rule; bytes nobody touched keep their exact original values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct V1Settings {
+    pub sensitivity: V1Sensitivity,
+    pub soft_start: bool,
+    /// Byte 0x25 bit 0x02. When it changes the stock code also flips bit 0x01 (seen in the capture: 0x81 -> 0x82).
+    pub inversion: bool,
+    /// "Range" / "Servo Angle", 1..=255: bytes 4 and 5 (both written, read from 4).
+    pub range: u8,
+    /// "Middle Position" / "Servo Neutral", -127..=127: byte 6 = value + 0x80.
+    pub neutral: i8,
+    /// "Max Power", 100..=255 (shown as value * 100 / 255 %): bytes 0x11, 0x12, 0x13, and 0x0F = value - 20.
+    pub max_power: u8,
+    /// "Damping Factor", 50..=600: big-endian at 0x0A, 0x27, 0x29 and 0x2B.
+    pub damping: u16,
+    pub lose_ppm: V1LosePpm,
+    pub signal: V1Signal,
+    /// "Over Load Protection": byte 0x25 bit 0x80.
+    pub overload: bool,
+    /// Levels 1..=3: power at 0x35 / 0x37 / 0x39, time at 0x36 / 0x38 / 0x3A.
+    pub levels: [V1OverloadLevel; 3],
+}
+
+pub const RANGE_LIMITS: (u8, u8) = (1, 255);
+pub const NEUTRAL_LIMITS: (i8, i8) = (-127, 127);
+pub const MAX_POWER_LIMITS: (u8, u8) = (100, 255);
+pub const DAMPING_LIMITS: (u16, u16) = (50, 600);
+pub const LEVEL_POWER_LIMITS: (f32, f32) = (29.0, 100.0);
+pub const LEVEL_TIME_LIMITS: (f32, f32) = (0.0, 10.5);
+
+impl V1Settings {
+    pub fn from_block(block: &V1Block) -> V1Settings {
+        let b = &block.bytes;
+        let f = b[FLAGS_ADDR];
+        // the stock reading takes power / damping from the second copy when byte 0x26 bit 0x40 is set
+        let second = b[0x26] & 0x40 != 0;
+        let (pwr, damp) = if second { (b[0x13], (b[0x27], b[0x28])) } else { (b[0x12], (b[0x0A], b[0x0B])) };
+        V1Settings {
+            sensitivity: V1Sensitivity::from_raw(b[SENSITIVITY_ADDR]),
+            soft_start: f & SOFT_START_BIT != 0,
+            inversion: f & INVERSION_BIT != 0,
+            range: b[4],
+            neutral: (b[6] as i16 - 0x80).clamp(-127, 127) as i8,
+            max_power: pwr,
+            damping: u16::from_be_bytes([damp.0, damp.1]),
+            lose_ppm: V1LosePpm::from_flags(f),
+            signal: V1Signal::from_block(b),
+            overload: f & 0x80 != 0,
+            levels: [0, 1, 2].map(|i| V1OverloadLevel::from_bytes(b[0x35 + 2 * i], b[0x36 + 2 * i])),
+        }
     }
 
     /// The block to write: `block` with only the fields that differ from `baseline` changed.
-    pub fn apply(&self, block: &V1Block, baseline: &V1Edits) -> V1Block {
+    pub fn apply(&self, block: &V1Block, baseline: &V1Settings) -> V1Block {
         let mut out = block.clone();
+        let b = &mut out.bytes;
         if self.sensitivity != baseline.sensitivity {
-            out.set_sensitivity(self.sensitivity);
+            b[SENSITIVITY_ADDR] = self.sensitivity.to_raw();
         }
         if self.soft_start != baseline.soft_start {
-            out.set_soft_start(self.soft_start);
+            set_bit(&mut b[FLAGS_ADDR], SOFT_START_BIT, self.soft_start);
+        }
+        if self.inversion != baseline.inversion {
+            set_bit(&mut b[FLAGS_ADDR], INVERSION_BIT, self.inversion);
+            b[FLAGS_ADDR] ^= 0x01;
+        }
+        if self.range != baseline.range {
+            let r = self.range.max(RANGE_LIMITS.0);
+            b[4] = r;
+            b[5] = r;
+        }
+        if self.neutral != baseline.neutral {
+            b[6] = (self.neutral.clamp(NEUTRAL_LIMITS.0, NEUTRAL_LIMITS.1) as i16 + 0x80) as u8;
+        }
+        if self.max_power != baseline.max_power {
+            let p = self.max_power.max(MAX_POWER_LIMITS.0);
+            b[0x11] = p;
+            b[0x12] = p;
+            b[0x13] = p;
+            b[0x0F] = p.wrapping_sub(20);
+        }
+        if self.damping != baseline.damping {
+            let [hi, lo] = self.damping.clamp(DAMPING_LIMITS.0, DAMPING_LIMITS.1).to_be_bytes();
+            for at in [0x0A, 0x27, 0x29, 0x2B] {
+                b[at] = hi;
+                b[at + 1] = lo;
+            }
+        }
+        if self.lose_ppm != baseline.lose_ppm {
+            self.lose_ppm.apply(&mut b[FLAGS_ADDR]);
+        }
+        if self.signal != baseline.signal {
+            self.signal.apply(b);
+        }
+        if self.overload != baseline.overload {
+            set_bit(&mut b[FLAGS_ADDR], 0x80, self.overload);
+        }
+        for i in 0..3 {
+            if self.levels[i] != baseline.levels[i] {
+                let mut l = self.levels[i];
+                l.power_pct = l.power_pct.clamp(LEVEL_POWER_LIMITS.0, LEVEL_POWER_LIMITS.1);
+                l.time_s = l.time_s.clamp(LEVEL_TIME_LIMITS.0, LEVEL_TIME_LIMITS.1);
+                let (p, t) = l.to_bytes();
+                b[0x35 + 2 * i] = p;
+                b[0x36 + 2 * i] = t;
+            }
         }
         out
     }
 
-    /// How many fields differ from `baseline`.
-    pub fn changed(&self, baseline: &V1Edits) -> usize {
-        (self.sensitivity != baseline.sensitivity) as usize + (self.soft_start != baseline.soft_start) as usize
+    /// How many settings differ from `baseline` (each Over Load level counts as one).
+    pub fn changed(&self, baseline: &V1Settings) -> usize {
+        let s = self;
+        let b = baseline;
+        [
+            s.sensitivity != b.sensitivity,
+            s.soft_start != b.soft_start,
+            s.inversion != b.inversion,
+            s.range != b.range,
+            s.neutral != b.neutral,
+            s.max_power != b.max_power,
+            s.damping != b.damping,
+            s.lose_ppm != b.lose_ppm,
+            s.signal != b.signal,
+            s.overload != b.overload,
+            s.levels[0] != b.levels[0],
+            s.levels[1] != b.levels[1],
+            s.levels[2] != b.levels[2],
+        ]
+        .iter()
+        .filter(|&&c| c)
+        .count()
+    }
+}
+
+fn set_bit(byte: &mut u8, bit: u8, on: bool) {
+    if on {
+        *byte |= bit;
+    } else {
+        *byte &= !bit;
     }
 }
 

@@ -117,7 +117,7 @@ fn untouched_fields_keep_their_exact_bytes() {
     let mut data = from_hex(CAPTURED_BLOCK_HEX).unwrap();
     data[0x0C] = 0x15;
     let b = V1Block::new(&data).unwrap();
-    let base = V1Edits::from_block(&b);
+    let base = V1Settings::from_block(&b);
     let mut e = base;
     e.soft_start = true;
     assert_eq!(e.changed(&base), 1);
@@ -138,8 +138,10 @@ fn read_edit_write_on_the_simulated_v1_servo() {
     let before = c.read_block().unwrap();
     assert_eq!(before, captured_block());
 
-    let base = V1Edits::from_block(&before);
-    let edits = V1Edits { sensitivity: V1Sensitivity::High, soft_start: true };
+    let base = V1Settings::from_block(&before);
+    let mut edits = base;
+    edits.sensitivity = V1Sensitivity::High;
+    edits.soft_start = true;
     c.write_block(&edits.apply(&before, &base)).unwrap();
 
     let after = c.read_block().unwrap();
@@ -193,4 +195,141 @@ fn the_refusal_seen_on_hardware_is_recognised() {
     let mut f = from_hex("0401023b2400000000000080ff003c00b9100000eb0affffff241c181419003c003c003c000000000000000000000000").unwrap();
     f.resize(64, 0);
     assert!(is_chunk_response(&f, 0x3B, 0x24) && !is_chunk_reply(&f, 0x3B, 0x24));
+}
+
+// ---- every v1 setting (decoding / encoding read from the stock v1 program's code) --------------------------------
+
+/// The block the stock program wrote in the capture whose first chunk has `byte(at) == value` (second chunk as read).
+fn captured_write_with(at: usize, value: u8) -> V1Block {
+    let w = capture()
+        .into_iter()
+        .find(|(_, d, f)| *d == 'W' && f[1] == 0xCB && f[3] == 0 && f[5 + at] == value)
+        .map(|(_, _, f)| f)
+        .expect("write in capture");
+    V1Block::new(&[&w[5..5 + 0x3B], &captured_block().bytes()[0x3B..]].concat()).unwrap()
+}
+
+#[test]
+fn the_captured_servo_decodes_to_plausible_settings() {
+    let s = V1Settings::from_block(&captured_block());
+    assert_eq!(s.sensitivity, V1Sensitivity::UltraHigh);
+    assert!(!s.soft_start && !s.inversion);
+    assert_eq!(s.range, 250);
+    assert_eq!(s.neutral, 0);
+    assert_eq!(s.max_power, 255);
+    assert_eq!(s.damping, 80);
+    assert_eq!(s.lose_ppm, V1LosePpm::Release);
+    assert_eq!(s.signal, V1Signal::Standard(V1PpmRange::Wide));
+    assert!(s.overload);
+    let l = s.levels;
+    assert!((l[0].power_pct - 58.82).abs() < 0.01 && (l[0].time_s - 5.1).abs() < 0.001);
+    assert!((l[1].power_pct - 47.06).abs() < 0.01 && (l[1].time_s - 8.16).abs() < 0.001);
+    assert!((l[2].power_pct - 31.37).abs() < 0.01 && (l[2].time_s - 10.2).abs() < 0.001);
+}
+
+#[test]
+fn inversion_encodes_exactly_like_the_stock_programs_captured_write() {
+    let b = captured_block();
+    let base = V1Settings::from_block(&b);
+    let mut s = base;
+    s.inversion = true;
+    // the stock program sets bit 0x02 and flips bit 0x01: 0x81 -> 0x82
+    assert_eq!(s.apply(&b, &base), captured_write_with(0x25, 0x82));
+    assert_eq!(s.changed(&base), 1);
+    // and back
+    let on = s.apply(&b, &base);
+    let back = { let mut x = V1Settings::from_block(&on); x.inversion = false; x };
+    assert_eq!(back.apply(&on, &V1Settings::from_block(&on)), b);
+}
+
+#[test]
+fn damping_encodes_exactly_like_the_stock_programs_captured_write() {
+    let b = captured_block();
+    let base = V1Settings::from_block(&b);
+    let mut s = base;
+    s.damping = 185; // 0x00B9: bytes 0x0B, 0x28, 0x2A, 0x2C went 0x50 -> 0xB9 in the capture
+    assert_eq!(s.apply(&b, &base), captured_write_with(0x0B, 0xB9));
+    assert_eq!(V1Settings::from_block(&s.apply(&b, &base)).damping, 185);
+}
+
+#[test]
+fn range_neutral_and_max_power_use_the_stock_bytes() {
+    let b = captured_block();
+    let base = V1Settings::from_block(&b);
+    let mut s = base;
+    s.range = 120;
+    s.neutral = -10;
+    s.max_power = 200;
+    let out = s.apply(&b, &base);
+    let o = out.bytes();
+    assert_eq!((o[4], o[5]), (120, 120));
+    assert_eq!(o[6], 0x80 - 10);
+    assert_eq!((o[0x11], o[0x12], o[0x13], o[0x0F]), (200, 200, 200, 180));
+    let back = V1Settings::from_block(&out);
+    assert_eq!((back.range, back.neutral, back.max_power), (120, -10, 200));
+    let touched = [4, 5, 6, 0x0F, 0x11, 0x12, 0x13];
+    for i in (0..BLOCK_SIZE).filter(|i| !touched.contains(i)) {
+        assert_eq!(o[i], b.bytes()[i], "byte 0x{i:02X} changed");
+    }
+}
+
+#[test]
+fn lose_ppm_and_signal_mode_bits() {
+    let b = captured_block();
+    let base = V1Settings::from_block(&b);
+    for (l, bits) in [(V1LosePpm::Release, 0x00), (V1LosePpm::KeepPosition, 0x40), (V1LosePpm::GoNeutral, 0x60)] {
+        let mut s = base;
+        s.lose_ppm = l;
+        let out = s.apply(&b, &base);
+        assert_eq!(out.bytes()[0x25] & 0x60, bits);
+        assert_eq!(V1Settings::from_block(&out).lose_ppm, l);
+    }
+    let cases = [
+        (V1Signal::NarrowBand, 0x08, [0x19, 0x1F, 0x0A, 0xC4]),
+        (V1Signal::SanwaSsr, 0x04, [0x0B, 0x3E, 0x03, 0x1C]),
+        (V1Signal::Standard(V1PpmRange::Medium), 0x00, [0x32, 0x3E, 0x15, 0x88]),
+        (V1Signal::Standard(V1PpmRange::Narrow), 0x00, [0x2D, 0x75, 0x1A, 0x51]),
+    ];
+    for (sig, bits, timing) in cases {
+        let mut s = base;
+        s.signal = sig;
+        let out = s.apply(&b, &base);
+        assert_eq!(out.bytes()[0x25] & 0x0C, bits);
+        assert_eq!(out.bytes()[0..4], timing);
+        assert_eq!(V1Settings::from_block(&out).signal, sig);
+    }
+}
+
+#[test]
+fn overload_levels_round_trip_every_byte_and_only_changed_levels_are_written() {
+    // decoding then re-encoding gives the same byte, for every possible byte of a level (power and time)
+    for v in 0..=255u8 {
+        let mut data = from_hex(CAPTURED_BLOCK_HEX).unwrap();
+        data[0x35] = v;
+        data[0x36] = v;
+        let blk = V1Block::new(&data).unwrap();
+        let read = V1Settings::from_block(&blk);
+        let mut forced = read;
+        forced.levels[0].power_pct += 0.0001; // differs from baseline, so it is re-encoded
+        forced.levels[0].time_s += 0.0001;
+        let out = forced.apply(&blk, &read);
+        let p_expected = if (v as f32 * 100.0 / 255.0) < 29.0 { (29.0f64 * 255.0 / 100.0).round_ties_even() as u8 } else { v };
+        let t_expected = if (v as f32 * 0.102) > 10.5 { (10.5f64 * 9.803_921_568_627_452).round_ties_even() as u8 } else { v };
+        assert_eq!((out.bytes()[0x35], out.bytes()[0x36]), (p_expected, t_expected), "byte {v}");
+    }
+    let b = captured_block();
+    let base = V1Settings::from_block(&b);
+    assert_eq!(base.apply(&b, &base), b, "nothing changed: the block goes back as read");
+    let mut s = base;
+    s.levels[1] = V1OverloadLevel { power_pct: 50.0, time_s: 4.0 };
+    let out = s.apply(&b, &base);
+    assert_eq!((out.bytes()[0x37], out.bytes()[0x38]), (128, 39)); // round(127.5) = 128 (ties to even), round(39.2) = 39
+    assert_eq!(out.bytes()[0x35..0x37], b.bytes()[0x35..0x37]);
+    assert_eq!(out.bytes()[0x39..0x3B], b.bytes()[0x39..0x3B]);
+    // turning protection off clears bit 0x80 only; the levels stay as they were
+    let mut off = base;
+    off.overload = false;
+    let o = off.apply(&b, &base);
+    assert_eq!(o.bytes()[0x25], 0x01);
+    assert_eq!(o.bytes()[0x35..0x3B], b.bytes()[0x35..0x3B]);
 }

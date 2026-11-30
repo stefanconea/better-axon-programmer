@@ -413,18 +413,29 @@ and plugged back in. With 40 ms before every request, two full read rounds and i
 v1 program leaves 30..80 ms; this app keeps 50 ms (`v1::REQUEST_GAP`). The v1 programmer also finds the servo only when
 it is plugged in after the software has connected (identity answers `fa` until then).
 
-v1 settings block, the parts read from the code:
+v1 settings block, read from the stock v1 program's code (both directions; implemented in `v1::V1Settings`):
 
-| byte | meaning |
-|---|---|
-| 0x0C | **Sensitivity**: `(position + 1) << 4`, position 0..3 = Ultra High, High, Medium, Low (0x10/0x20/0x30/0x40). Read back as n = byte >> 4, position = n - 1 if n > 1 else 0. The stock window labels this slider "Deadband:", but its change handler shows "Sensitivity: ..." |
-| 0x25 bit 0x10 | **Soft Start** (on/off; v1 has no levels) |
-| 0x25 bit 0x02 | Inversion |
-| 0x25 bit 0x08 / 0x04 | Narrow Band / SANWA SSR |
-| 0x25 bits 0x60 | Lose PPM protection: first menu entry clears both, second sets 0x40, third sets both |
-| 0x40.. | printable text, `SA81BHMW` on the captured servo (probably its name; unconfirmed) |
+| setting (stock window) | bytes | encoding |
+|---|---|---|
+| Sensitivity (slider labelled "Deadband:") | 0x0C | `(position + 1) << 4`, position 0..3 = Ultra High, High, Medium, Low; read: n = byte >> 4, position = n - 1 if n > 1 else 0 |
+| Range ("Servo Angle", 1..255) | 0x04, 0x05 | the value in both; read from 0x04 |
+| Middle Position ("Servo Neutral", -127..127) | 0x06 | value + 0x80 |
+| Max Power (100..255, shown as value * 100 / 255 %) | 0x11, 0x12, 0x13; 0x0F | the value in all three; 0x0F = value - 20. Read from 0x13 if byte 0x26 bit 0x40 is set, else 0x12 |
+| Damping Factor (50..600) | 0x0A-0B, 0x27-28, 0x29-2A, 0x2B-2C | big-endian in all four. Read from 0x27-28 if byte 0x26 bit 0x40, else 0x0A-0B |
+| Soft Start | 0x25 bit 0x10 | on / off |
+| Inversion | 0x25 bit 0x02 | when it changes, bit 0x01 is flipped too (capture: 0x81 -> 0x82) |
+| Lose PPM Protection | 0x25 bits 0x60 | Release: 0; Keep Position: 0x40; Go Neutral Position: 0x60 |
+| Narrow Band | 0x25 bit 0x08; 0x00-0x03 | `19 1F 0A C4`; shown as "PPM Range: 450~1050 us" |
+| SANWA SSR | 0x25 bit 0x04; 0x00-0x03 | `0B 3E 03 1C`; shown as "PPM Range: 130~470 us" |
+| PPM Range (standard signal; slider hidden in the stock window) | 0x00-0x03 | 500~2500 us `3B D0 0B F6`, 900~2100 us `32 3E 15 88`, 1100~1900 us `2D 75 1A 51`; read: (b0 * 256 + b1) * 0.16326531 > 2450 / > 2005 |
+| Over Load Protection | 0x25 bit 0x80 | levels are written only when it is on |
+| Over Load level 1 / 2 / 3 power (29..100 %) | 0x35 / 0x37 / 0x39 | round(percent * 255 / 100); read byte * 100 / 255 |
+| Over Load level 1 / 2 / 3 time (0..10.5 s) | 0x36 / 0x38 / 0x3A | round(seconds * 9.8039216); read byte * 0.102 s |
+| (unknown) | 0x40.. | printable text, `SA81BHMW` on the captured servo (probably its name) |
 
-In the capture, turning Inversion on also cleared bit 0x01 of byte 0x25; not traced. After a write that changed Max
-Power (bytes 0x0B, 0x28, 0x2A, 0x2C, 0x50 -> 0xB9) the captured servo stopped answering identity requests; the cause is
-not known (it may have been unplugged). The app edits only Sensitivity and Soft Start on v1 servos and writes every
-other byte back as read.
+Two writes in the capture are reproduced byte for byte by this encoding (tests): Inversion on (0x25 0x81 -> 0x82) and
+Damping 80 -> 185 (0x0B, 0x28, 0x2A, 0x2C 0x50 -> 0xB9; the capture comment called this Max Power at first, it is Damping).
+
+After the Damping write in the capture the servo stopped answering identity requests; it answered again after being
+re-plugged (the v1 programmer finds a servo only when it is plugged in after the software connected). The app
+re-encodes only the settings that were changed and writes every other byte back as read.

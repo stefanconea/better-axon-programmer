@@ -1737,16 +1737,19 @@ mod tests {
             let a = guard.as_ref().unwrap();
             assert!(a.is_v1());
             assert_eq!(a.model, "SA81BHMW");
-            assert_eq!(a.v1.edits.sensitivity, V1Sensitivity::UltraHigh);
-            assert!(!a.v1.edits.soft_start);
+            let e = a.v1.edits.unwrap();
+            assert_eq!(e.sensitivity, V1Sensitivity::UltraHigh);
+            assert!(!e.soft_start);
+            assert_eq!((e.range, e.damping, e.max_power), (250, 80, 255));
         }
         harness.run();
-        assert!(harness.query_by_label("Off (read only)").is_some(), "the v1 panel is shown");
+        assert!(harness.query_by_label("Middle position").is_some(), "the v1 panel is shown");
         {
             let mut guard = app.borrow_mut();
             let a = guard.as_mut().unwrap();
-            a.v1.edits.sensitivity = V1Sensitivity::High;
-            a.v1.edits.soft_start = true;
+            let e = a.v1.edits.as_mut().unwrap();
+            e.sensitivity = V1Sensitivity::High;
+            e.soft_start = true;
         }
         harness.run();
         harness.get_by_label("Write (2)").click();

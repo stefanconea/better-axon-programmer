@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v2 (MK2) programmer: VID 0x0473, PID 0x13AA -->
+    <usb-device vendor-id="1139" product-id="5034" />
+    <!-- v1 programmer: VID 0x0471, PID 0x13AA -->
+    <usb-device vendor-id="1137" product-id="5034" />
+</resources>

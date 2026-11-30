@@ -138,6 +138,26 @@ pub fn apply(ctx: &egui::Context) {
     }
 }
 
+/// Bigger touch targets and text for a phone. Called after `apply`.
+#[cfg(target_os = "android")]
+pub fn touch_sizes(ctx: &egui::Context) {
+    for theme in [Theme::Light, Theme::Dark] {
+        ctx.style_mut_of(theme, |s| {
+            s.spacing.item_spacing = vec2(8.0, 7.0);
+            s.spacing.button_padding = vec2(12.0, 7.0);
+            s.spacing.interact_size = vec2(36.0, 34.0);
+            s.spacing.icon_width = 24.0;
+            s.spacing.icon_width_inner = 14.0;
+            s.spacing.scroll = egui::style::ScrollStyle::solid();
+            s.spacing.scroll.bar_width = 10.0;
+            s.text_styles.insert(TextStyle::Body, FontId::new(15.0, FontFamily::Proportional));
+            s.text_styles.insert(TextStyle::Button, FontId::new(15.0, FontFamily::Proportional));
+            s.text_styles.insert(TextStyle::Small, FontId::new(12.0, FontFamily::Proportional));
+            s.text_styles.insert(TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace));
+        });
+    }
+}
+
 /// The "UI" menu of the menu bar: System / Light / Dark. The choice is remembered between runs (eframe's persistence
 /// keeps egui's options).
 pub fn appearance_menu(ui: &mut egui::Ui) {

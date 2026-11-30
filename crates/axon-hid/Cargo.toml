@@ -8,4 +8,10 @@ publish.workspace = true
 
 [dependencies]
 axon-core = { path = "../axon-core" }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 hidapi = "2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"

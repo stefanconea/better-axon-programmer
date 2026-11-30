@@ -74,6 +74,9 @@ fn open(sim: bool) -> Result<Client<Box<dyn ProgrammerLink>>, String> {
     } else {
         Box::new(HidLink::open().map_err(|e| e.to_string())?)
     };
+    if link.generation() == axon_core::Generation::V1 {
+        return Err("This is a v1 programmer (VID 0x0471). The command line tool supports v2 (MK2) servos only so far; use the app for v1 servos.".into());
+    }
     Ok(Client::new(link))
 }
 

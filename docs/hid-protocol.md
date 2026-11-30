@@ -388,3 +388,36 @@ already on it). The frame with non-zero values (`0b b8 05 dc ...`) is the differ
 Derived readings (as the stock window computes them, from its own code): power = voltage x current; **Peak Current** and
 **Peak Power** are the largest values seen so far (tracked in software, not in the telemetry); the ammeter needle sits at
 `-53 + current * 21.2` degrees (0 A at -53, 5 A at +53).
+
+## v1 servos (older Axon servos, "AXON PROGRAMMING SOFTWARE v1")
+
+v1 servos have their own programmer: USB **VID 0x0471**, PID 0x13AA (the v2 / MK2 programmer is VID 0x0473). It uses
+the same 64-byte report-4 frames, with these differences. Frames are **captured** from the stock v1 program (v1.0.5) on
+a real v1 programmer and servo (`docs/captures/v1-read-write.txt`); the meaning of the bytes is **read from the stock
+v1 program's code** (a native C++Builder exe, disassembled: its block-to-window routine at 0x404B28 and its
+window-to-block routine at 0x405518). Implemented in `crates/axon-core/src/v1.rs`.
+
+| step | request | reply | notes |
+|---|---|---|---|
+| hello | `04 91 00 00 20` | `04 01 00 00 20 01` | v2 sends `04 91 00 00 00`; the v1 program sends no `0xB0` init |
+| identity | `04 8a 00 00 04` | servo: `04 01 00 01 01 <4 bytes>` (`03 21 01 08` on the captured servo); none: `04 01 fa 00 01` | the stock v1 program polls about every 0.31 s; this app polls every 1.2 s |
+| read | `04 cd 00 00 3b`, then `04 cd 00 3b 24` | `04 01 00 <offset> <count> <data>` | 95-byte block in two chunks: 59 bytes at 0, 36 at 0x3B. Without a servo: `04 cd 02 ...` |
+| write | `04 cb 00 00 3b <59 bytes>`, then `04 cb 00 3b 24 <36 bytes>` | echo `04 01 00 <offset> <count> <data>` | the stock program writes the whole block after reading it |
+
+Telemetry (`0xAF`) was never sent by the stock v1 program and is not used for v1.
+
+v1 settings block, the parts read from the code:
+
+| byte | meaning |
+|---|---|
+| 0x0C | **Sensitivity**: `(position + 1) << 4`, position 0..3 = Ultra High, High, Medium, Low (0x10/0x20/0x30/0x40). Read back as n = byte >> 4, position = n - 1 if n > 1 else 0. The stock window labels this slider "Deadband:", but its change handler shows "Sensitivity: ..." |
+| 0x25 bit 0x10 | **Soft Start** (on/off; v1 has no levels) |
+| 0x25 bit 0x02 | Inversion |
+| 0x25 bit 0x08 / 0x04 | Narrow Band / SANWA SSR |
+| 0x25 bits 0x60 | Lose PPM protection: first menu entry clears both, second sets 0x40, third sets both |
+| 0x40.. | printable text, `SA81BHMW` on the captured servo (probably its name; unconfirmed) |
+
+In the capture, turning Inversion on also cleared bit 0x01 of byte 0x25; not traced. After a write that changed Max
+Power (bytes 0x0B, 0x28, 0x2A, 0x2C, 0x50 -> 0xB9) the captured servo stopped answering identity requests; the cause is
+not known (it may have been unplugged). The app edits only Sensitivity and Soft Start on v1 servos and writes every
+other byte back as read.

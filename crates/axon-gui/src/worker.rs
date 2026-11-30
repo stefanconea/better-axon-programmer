@@ -13,15 +13,19 @@ use std::time::{Duration, Instant};
 use axon_core::link::ProgrammerLink;
 use axon_core::sim::SimulatedDevice;
 use axon_core::update::{self, FlashError, FlashOptions, FlashProgress, SfmFile};
-use axon_core::{Client, ConfigBlock, ServoIdentity, Telemetry};
+use axon_core::v1::{SimulatedV1Device, V1Block, V1Client, V1Identity};
+use axon_core::{Client, ConfigBlock, Generation, ServoIdentity, Telemetry};
 use axon_hid::HidLink;
 use rand::Rng;
 
 pub enum Cmd {
-    Connect { simulator: bool },
+    /// `sim_v1`: with `simulator`, simulate a v1 programmer and servo instead of a v2 one.
+    Connect { simulator: bool, sim_v1: bool },
     Disconnect,
     Read,
     Write(ConfigBlock),
+    /// Write a v1 settings block (built from what was read; only the edited settings differ).
+    V1Write(V1Block),
     TakeControl,
     SetPulse(i32),
     /// Mode dropdown: 0 = Manual, 1..=8 = Auto Level (the programmer sweeps the servo).
@@ -36,11 +40,14 @@ pub enum Cmd {
 pub enum Event {
     Log(String),
     Status(String),
+    /// Sent right before `Connected`: which servo generation the programmer serves.
+    Generation(Generation),
     Connected(String),
     ConnectFailed(String),
     Disconnected(String),
     ServoPresent(bool),
     Settings { identity: ServoIdentity, block: Box<ConfigBlock> },
+    V1Settings { identity: V1Identity, block: Box<V1Block> },
     Telemetry(Telemetry),
     FlashProgress(FlashProgress),
     FlashFinished(Result<(), FlashError>),
@@ -58,7 +65,7 @@ pub fn spawn(ctx: eframe::egui::Context) -> WorkerHandle {
     let (ev_tx, ev_rx) = mpsc::channel::<Event>();
     std::thread::Builder::new()
         .name("axon-worker".into())
-        .spawn(move || Worker { cmd_rx, ev_tx, ctx, client: None, servo_present: false, misses: 0, laptop_control: false, output_pulse_us: 1500 }.run())
+        .spawn(move || Worker { cmd_rx, ev_tx, ctx, client: None, v1: None, servo_present: false, misses: 0, laptop_control: false, output_pulse_us: 1500 }.run())
         .expect("spawn worker");
     WorkerHandle { tx: cmd_tx, rx: ev_rx }
 }
@@ -68,6 +75,8 @@ struct Worker {
     ev_tx: Sender<Event>,
     ctx: eframe::egui::Context,
     client: Option<Client<Box<dyn ProgrammerLink>>>,
+    /// A v1 programmer, when that is what is connected (then `client` is `None`).
+    v1: Option<V1Client<Box<dyn ProgrammerLink>>>,
     servo_present: bool,
     misses: u32,
     /// The laptop drives the servo signal (telemetry source), see `identity_poll_blocked`.
@@ -139,6 +148,14 @@ impl Worker {
                 }
             }
 
+            if self.v1.is_some() {
+                // v1: identity only (the stock v1 program sends no telemetry request), slower than its 0.31 s.
+                if Instant::now() >= next_identity {
+                    self.poll_v1();
+                    next_identity = Instant::now() + if self.servo_present { IDENTITY_WITH_SERVO } else { IDENTITY_NO_SERVO };
+                }
+                continue;
+            }
             if self.client.is_none() {
                 continue;
             }
@@ -194,6 +211,7 @@ impl Worker {
 
     fn lost(&mut self, message: String) {
         self.client = None;
+        self.v1 = None;
         self.servo_present = false;
         self.send(Event::Disconnected(message));
     }
@@ -201,17 +219,36 @@ impl Worker {
     /// Returns true when the identity poll should run again soon (for example after connecting).
     fn handle(&mut self, cmd: Cmd) -> bool {
         match cmd {
-            Cmd::Connect { simulator } => {
-                if self.client.is_some() {
+            Cmd::Connect { simulator, sim_v1 } => {
+                if self.client.is_some() || self.v1.is_some() {
                     return false;
                 }
                 // The link is opened inside this thread and never moves, so it needs no `Send`.
-                let link: Result<Box<dyn ProgrammerLink>, String> = if simulator {
+                let link: Result<Box<dyn ProgrammerLink>, String> = if simulator && sim_v1 {
+                    Ok(Box::new(SimulatedV1Device::new()))
+                } else if simulator {
                     Ok(Box::new(SimulatedDevice::new()))
                 } else {
                     HidLink::open().map(|l| Box::new(l) as Box<dyn ProgrammerLink>).map_err(|e| e.to_string())
                 };
                 match link {
+                    Ok(l) if l.generation() == Generation::V1 => {
+                        let mut c = V1Client::new(l);
+                        let desc = c.description();
+                        self.log(format!("Connected: {desc}"));
+                        match c.handshake() {
+                            Ok(()) => {
+                                self.log("v1 handshake sent.");
+                                self.v1 = Some(c);
+                                self.servo_present = false;
+                                self.misses = 0;
+                                self.send(Event::Generation(Generation::V1));
+                                self.send(Event::Connected(desc));
+                                return true;
+                            }
+                            Err(e) => self.send(Event::ConnectFailed(format!("Handshake failed: {e}"))),
+                        }
+                    }
                     Ok(l) => {
                         let mut c = Client::new(l);
                         let desc = c.description();
@@ -222,6 +259,7 @@ impl Worker {
                                 self.client = Some(c);
                                 self.servo_present = false;
                                 self.misses = 0;
+                                self.send(Event::Generation(Generation::V2));
                                 self.send(Event::Connected(desc));
                                 return true;
                             }
@@ -232,12 +270,14 @@ impl Worker {
                 }
             }
             Cmd::Disconnect => {
-                if self.client.take().is_some() {
+                if self.client.take().is_some() | self.v1.take().is_some() {
                     self.servo_present = false;
                     self.send(Event::Disconnected("Disconnected.".into()));
                 }
             }
+            Cmd::Read if self.v1.is_some() => self.read_v1(),
             Cmd::Read => self.read_settings(),
+            Cmd::V1Write(block) => self.write_v1(&block),
             Cmd::Write(block) => self.write_settings(&block),
             Cmd::TakeControl => {
                 if let Some(c) = self.client.as_mut() {
@@ -288,6 +328,74 @@ impl Worker {
             }
         }
         false
+    }
+
+    /// v1 presence poll: same plug-in / plug-out handling as v2.
+    fn poll_v1(&mut self) {
+        let Some(c) = self.v1.as_mut() else { return };
+        match c.try_read_identity() {
+            Ok(Some(_)) => {
+                self.misses = 0;
+                if !self.servo_present {
+                    self.servo_present = true;
+                    self.send(Event::ServoPresent(true));
+                    self.log("v1 servo plug-in!");
+                    self.read_v1();
+                }
+            }
+            Ok(None) => {
+                if self.servo_present {
+                    self.misses += 1;
+                    if self.misses >= 2 {
+                        self.servo_present = false;
+                        self.misses = 0;
+                        self.send(Event::ServoPresent(false));
+                        self.log("v1 servo plug-out!");
+                    }
+                }
+            }
+            Err(e) => self.lost(format!("Programmer lost: {e}")),
+        }
+    }
+
+    fn read_v1(&mut self) {
+        let result = {
+            let Some(c) = self.v1.as_mut() else { return };
+            c.try_read_identity().and_then(|id| {
+                let id = id.ok_or_else(|| axon_core::Error::Protocol("No servo is attached to the programmer.".into()))?;
+                c.read_block().map(|b| (id, b))
+            })
+        };
+        match result {
+            Ok((identity, block)) => {
+                self.send(Event::V1Settings { identity, block: Box::new(block) });
+                self.log("Read v1 parameters OK.");
+                self.send(Event::Status("Read OK.".into()));
+            }
+            Err(e) => {
+                self.log(format!("Read failed: {e}"));
+                self.send(Event::Status(format!("Read failed: {e}")));
+            }
+        }
+    }
+
+    /// Every write reprograms the servo's settings: only on the user's Write.
+    fn write_v1(&mut self, block: &V1Block) {
+        let result = match self.v1.as_mut() {
+            Some(c) => c.write_block(block),
+            None => return,
+        };
+        match result {
+            Ok(()) => {
+                self.log("Write OK (v1 servo).");
+                self.read_v1();
+                self.send(Event::Status("Write OK.".into()));
+            }
+            Err(e) => {
+                self.log(format!("Write failed: {e}"));
+                self.send(Event::Status(format!("Write failed: {e}")));
+            }
+        }
     }
 
     fn read_settings(&mut self) {

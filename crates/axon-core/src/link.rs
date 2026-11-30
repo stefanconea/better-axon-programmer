@@ -8,6 +8,14 @@ use crate::frame::{self, build, cmd};
 use crate::pulse;
 use crate::telemetry::{ControlSource, Telemetry};
 
+/// Which servo generation a programmer belongs to: v2 (MK2, VID 0x0473) or the older v1 (VID 0x0471). They share
+/// the frame format but not the handshake, the identity reply or the settings block; see [`crate::v1`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Generation {
+    V1,
+    V2,
+}
+
 /// Raw frame exchange with the programmer: send one 64-byte frame, wait for its reply.
 /// Implemented by the USB link (`axon-hid`) and by the simulated device.
 pub trait ProgrammerLink {
@@ -24,6 +32,11 @@ pub trait ProgrammerLink {
     fn as_simulated(&mut self) -> Option<&mut crate::sim::SimulatedDevice> {
         None
     }
+
+    /// The servo generation this programmer serves. v2 unless the link says otherwise.
+    fn generation(&self) -> Generation {
+        Generation::V2
+    }
 }
 
 impl<T: ProgrammerLink + ?Sized> ProgrammerLink for Box<T> {
@@ -35,6 +48,9 @@ impl<T: ProgrammerLink + ?Sized> ProgrammerLink for Box<T> {
     }
     fn as_simulated(&mut self) -> Option<&mut crate::sim::SimulatedDevice> {
         (**self).as_simulated()
+    }
+    fn generation(&self) -> Generation {
+        (**self).generation()
     }
 }
 

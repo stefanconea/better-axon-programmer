@@ -4,6 +4,7 @@
 mod gauge;
 mod jingle_ui;
 mod theme;
+mod v1_ui;
 mod worker;
 
 use std::time::Instant;
@@ -15,7 +16,7 @@ use axon_core::settings_library::{Entry as LibraryEntry, Library};
 use axon_core::telemetry::PeakTracker;
 use axon_core::update::jingle::{self, Prefs as JinglePrefs};
 use axon_core::update::{build_tag, SfmFile, STOCK_FIRMWARE};
-use axon_core::{ConfigBlock, ControlSource, EditableSettings, LoseSignal, Sensitivity, SignalType, Telemetry};
+use axon_core::{ConfigBlock, ControlSource, EditableSettings, Generation, LoseSignal, Sensitivity, SignalType, Telemetry};
 use eframe::egui::{self, Align2, Button, RichText};
 use gauge::{current_bar, range_gauge, GaugeState};
 use theme::{changed_color, danger_text, group_box, DANGER};
@@ -170,6 +171,11 @@ struct App {
 
     // connection
     simulator: bool,
+    /// With the simulator: simulate a v1 programmer and servo instead of a v2 one.
+    sim_v1: bool,
+    /// Which servo generation the connected programmer serves (v2 until a programmer says otherwise).
+    generation: Generation,
+    v1: v1_ui::V1State,
     sim_servo: bool,
     connected: bool,
     servo_present: bool,
@@ -252,6 +258,9 @@ impl App {
             worker: worker::spawn(ctx.clone()),
             started: Instant::now(),
             simulator: false,
+            sim_v1: false,
+            generation: Generation::V2,
+            v1: v1_ui::V1State::default(),
             sim_servo: true,
             connected: false,
             servo_present: false,
@@ -306,6 +315,7 @@ impl App {
 
     fn clear_servo_state(&mut self) {
         self.block = None;
+        self.v1.clear();
         self.base = None;
         self.mfg.clear();
         self.servo_present = false;
@@ -345,6 +355,14 @@ impl App {
                         self.clear_servo_state();
                         self.status = "Servo unplugged. Waiting for a servo...".into();
                     }
+                }
+                Event::Generation(g) => self.generation = g,
+                Event::V1Settings { identity, block } => {
+                    let name = block.name();
+                    self.model = if name.is_empty() { "v1 servo".into() } else { name };
+                    self.firmware = identity.version();
+                    self.v1.load(identity, *block);
+                    self.servo_present = true;
                 }
                 Event::Settings { identity, block } => {
                     self.firmware = identity.firmware();
@@ -436,7 +454,15 @@ You can still try: the update stops before erasing anything if the bootloader do
     }
 
     /// Anything edited since the servo was read.
+    /// A v1 programmer is connected: the window shows the v1 panel and v2-only actions are off.
+    fn is_v1(&self) -> bool {
+        self.connected && self.generation == Generation::V1
+    }
+
     fn has_changes(&self) -> bool {
+        if self.is_v1() {
+            return self.v1.changes() > 0;
+        }
         self.base.as_ref().is_some_and(|b| *b != self.s) || self.mfg.count() > 0
     }
 
@@ -464,6 +490,13 @@ You can still try: the update stops before erasing anything if the bootloader do
     }
 
     fn write_clicked(&mut self) {
+        if self.is_v1() {
+            // v1: the block as read, with only the edited settings changed
+            if let Some(b) = self.v1.block_to_write() {
+                self.send(Cmd::V1Write(b));
+            }
+            return;
+        }
         let Some(b) = self.block_to_write() else { return };
         if self.mfg.count() == 0 {
             self.send(Cmd::Write(b));
@@ -911,6 +944,11 @@ impl App {
     }
 
     fn revert_clicked(&mut self) {
+        if self.is_v1() {
+            self.v1.revert();
+            self.status = "Changes discarded. The window shows what the servo holds.".into();
+            return;
+        }
         self.mfg.revert();
         if let Some(b) = self.base.clone() {
             self.s = b;
@@ -945,7 +983,7 @@ impl App {
                 ui.menu_button("Servo", |ui| {
                     if ui.add_enabled(!self.connected && idle, Button::new("Connect")).clicked() {
                         ui.close_menu();
-                        self.send(Cmd::Connect { simulator: self.simulator });
+                        self.send(Cmd::Connect { simulator: self.simulator, sim_v1: self.sim_v1 });
                     }
                     if ui.add_enabled(self.connected && idle, Button::new("Disconnect")).clicked() {
                         ui.close_menu();
@@ -956,16 +994,17 @@ impl App {
                         ui.close_menu();
                         self.send(Cmd::Read);
                     }
-                    if ui.add_enabled(can_use && self.has_changes(), Button::new("Write to servo")).clicked() {
+                    let has_block = self.block.is_some() || (self.is_v1() && self.v1.block.is_some());
+                    if ui.add_enabled(self.servo_present && idle && has_block && self.has_changes(), Button::new("Write to servo")).clicked() {
                         ui.close_menu();
                         self.write_clicked();
                     }
                     ui.separator();
-                    if ui.add_enabled(self.servo_present && idle, Button::new("Flash firmware...")).clicked() {
+                    if ui.add_enabled(self.servo_present && idle && !self.is_v1(), Button::new("Flash firmware...")).clicked() {
                         ui.close_menu();
                         self.open_picker(false);
                     }
-                    if ui.add_enabled(self.connected && idle, Button::new("Recover servo...")).clicked() {
+                    if ui.add_enabled(self.connected && idle && !self.is_v1(), Button::new("Recover servo...")).clicked() {
                         ui.close_menu();
                         self.open_picker(true);
                     }
@@ -1012,24 +1051,28 @@ impl App {
 
     // ---- toolbar ----------------------------------------------------------------------------------------
     fn toolbar(&mut self, ctx: &egui::Context, idle: bool) {
-        let dirty = self.dirty().count() + self.mfg.count();
+        let dirty = if self.is_v1() { self.v1.changes() } else { self.dirty().count() + self.mfg.count() };
+        let has_block = self.block.is_some() || (self.is_v1() && self.v1.block.is_some());
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
             ui.add_space(2.0);
             ui.horizontal_wrapped(|ui| {
                 if ui.add_enabled(!self.connected && idle, Button::new("Connect")).clicked() {
-                    self.send(Cmd::Connect { simulator: self.simulator });
+                    self.send(Cmd::Connect { simulator: self.simulator, sim_v1: self.sim_v1 });
                 }
                 if ui.add_enabled(self.connected && idle, Button::new("Disconnect")).clicked() {
                     self.send(Cmd::Disconnect);
                 }
                 ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.simulator, "Use simulator"));
+                if self.simulator {
+                    ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.sim_v1, "v1")).on_hover_text("Simulate a v1 programmer and servo instead of a v2 (MK2) one.");
+                }
                 ui.separator();
                 if ui.add_enabled(self.servo_present && idle, Button::new("Read")).on_hover_text("Read from servo: read the servo's settings into the window. Changes you have not written are lost.").clicked() {
                     self.send(Cmd::Read);
                 }
                 let write_label = if dirty > 0 { format!("Write ({dirty})") } else { "Write".to_string() };
                 let write = ui
-                    .add_enabled(self.servo_present && idle && self.block.is_some() && dirty > 0, Button::new(write_label))
+                    .add_enabled(self.servo_present && idle && has_block && dirty > 0, Button::new(write_label))
                     .on_hover_text("Send only the settings marked * to the servo. Each write erases and reprograms a flash page on the servo. Nothing to write until you change a setting.");
                 if write.clicked() {
                     self.write_clicked();
@@ -1038,10 +1081,10 @@ impl App {
                     self.revert_clicked();
                 }
                 ui.separator();
-                if ui.add_enabled(self.servo_present && idle, Button::new("Flash...")).on_hover_text("Flash firmware: flash a .sfm file to the detected servo (the model must match).").clicked() {
+                if ui.add_enabled(self.servo_present && idle && !self.is_v1(), Button::new("Flash...")).on_hover_text("Flash firmware: flash a .sfm file to the detected servo (the model must match).").clicked() {
                     self.open_picker(false);
                 }
-                if ui.add_enabled(self.connected && idle, Button::new("Recover...")).on_hover_text("Recover servo: for a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
+                if ui.add_enabled(self.connected && idle && !self.is_v1(), Button::new("Recover...")).on_hover_text("Recover servo: for a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
                     self.open_picker(true);
                 }
             });
@@ -1554,10 +1597,23 @@ impl App {
         self.status_bar(ctx);
 
         egui::SidePanel::left("settings_column").resizable(false).exact_width(358.0).show(ctx, |ui| {
-            egui::ScrollArea::vertical().id_salt("left").auto_shrink([false, false]).show(ui, |ui| self.settings_column(ui, editable, dirty));
+            egui::ScrollArea::vertical().id_salt("left").auto_shrink([false, false]).show(ui, |ui| {
+                if self.is_v1() {
+                    self.log_box(ui);
+                    v1_ui::settings_panel(ui, &mut self.v1, editable);
+                } else {
+                    self.settings_column(ui, editable, dirty)
+                }
+            });
         });
         egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().id_salt("right").auto_shrink([false, false]).show(ui, |ui| self.monitor_column(ui, editable, dirty));
+            egui::ScrollArea::vertical().id_salt("right").auto_shrink([false, false]).show(ui, |ui| {
+                if self.is_v1() {
+                    v1_ui::monitor_note(ui)
+                } else {
+                    self.monitor_column(ui, editable, dirty)
+                }
+            });
         });
 
         self.picker_window(ctx);
@@ -1630,7 +1686,7 @@ mod tests {
                 theme::apply(ctx);
                 let mut a = App::with_library(ctx, library.take());
                 a.simulator = true; // the user ticks Simulator: it is off when the app opens
-                a.send(Cmd::Connect { simulator: true });
+                a.send(Cmd::Connect { simulator: true, sim_v1: false });
                 a
             });
             app.ui(ctx);
@@ -1644,6 +1700,63 @@ mod tests {
         }
         assert!(app.borrow().as_ref().is_some_and(|a| a.block.is_some()), "the simulated servo was never read");
         (harness, app)
+    }
+
+    /// A v1 programmer: the window shows the v1 panel, Write sends only Sensitivity and Soft Start, and reading back
+    /// shows them; v2-only actions are off.
+    #[test]
+    fn a_v1_servo_is_read_edited_and_written() {
+        use axon_core::v1::V1Sensitivity;
+        let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
+        let shared = app.clone();
+        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).with_max_steps(HARNESS_MAX_STEPS).build(move |ctx| {
+            let mut slot = shared.borrow_mut();
+            let app = slot.get_or_insert_with(|| {
+                theme::apply(ctx);
+                let mut a = App::with_library(ctx, None);
+                a.simulator = true;
+                a.sim_v1 = true;
+                a.send(Cmd::Connect { simulator: true, sim_v1: true });
+                a
+            });
+            app.ui(ctx);
+        });
+        let wait = |harness: &mut Harness, done: &dyn Fn(&App) -> bool| {
+            for _ in 0..400 {
+                harness.step();
+                if app.borrow().as_ref().is_some_and(|a| done(a)) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("timed out");
+        };
+        wait(&mut harness, &|a| a.v1.block.is_some());
+        {
+            let guard = app.borrow();
+            let a = guard.as_ref().unwrap();
+            assert!(a.is_v1());
+            assert_eq!(a.model, "SA81BHMW");
+            assert_eq!(a.v1.edits.sensitivity, V1Sensitivity::UltraHigh);
+            assert!(!a.v1.edits.soft_start);
+        }
+        harness.run();
+        assert!(harness.query_by_label("Off (read only)").is_some(), "the v1 panel is shown");
+        {
+            let mut guard = app.borrow_mut();
+            let a = guard.as_mut().unwrap();
+            a.v1.edits.sensitivity = V1Sensitivity::High;
+            a.v1.edits.soft_start = true;
+        }
+        harness.run();
+        harness.get_by_label("Write (2)").click();
+        wait(&mut harness, &|a| a.v1.base.is_some_and(|b| b.soft_start && b.sensitivity == V1Sensitivity::High));
+        let guard = app.borrow();
+        let a = guard.as_ref().unwrap();
+        let b = a.v1.block.as_ref().unwrap();
+        assert_eq!(b.bytes()[0x0C], 0x20);
+        assert_eq!(b.bytes()[0x25], 0x91);
+        assert_eq!(a.v1.changes(), 0, "after the write the window shows what the servo holds");
     }
 
     /// At the default window width the toolbar must not wrap onto a second row.

@@ -6,6 +6,7 @@
 //! * [`link`]: the [`link::ProgrammerLink`] trait and the [`link::Client`] that speaks the protocol over it
 //! * [`update`]: `.sfm` firmware files and the flasher
 //! * [`sim`]: a simulated programmer + servo behind the same link trait
+//! * [`v1`]: the older v1 servos (their own programmer, handshake and 95-byte settings block)
 //!
 //! The protocol is documented in `docs/hid-protocol.md`.
 
@@ -20,10 +21,11 @@ pub mod settings_library;
 pub mod sim;
 pub mod telemetry;
 pub mod update;
+pub mod v1;
 
 pub use config::{ConfigBlock, LoseSignal, Sensitivity, SignalType};
 pub use settings::EditableSettings;
 pub use settings_file::SettingsFile;
 pub use error::{Error, Result};
-pub use link::{Client, ProgrammerLink, ServoIdentity};
+pub use link::{Client, Generation, ProgrammerLink, ServoIdentity};
 pub use telemetry::{ControlSource, Telemetry};

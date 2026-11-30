@@ -622,6 +622,52 @@ impl V1Settings {
     }
 }
 
+/// The settings the stock v1 program offers for a servo with the CR Mode firmware (identity type `04`): its second tab shows only
+/// **PWM Power**, **ProPTL** and **Inversion** (read from its code: `0x4054A0` fills the tab from the block, `0x406248` writes it back).
+/// PWM Power is byte 0x12 (`n / 255` as a percentage), ProPTL is byte 0x36 shown in tenths of a second (slider 0..=255, so 0.0..25.5 s),
+/// Inversion is bit 0x02 of byte 0x25 (written together with the opposite value of bit 0x01, as in Servo Mode). Nothing else is
+/// written for a CR servo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct V1CrSettings {
+    pub max_power: u8,
+    /// Raw byte 0x36, in tenths of a second.
+    pub ptl: u8,
+    pub inversion: bool,
+}
+
+impl V1CrSettings {
+    pub fn from_block(block: &V1Block) -> V1CrSettings {
+        let b = &block.bytes;
+        V1CrSettings { max_power: b[0x12], ptl: b[0x36], inversion: b[FLAGS_ADDR] & INVERSION_BIT != 0 }
+    }
+
+    /// The block to write: `block` with only the fields that differ from `baseline` changed, exactly the bytes the stock program
+    /// writes for a CR servo.
+    pub fn apply(&self, block: &V1Block, baseline: &V1CrSettings) -> V1Block {
+        let mut out = block.clone();
+        let b = &mut out.bytes;
+        if self.max_power != baseline.max_power {
+            b[0x12] = self.max_power.max(MAX_POWER_LIMITS.0);
+        }
+        if self.ptl != baseline.ptl {
+            b[0x36] = self.ptl;
+        }
+        if self.inversion != baseline.inversion {
+            set_bit(&mut b[FLAGS_ADDR], INVERSION_BIT, self.inversion);
+            b[FLAGS_ADDR] ^= 0x01;
+        }
+        out
+    }
+
+    pub fn changed(&self, baseline: &V1CrSettings) -> usize {
+        [self.max_power != baseline.max_power, self.ptl != baseline.ptl, self.inversion != baseline.inversion].iter().filter(|&&c| c).count()
+    }
+
+    pub fn ptl_seconds(&self) -> f32 {
+        self.ptl as f32 / 10.0
+    }
+}
+
 fn set_bit(byte: &mut u8, bit: u8, on: bool) {
     if on {
         *byte |= bit;

@@ -578,3 +578,25 @@ fn a_cr_mode_mini_block_is_read_like_any_other_axon_block() {
     let again = s.apply(&block, &s);
     assert_eq!(again.bytes(), block.bytes());
 }
+
+#[test]
+fn a_cr_servo_writes_only_the_bytes_the_stock_cr_tab_writes() {
+    use axon_core::v1::V1CrSettings;
+    let hex = "3bd00bf624210003000a00bafa0000dc0cdcdcdc050505050a002d002d002d000000000001a30001c201c201c20000001e08160000a01e805040782420000000534133332a2a2a2a0000000000000000000000000000000000000000000000";
+    let raw = from_hex(hex).unwrap();
+    let block = V1Block::new(&raw).unwrap();
+    let base = V1CrSettings::from_block(&block);
+    assert_eq!((base.max_power, base.ptl, base.inversion), (220, 30, true)); // what the stock window showed: 86.3 %, 3.0 s, on
+    assert_eq!(base.ptl_seconds(), 3.0);
+    let mut s = base;
+    s.max_power = 200;
+    s.ptl = 45;
+    s.inversion = false;
+    let out = s.apply(&block, &base);
+    let diff: Vec<usize> = (0..raw.len()).filter(|&i| out.bytes()[i] != raw[i]).collect();
+    assert_eq!(diff, vec![0x12, 0x25, 0x36], "power, the flags byte (inversion) and ProPTL only");
+    assert_eq!((out.bytes()[0x12], out.bytes()[0x36]), (200, 45));
+    assert_eq!(V1CrSettings::from_block(&out), s);
+    assert_eq!(s.changed(&base), 3);
+    assert_eq!(base.apply(&block, &base).bytes(), block.bytes(), "nothing changed, nothing written");
+}

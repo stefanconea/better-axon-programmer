@@ -6,8 +6,8 @@
 use axon_core::config::{ConfigBlock, RANGE_MAX, RANGE_MIN};
 use axon_core::settings::NEUTRAL_LIMIT;
 use axon_core::v1::{
-    AgfBlock, AgfSettings, AGF_SENSITIVITY_LIMITS, V1Block, V1Identity, V1LosePpm, V1Sensitivity, V1Settings, DAMPING_LIMITS, LEVEL_POWER_LIMITS,
-    LEVEL_TIME_LIMITS, MAX_POWER_LIMITS, NEUTRAL_LIMITS, RANGE_LIMITS,
+    AgfBlock, AgfSettings, AGF_SENSITIVITY_LIMITS, V1Block, V1CrSettings, V1Identity, V1Kind, V1LosePpm, V1Sensitivity, V1Settings, DAMPING_LIMITS,
+    LEVEL_POWER_LIMITS, LEVEL_TIME_LIMITS, MAX_POWER_LIMITS, NEUTRAL_LIMITS, RANGE_LIMITS,
 };
 use eframe::egui::{self, RichText};
 
@@ -26,11 +26,14 @@ pub struct V1State {
     pub agf: Option<AgfBlock>,
     pub agf_base: Option<AgfSettings>,
     pub agf_edits: Option<AgfSettings>,
+    /// A servo with the CR Mode firmware: `block` is set as for any Axon servo, but only these three settings are shown and written.
+    pub cr_base: Option<V1CrSettings>,
+    pub cr_edits: Option<V1CrSettings>,
 }
 
 impl Default for V1State {
     fn default() -> Self {
-        Self { block: None, base: None, edits: None, version: "-".into(), agf: None, agf_base: None, agf_edits: None }
+        Self { block: None, base: None, edits: None, version: "-".into(), agf: None, agf_base: None, agf_edits: None, cr_base: None, cr_edits: None }
     }
 }
 
@@ -40,6 +43,9 @@ impl V1State {
         self.edits = Some(s);
         self.base = Some(s);
         self.version = identity.firmware();
+        let cr = (identity.kind() == V1Kind::AxonCr).then(|| V1CrSettings::from_block(&block));
+        self.cr_base = cr;
+        self.cr_edits = cr;
         self.block = Some(block);
     }
 
@@ -67,6 +73,9 @@ impl V1State {
         if let (Some(e), Some(b)) = (&self.agf_edits, &self.agf_base) {
             return e.changed(b);
         }
+        if let (Some(e), Some(b)) = (&self.cr_edits, &self.cr_base) {
+            return e.changed(b);
+        }
         match (&self.edits, &self.base) {
             (Some(e), Some(b)) => e.changed(b),
             _ => 0,
@@ -75,11 +84,15 @@ impl V1State {
 
     /// The block to write: as read, with only the changed settings re-encoded.
     pub fn block_to_write(&self) -> Option<V1Block> {
+        if let (Some(e), Some(b)) = (&self.cr_edits, &self.cr_base) {
+            return Some(e.apply(self.block.as_ref()?, b));
+        }
         Some(self.edits.as_ref()?.apply(self.block.as_ref()?, self.base.as_ref()?))
     }
 
     pub fn revert(&mut self) {
         self.edits = self.base;
+        self.cr_edits = self.cr_base;
         self.agf_edits = self.agf_base.clone();
     }
 }
@@ -106,6 +119,10 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
         });
         return;
     };
+    if let (Some(cb), Some(c)) = (st.cr_base, st.cr_edits.as_mut()) {
+        cr_panel(ui, &cb, c, editable);
+        return;
+    }
 
     group_box(ui, "Settings (v1)", Some(HELP_V1), |ui| {
         ui.add_enabled_ui(editable, |ui| {
@@ -187,6 +204,37 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                         ui.end_row();
                     }
                 });
+            });
+        });
+    });
+}
+
+const HELP_CR: &str = "CR Mode servo (continuous rotation). The stock v1 program offers only these three settings for it, so only these are shown. A * marks a setting you changed that is not written yet. Write changes only the bytes of the marked settings.";
+
+/// A servo with the CR Mode firmware: PWM Power, ProPTL and Inversion, as in the stock v1 program.
+fn cr_panel(ui: &mut egui::Ui, base: &V1CrSettings, s: &mut V1CrSettings, editable: bool) {
+    group_box(ui, "Settings (v1, CR Mode)", Some(HELP_CR), |ui| {
+        ui.add_enabled_ui(editable, |ui| {
+            egui::Grid::new("v1_cr_settings").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
+                field_label(ui, "Max power", s.max_power != base.max_power);
+                ui.add(
+                    egui::Slider::new(&mut s.max_power, MAX_POWER_LIMITS.0..=MAX_POWER_LIMITS.1)
+                        .custom_formatter(|v, _| format!("{:.1} %", v * 100.0 / 255.0))
+                        .custom_parser(|t| t.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|pct| (pct * 255.0 / 100.0).round())),
+                );
+                ui.end_row();
+
+                field_label(ui, "ProPTL", s.ptl != base.ptl);
+                ui.add(
+                    egui::Slider::new(&mut s.ptl, 0..=255)
+                        .custom_formatter(|v, _| format!("{:.1} s", v / 10.0))
+                        .custom_parser(|t| t.trim().trim_end_matches('s').trim().parse::<f64>().ok().map(|sec| (sec * 10.0).round())),
+                );
+                ui.end_row();
+
+                field_label(ui, "Inversion", s.inversion != base.inversion);
+                ui.checkbox(&mut s.inversion, "On");
+                ui.end_row();
             });
         });
     });
@@ -335,6 +383,39 @@ mod tests {
         // plain labels (the values in sliders and drop-downs are checked through the state above)
         for text in ["A50BHLW", "33320102", "Sensitivity", "Soft start", "Range left", "Lose PPM"] {
             assert!(harness.query_by_label(text).is_some(), "{text} is not shown");
+        }
+    }
+
+    /// A CR Mode servo (identity type 04, read from a real Mini) shows only what the stock v1 program shows for it: Max power,
+    /// ProPTL and Inversion. An edit changes only its own byte in the block to write.
+    #[test]
+    fn a_cr_mode_servo_shows_only_power_ptl_and_inversion() {
+        let hex = "3bd00bf624210003000a00bafa0000dc0cdcdcdc050505050a002d002d002d000000000001a30001c201c201c20000001e08160000a01e805040782420000000534133332a2a2a2a0000000000000000000000000000000000000000000000";
+        let raw = from_hex(hex).unwrap();
+        let block = V1Block::new(&raw).unwrap();
+        let mut st = V1State::default();
+        st.load(V1Identity { raw: [0x04, 0x02, 0x01, 0x08] }, block.clone());
+        // the values the stock window showed for this servo: PWM Power 86.3 %, ProPTL 3.0 s, Inversion on
+        let cr = st.cr_edits.unwrap();
+        assert_eq!((cr.max_power, cr.ptl, cr.inversion), (220, 30, true));
+        assert_eq!(st.changes(), 0);
+        // an edit of ProPTL changes byte 0x36 and nothing else
+        st.cr_edits.as_mut().unwrap().ptl = 50;
+        assert_eq!(st.changes(), 1);
+        let w = st.block_to_write().unwrap();
+        let diff: Vec<usize> = (0..raw.len()).filter(|&i| w.bytes()[i] != raw[i]).collect();
+        assert_eq!(diff, vec![0x36]);
+        assert_eq!(w.bytes()[0x36], 50);
+        st.revert();
+        assert_eq!(st.changes(), 0);
+
+        let mut harness = Harness::new_ui(move |ui| settings_panel(ui, &mut st, true));
+        harness.run();
+        for text in ["Max power", "ProPTL", "Inversion"] {
+            assert!(harness.query_by_label(text).is_some(), "{text} is not shown");
+        }
+        for text in ["Sensitivity", "Range", "Middle position", "Damping factor", "Lose PPM", "Soft start"] {
+            assert!(harness.query_by_label(text).is_none(), "{text} must not be shown for a CR servo");
         }
     }
 }

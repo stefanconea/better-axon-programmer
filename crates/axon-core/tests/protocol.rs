@@ -289,3 +289,40 @@ fn the_simulated_zero_mode_changes_only_the_neutral() {
     c.link.press_joystick();
     assert_eq!(c.read_telemetry().unwrap().unwrap().source, ControlSource::Joystick);
 }
+
+#[test]
+fn default_frame_and_replies_match_the_stock_program_capture() {
+    // docs/captures/mk2-default-button.txt: `04 5A 00 00 01`, answered `04 01 00 00 5A AA`
+    assert_eq!(frame::defaults_frame()[..5], [0x04, 0x5A, 0x00, 0x00, 0x01]);
+    let ok = pad("04 01 00 00 5a aa");
+    assert!(frame::is_defaults_response(&ok));
+    assert!(frame::check_defaults_reply(&ok).is_ok());
+    // docs/captures/v1-default-button.txt: the v1 programmer answers `04 01 00 00 01 AA`, and `04 5A 02 00 01` with no servo
+    assert!(frame::check_defaults_reply(&pad("04 01 00 00 01 aa")).is_ok());
+    let refused = pad("04 5a 02 00 01");
+    assert!(frame::is_defaults_response(&refused));
+    assert!(frame::check_defaults_reply(&refused).is_err());
+}
+
+#[test]
+fn restore_defaults_puts_the_factory_values_back_and_counts_the_reset() {
+    let mut c = client();
+    let before = c.read_block().unwrap();
+    let mut b = before.clone();
+    b.set_sensitivity(Sensitivity::Low);
+    c.write_block(&b).unwrap();
+    assert_eq!(c.read_block().unwrap().sensitivity(), Some(Sensitivity::Low));
+    c.restore_defaults().unwrap();
+    let after = c.read_block().unwrap();
+    assert_eq!(after.sensitivity(), Some(Sensitivity::UltraHigh));
+    let changed: Vec<usize> = (0..before.raw().len()).filter(|&i| after.raw()[i] != before.raw()[i]).collect();
+    assert_eq!(changed, vec![0x19], "only the reset counter differs from the factory block");
+    assert_eq!(after.raw()[0x19], before.raw()[0x19] + 1);
+}
+
+#[test]
+fn restore_defaults_without_a_servo_is_refused() {
+    let mut c = client();
+    c.link.servo_present = false;
+    assert!(c.restore_defaults().is_err());
+}

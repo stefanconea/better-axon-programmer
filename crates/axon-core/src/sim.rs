@@ -20,6 +20,7 @@ pub const REAL_MAXMK2_HEX: &str = "3e 78 19 48 f0 2f f8 78 fa fa ff dc ca 73 52 
 
 pub struct SimulatedDevice {
     block: [u8; BLOCK_SIZE],
+    factory: [u8; BLOCK_SIZE],
 
     pub servo_present: bool,
 
@@ -66,6 +67,7 @@ impl SimulatedDevice {
         rand::thread_rng().fill(&mut stream[..]);
         Self {
             block,
+            factory: block,
             servo_present: true,
             source: ControlSource::Joystick,
             current_pulse: pulse::NEUTRAL_US,
@@ -143,6 +145,18 @@ impl SimulatedDevice {
                 } else {
                     r = [0u8; FRAME_LEN];
                     r[..5].copy_from_slice(&[REPORT_ID, 0xCD, 0x02, 0x00, 0x3B]);
+                }
+            }
+            cmd::RESTORE_DEFAULTS => {
+                if self.servo_present {
+                    let counter = u16::from_be_bytes([self.block[0x18], self.block[0x19]]).wrapping_add(1);
+                    self.block[..44].copy_from_slice(&self.factory[..44]);
+                    self.block[0x18..0x1A].copy_from_slice(&counter.to_be_bytes());
+                    r[4] = cmd::RESTORE_DEFAULTS;
+                    r[5] = 0xAA;
+                } else {
+                    r = [0u8; FRAME_LEN];
+                    r[..5].copy_from_slice(&[REPORT_ID, cmd::RESTORE_DEFAULTS, 0x02, 0x00, 0x01]);
                 }
             }
             cmd::WRITE_BLOCK => {

@@ -28,6 +28,8 @@ pub enum Cmd {
     SetMode(u8),
     Flash { image: Box<SfmFile>, recover: bool },
 
+    RestoreDefaults,
+
     CheckBootloader { image: Box<SfmFile>, source: String },
     SimServoPlugged(bool),
     SimPressJoystick,
@@ -298,6 +300,7 @@ impl Worker {
                 }
             }
             Cmd::Flash { image, recover } => self.run_flash(&image, recover),
+            Cmd::RestoreDefaults => self.restore_defaults(),
             Cmd::CheckBootloader { image, source } => {
                 let result = match self.update_link() {
                     Some(link) => update::check_bootloader(link, &FlashOptions::default()),
@@ -474,6 +477,31 @@ impl Worker {
             return Some(&mut c.link);
         }
         self.v1.as_mut().map(|c| &mut c.link)
+    }
+
+    fn restore_defaults(&mut self) {
+        let result = if let Some(c) = self.v1.as_mut() {
+            c.restore_defaults()
+        } else if let Some(c) = self.client.as_mut() {
+            c.restore_defaults()
+        } else {
+            return;
+        };
+        match result {
+            Ok(()) => {
+                self.log("Factory settings restored.");
+                self.send(Event::Status("Factory settings restored. Reading the servo...".into()));
+                if self.v1.is_some() {
+                    self.read_v1();
+                } else {
+                    self.read_settings();
+                }
+            }
+            Err(e) => {
+                self.log(format!("Restoring the factory settings failed: {e}"));
+                self.send(Event::Status(format!("Restoring the factory settings failed: {e}")));
+            }
+        }
     }
 
     fn run_flash(&mut self, image: &SfmFile, recover: bool) {

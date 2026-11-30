@@ -121,6 +121,11 @@ impl<L: ProgrammerLink> Client<L> {
         }
     }
 
+    pub fn restore_defaults(&mut self) -> Result<()> {
+        let r = self.link.exchange(&frame::defaults_frame(), &frame::is_defaults_response, T_NORMAL)?;
+        frame::check_defaults_reply(&r)
+    }
+
     pub fn take_control(&mut self) -> Result<()> {
         self.link.exchange(&pulse::setup_frame(), &frame::is_pulse_setup_reply, T_NORMAL)?;
         Ok(())

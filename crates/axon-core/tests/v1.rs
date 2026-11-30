@@ -575,3 +575,23 @@ fn a_cr_servo_writes_only_the_bytes_the_stock_cr_tab_writes() {
     assert_eq!(s.changed(&base), 3);
     assert_eq!(base.apply(&block, &base).bytes(), block.bytes(), "nothing changed, nothing written");
 }
+
+#[test]
+fn a_v1_servo_gets_its_factory_block_back() {
+    let mut c = V1Client::new(SimulatedV1Device::new());
+    let before = c.read_block().unwrap();
+    let mut b = before.clone();
+    b.set_sensitivity(V1Sensitivity::Low);
+    c.write_block(&b).unwrap();
+    assert_eq!(c.read_block().unwrap().sensitivity(), V1Sensitivity::Low);
+    c.restore_defaults().unwrap();
+    assert_eq!(c.read_block().unwrap().bytes(), before.bytes());
+}
+
+#[test]
+fn restoring_defaults_is_refused_with_no_servo_and_for_an_agfrc_servo() {
+    let mut none = SimulatedV1Device::new();
+    none.servo_present = false;
+    assert!(V1Client::new(none).restore_defaults().is_err());
+    assert!(V1Client::new(SimulatedV1Device::agfrc()).restore_defaults().is_err());
+}

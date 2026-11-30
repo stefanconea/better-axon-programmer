@@ -93,12 +93,23 @@ impl SimulatedDevice {
     /// laptop by itself (no command from the software), output at 1500 us.
     pub fn press_joystick(&mut self) {
         self.auto_level = 0;
-        if self.source == ControlSource::Laptop {
+        if self.source == ControlSource::Laptop || self.source == ControlSource::ZeroSet {
             self.source = ControlSource::Joystick;
         } else {
             self.source = ControlSource::Laptop;
             self.current_pulse = pulse::NEUTRAL_US;
         }
+    }
+
+    /// Simulates the programmer's hidden zero mode: the servo's neutral (bytes 0x17..0x18) is changed by the programmer
+    /// itself, the output goes back to 1500 us and telemetry byte 15 becomes 0x83.
+    pub fn joystick_set_zero(&mut self, neutral: i16) {
+        let b = neutral.to_le_bytes();
+        self.block[0x16] = b[0];
+        self.block[0x17] = b[1];
+        self.source = ControlSource::ZeroSet;
+        self.current_pulse = pulse::NEUTRAL_US;
+        self.auto_level = 0;
     }
 
     fn reply_header() -> [u8; FRAME_LEN] {
@@ -169,6 +180,7 @@ impl SimulatedDevice {
                 r[15] = match self.source {
                     ControlSource::Laptop => 1,
                     ControlSource::Joystick => 2,
+                    ControlSource::ZeroSet => 0x83,
                     ControlSource::Unknown => 0,
                 };
                 r[16] = 3;

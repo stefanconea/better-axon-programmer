@@ -281,3 +281,28 @@ fn auto_mode_sweeps_in_the_simulator_and_manual_ends_it() {
     c.set_auto_mode(0).unwrap();
     assert_eq!(c.link.auto_level, 0);
 }
+
+#[test]
+fn control_byte_0x83_is_the_programmers_zero_set_state() {
+    // seen on the real v2 programmer after its hidden joystick zero mode stored a new zero in the servo
+    let t = tele("04 01 00 00 af 05 dc 03 9b 03 64 01 bc 00 cd 83 03 07 78");
+    assert_eq!(t.source, ControlSource::ZeroSet);
+    assert_eq!(t.output_pulse_us, 1500);
+    assert_eq!(tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 10 02 03").source, ControlSource::Joystick);
+}
+
+#[test]
+fn the_simulated_zero_mode_changes_only_the_neutral() {
+    let mut c = client();
+    let before = c.read_block().unwrap();
+    c.link.joystick_set_zero(23);
+    let t = c.read_telemetry().unwrap().unwrap();
+    assert_eq!((t.source, t.output_pulse_us), (ControlSource::ZeroSet, 1500));
+    let after = c.read_block().unwrap();
+    assert_eq!(after.neutral(), 23);
+    for addr in (1..=axon_core::config::BLOCK_SIZE).filter(|&a| a != 0x17 && a != 0x18) {
+        assert_eq!(after.at(addr), before.at(addr), "address 0x{addr:02X} changed");
+    }
+    c.link.press_joystick(); // pressing the joystick leaves the zero state
+    assert_eq!(c.read_telemetry().unwrap().unwrap().source, ControlSource::Joystick);
+}

@@ -106,6 +106,17 @@ Notes:
 - Pressing the joystick on the programmer to take control back was observed to work with our
   client (the source flag returns to `02`, and the client re-takes control with `0xAC` before the next `0xAB`).
 
+#### Hidden joystick zero mode (watched on the real v2 programmer with an MK2 servo, `crates/axon-hid/examples/v2watch.rs`)
+
+Holding the programmer's joystick down lets the user steer the servo to a new zero. Telemetry byte 15 stays `0x02`
+while the servo is steered (the output pulse follows the joystick, here from 1500 down to about 1455 us); when the zero
+is stored byte 15 becomes **`0x83`**, the output goes back to **1500 us**, and it stays `0x83`. The servo's settings
+changed in **exactly one byte**: address 0x17 (neutral, little-endian, 0x17..0x18) went 09 -> 17 (neutral 9 -> 23); nothing
+else in the 59-byte block changed. So the programmer itself writes the neutral; no command from the software is involved.
+The app reads the servo again when byte 15 turns `0x83` (after 0.4 s, retried while the neutral still reads as before)
+and shows the new center. Not yet known: whether a second zero change passes through another value before `0x83` again,
+and what ends the `0x83` state (pressing the joystick, in the simulator).
+
 ### 3.3 Start-up handshake
 
 The stock program starts with `04 91` (reply `04 01 00 00 00 22 ...`) and `04 b0 00 01` (reply `04 01 00 00 b0 ...`) before

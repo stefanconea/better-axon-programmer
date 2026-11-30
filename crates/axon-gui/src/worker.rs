@@ -37,6 +37,8 @@ pub enum Cmd {
     CheckBootloader { image: Box<SfmFile>, source: String },
     SimServoPlugged(bool),
     SimPressJoystick,
+    /// Simulator: the programmer's zero mode set the servo's neutral to this value.
+    SimSetZero(i16),
 }
 
 pub enum Event {
@@ -324,6 +326,11 @@ impl Worker {
             Cmd::SimServoPlugged(on) => {
                 if let Some(sim) = self.client.as_mut().and_then(|c| c.link.as_simulated()) {
                     sim.servo_present = on;
+                }
+            }
+            Cmd::SimSetZero(neutral) => {
+                if let Some(sim) = self.client.as_mut().and_then(|c| c.link.as_simulated()) {
+                    sim.joystick_set_zero(neutral);
                 }
             }
             Cmd::SimPressJoystick => {

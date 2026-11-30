@@ -18,6 +18,10 @@ pub enum ControlSource {
     Laptop,
     /// The joystick on the programmer.
     Joystick,
+    /// Byte 15 = 0x83: the programmer's hidden "set the servo's zero" joystick mode (hold the joystick down). Seen on
+    /// the real programmer: during the mode the byte stays 0x02 while the servo is steered; when the new zero is stored
+    /// (the servo's neutral, bytes 0x17..0x18, changes and the output goes back to 1500 us) it becomes 0x83 and stays so.
+    ZeroSet,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,6 +51,7 @@ impl Telemetry {
         let source = match r[15] {
             1 => ControlSource::Laptop,
             2 => ControlSource::Joystick,
+            0x83 => ControlSource::ZeroSet,
             _ => ControlSource::Unknown,
         };
         let adc = |hi: u8, lo: u8| (hi as f32 * 256.0 + lo as f32) / 4096.0 * 3.3;

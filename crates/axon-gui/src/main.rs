@@ -206,6 +206,8 @@ struct App {
     live_pulse: f32,
     control_text: String,
     last_source: ControlSource,
+    /// The programmer's joystick set a new zero: the servo is re-read (its neutral changed) and the new centre shown.
+    zero_refresh: Option<ZeroRefresh>,
 
     // current indication (voltage, current, power: read from the programmer's telemetry)
     tele: Option<Telemetry>,
@@ -281,6 +283,7 @@ impl App {
             live_pulse: pulse::NEUTRAL_US as f32,
             control_text: "-".into(),
             last_source: ControlSource::Unknown,
+            zero_refresh: None,
             tele: None,
             peaks: PeakTracker::default(),
             flashing: false,
@@ -371,6 +374,7 @@ impl App {
                     self.v1.load(identity, *block);
                     self.servo_present = true;
                 }
+                Event::Settings { block, .. } if self.zero_refresh.is_some() => self.merge_zero_refresh(*block),
                 Event::Settings { identity, block } => {
                     self.firmware = identity.firmware();
                     self.model = block.model();
@@ -393,6 +397,7 @@ impl App {
                     self.control_text = match t.source {
                         ControlSource::Laptop => "Laptop (software)",
                         ControlSource::Joystick => "Joystick (programmer)",
+                        ControlSource::ZeroSet => "Joystick (zero set)",
                         ControlSource::Unknown => "Unknown",
                     }
                     .into();
@@ -410,6 +415,11 @@ impl App {
                         self.pulse = self.live_pulse;
                         self.log("Programmer joystick handed control to the laptop.");
                         self.status = "Laptop has control (handed over with the programmer's joystick).".into();
+                    }
+                    // The joystick's zero mode stored a new zero in the servo (its neutral changed): read it again.
+                    if t.source == ControlSource::ZeroSet && self.last_source != ControlSource::ZeroSet && self.servo_present && self.zero_refresh.is_none() {
+                        self.zero_refresh = Some(ZeroRefresh { due: Some(Instant::now() + std::time::Duration::from_millis(400)), retries: 2 });
+                        self.log("Programmer joystick set a new zero: reading the servo.");
                     }
                     self.last_source = t.source;
                 }
@@ -470,6 +480,33 @@ You can still try: the update stops before erasing anything if the bootloader do
     }
 
     /// Anything edited since the servo was read.
+    /// The servo was re-read after the joystick set a new zero. Only the centre is taken over into the window: the
+    /// joystick wins over an unwritten edit of the centre, every other unwritten edit stays. The block and the baseline
+    /// become what the servo holds now, so a later Write still changes only what the user edited.
+    fn merge_zero_refresh(&mut self, block: ConfigBlock) {
+        let old = self.base.as_ref().map(|b| b.neutral);
+        let new = EditableSettings::from_block(&block);
+        let changed = old != Some(new.neutral);
+        if changed {
+            self.s.neutral = new.neutral;
+        }
+        self.base = Some(new.clone());
+        self.block = Some(block);
+        self.servo_present = true;
+        let z = self.zero_refresh.as_mut().expect("refresh pending");
+        if changed {
+            self.zero_refresh = None;
+            self.log(format!("Zero changed with the programmer's joystick: center offset is now {:+.0}.", new.neutral));
+            self.status = format!("Center offset is now {:+.0} (set with the programmer's joystick).", new.neutral);
+        } else if z.retries > 0 {
+            z.retries -= 1;
+            z.due = Some(Instant::now() + std::time::Duration::from_millis(800));
+        } else {
+            self.zero_refresh = None;
+            self.log("The programmer's joystick set a zero, but the center offset reads the same as before.");
+        }
+    }
+
     /// A v1 programmer is connected: the window shows the v1 panel and v2-only actions are off.
     fn is_v1(&self) -> bool {
         self.connected && self.generation == Generation::V1
@@ -887,6 +924,14 @@ You can still try: the update stops before erasing anything if the bootloader do
             }
         });
     }
+}
+
+/// A re-read of the servo after the programmer's joystick set a new zero. The programmer may still be writing when its
+/// telemetry flips to the zero-set state, so the first read comes a moment later and is retried while the neutral
+/// still reads as before.
+struct ZeroRefresh {
+    due: Option<Instant>,
+    retries: u8,
 }
 
 /// Which fields differ from what the servo held when it was read. These are exactly the fields Write will send.
@@ -1599,6 +1644,16 @@ impl App {
     /// One frame of the whole window. (A plain method, so tests can drive the real layout.)
     fn ui(&mut self, ctx: &egui::Context) {
         self.handle_events();
+        let read_now = match self.zero_refresh.as_mut() {
+            Some(z) if z.due.is_some_and(|d| Instant::now() >= d) => {
+                z.due = None;
+                true
+            }
+            _ => false,
+        };
+        if read_now {
+            self.send(Cmd::Read);
+        }
         // The picker belongs to a state (servo present / programmer connected): close it if that went away.
         if self.picker.as_ref().is_some_and(|p| (p.recover && !self.connected) || (!p.recover && !self.servo_present)) {
             self.picker = None;
@@ -1806,6 +1861,38 @@ mod tests {
         }
         app.borrow().as_ref().unwrap().send(Cmd::SimPressJoystick);
         wait(&mut harness, false);
+    }
+
+    /// The programmer's joystick set a new zero: the window reads the servo again, shows the new center, and keeps
+    /// other edits the user has not written yet.
+    #[test]
+    fn a_zero_set_with_the_joystick_is_read_and_shown() {
+        let (mut harness, app) = connected_window();
+        let old = app.borrow().as_ref().unwrap().s.neutral;
+        let damping = {
+            let mut guard = app.borrow_mut();
+            let a = guard.as_mut().unwrap();
+            a.s.damping += 1.0; // an unwritten edit that must survive
+            a.s.damping
+        };
+        app.borrow().as_ref().unwrap().send(Cmd::SimSetZero(23));
+        for _ in 0..300 {
+            harness.step();
+            if app.borrow().as_ref().is_some_and(|a| a.base.as_ref().is_some_and(|b| b.neutral == 23.0)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let guard = app.borrow();
+        let a = guard.as_ref().unwrap();
+        assert_ne!(old, 23.0);
+        assert_eq!(a.base.as_ref().unwrap().neutral, 23.0, "the servo's new center was read");
+        assert_eq!(a.s.neutral, 23.0, "and shown");
+        assert_eq!(a.s.damping, damping, "other unwritten edits stay");
+        assert_eq!(a.block.as_ref().unwrap().neutral(), 23);
+        assert!(a.control_text.contains("zero set"), "{}", a.control_text);
+        assert!(a.log.iter().any(|l| l.contains("center offset is now +23")), "{:?}", a.log);
+        assert!(a.zero_refresh.is_none());
     }
 
     /// At the default window width the toolbar must not wrap onto a second row.

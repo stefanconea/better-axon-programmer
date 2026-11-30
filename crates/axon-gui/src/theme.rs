@@ -199,8 +199,7 @@ const BRAND_BLUE: Color32 = Color32::from_rgb(29, 66, 148);
 /// The logo, small, for the end of the menu bar. The artwork (lime and light blue) is made for dark or white grounds and
 /// washes out on the light grey window, so in the light theme it sits on a small plate in the brand blue, as in the
 /// brand pack's blue-background variant.
-pub fn logo(ui: &mut egui::Ui, texture: &egui::TextureHandle) {
-    let height = 18.0;
+pub fn logo(ui: &mut egui::Ui, texture: &egui::TextureHandle, height: f32) {
     let size = texture.size_vec2();
     let picture = egui::Image::new(texture).fit_to_exact_size(vec2(height * size.x / size.y, height)).alt_text("Quantum Robotics logo");
     let response = if ui.visuals().dark_mode {
@@ -209,6 +208,20 @@ pub fn logo(ui: &mut egui::Ui, texture: &egui::TextureHandle) {
         egui::Frame::new().fill(BRAND_BLUE).corner_radius(CornerRadius::same(2)).inner_margin(Margin::symmetric(5, 2)).show(ui, |ui| ui.add(picture)).inner
     };
     response.on_hover_text("Quantum Robotics");
+}
+
+/// The logo at the right end of `ui`'s rectangle without taking any room from the widgets laid out before it (a phone: the menus
+/// use nearly the whole row, the logo is drawn over the free corner).
+pub fn logo_at_right(ui: &mut egui::Ui, texture: &egui::TextureHandle, height: f32) {
+    let size = texture.size_vec2();
+    let width = height * size.x / size.y;
+    let bar = ui.max_rect();
+    let rect = egui::Rect::from_min_size(egui::pos2(bar.right() - width - 4.0, bar.center().y - height / 2.0), vec2(width, height));
+    if !ui.visuals().dark_mode {
+        ui.painter().rect_filled(rect.expand2(vec2(4.0, 2.0)), CornerRadius::same(2), BRAND_BLUE);
+    }
+    let picture = egui::Image::new(texture).fit_to_exact_size(rect.size()).alt_text("Quantum Robotics logo");
+    ui.put(rect, picture).on_hover_text("Quantum Robotics");
 }
 
 /// A titled box like the group boxes of classic dialogs: a thin border with the title sitting in the top edge.

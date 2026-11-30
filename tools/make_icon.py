@@ -9,6 +9,8 @@ import pathlib
 import struct
 import zlib
 
+import subprocess
+
 import numpy as np
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "assets" / "icon"
@@ -20,6 +22,18 @@ def write_png(path, rgba):
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+MARK = OUT / "qr-mark.png"  # the Quantum Robotics "Q" (atom and key), no text; cut from the logo pack, transparent
+
+
+def load_mark(height):
+    """The Q mark scaled to `height` pixels (ImageMagick does the resampling), as float RGBA 0..1 (straight alpha)."""
+    info = subprocess.run(["magick", "identify", "-format", "%w %h", str(MARK)], capture_output=True, text=True, check=True).stdout.split()
+    w0, h0 = int(info[0]), int(info[1])
+    w = max(1, round(w0 * height / h0))
+    raw = subprocess.run(["magick", str(MARK), "-filter", "Lanczos", "-resize", f"{w}x{height}!", "-depth", "8", "rgba:-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(height, w, 4).astype(float) / 255.0
 
 
 def hexcolor(s):
@@ -39,8 +53,9 @@ def seg(px, py, a, b):
     return np.hypot(px - (ax + t * dx), py - (ay + t * dy))
 
 
-def draw(size, with_background, scale=1.0, shift=(0.0, 0.0)):
-    """Everything is laid out on a 1024 grid and scaled to `size`."""
+def draw(size, with_background, mark_fraction=0.70, dial_scale=1.0):
+    """The Quantum Robotics Q inside a dial (a green gauge arc with tick marks, open at the bottom).
+    Laid out on a 1024 grid and scaled to `size`. `mark_fraction` is the Q's height as a share of the picture."""
     k = size / 1024.0
     ys, xs = np.mgrid[0:size, 0:size].astype(float)
     px, py = (xs + 0.5) / k, (ys + 0.5) / k        # back to the 1024 grid
@@ -54,47 +69,48 @@ def draw(size, with_background, scale=1.0, shift=(0.0, 0.0)):
         alpha = c + alpha * (1 - c)
 
     if with_background:
-        # rounded square with a vertical gradient
         half, rad = 512.0, 230.0
         qx, qy = np.abs(px - 512) - (half - rad), np.abs(py - 512) - (half - rad)
         d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - rad
         top, bottom = hexcolor("#323A45"), hexcolor("#14171C")
         t = (py / 1024.0)[..., None]
-        grad = top * (1 - t) + bottom * t
         cov = cover(d * k)[..., None]
-        rgb = grad * cov
+        rgb = (top * (1 - t) + bottom * t) * cov
         alpha = cov
 
-    # the gauge, scaled about the middle of the picture
-    cx, cy, r = 512.0, 650.0, 300.0
-    gx = (px - 512) / scale + 512 - shift[0]
-    gy = (py - 512) / scale + 512 - shift[1]
-    if with_background:
-        gy = gy + 40  # centre the gauge's visual weight in the square
-    kk = k * scale
-
-    # green arc (upper half of a ring), flat ends on the horizontal line
+    # the dial, centred, scaled about the middle of the picture
+    cx = cy = 512.0
+    r = 408.0
+    gx = (px - 512) / dial_scale + 512
+    gy = (py - 512) / dial_scale + 512
+    kk = k * dial_scale
+    ang = np.degrees(np.arctan2(gy - cy, gx - cx))      # -180..180, 0 = right, 90 = down
+    # open at the bottom: keep the arc from 120 degrees (lower left) over the top to 60 degrees (lower right)
+    keep = np.minimum(ang - 120.0, 60.0 - ang)          # > 0 inside the gap (bottom)
+    keep = np.where(ang >= 120.0, -1.0, np.where(ang <= 60.0, -1.0, 1.0))
     rr = np.hypot(gx - cx, gy - cy)
-    ring = np.abs(rr - r) - 56
-    arc = np.maximum(ring, gy - cy)
+    ring = np.abs(rr - r) - 30
+    arc = np.maximum(ring, np.where(keep > 0, 1e3, -1e3))
     paint(hexcolor("#2EA043"), cover(arc * kk))
-    # tick marks outside the arc
-    for i in range(13):
-        a = np.radians(180 + i * 15)
-        big = i % 3 == 0
-        p1 = (cx + (r + 82) * np.cos(a), cy + (r + 82) * np.sin(a))
-        p2 = (cx + (r + (118 if big else 104)) * np.cos(a), cy + (r + (118 if big else 104)) * np.sin(a))
+    for i in range(0, 17):
+        a = np.radians(120 + i * 18.75)                   # 120 .. 420 degrees = lower left, over the top, lower right
+        big = i % 4 == 0
+        p1 = (cx + (r + 52) * np.cos(a), cy + (r + 52) * np.sin(a))
+        p2 = (cx + (r + (88 if big else 74)) * np.cos(a), cy + (r + (88 if big else 74)) * np.sin(a))
         paint(hexcolor("#9AA4B2"), cover((seg(gx, gy, p1, p2) - (8 if big else 5)) * kk))
-    # needle and pivot
-    tip = (cx + 262 * np.sin(np.radians(14)), cy - 262 * np.cos(np.radians(14)))
-    paint(hexcolor("#E8ECF1"), cover((seg(gx, gy, (cx, cy), tip) - 15) * kk))
-    paint(hexcolor("#E8ECF1"), cover((np.hypot(gx - cx, gy - cy) - 46) * kk))
-    # the two range handles: white disc, blue ring, blue dot
-    for hx in (cx - r, cx + r):
-        dist = np.hypot(gx - hx, gy - cy)
-        paint(hexcolor("#1F6FEB"), cover((dist - 70) * kk))
-        paint(hexcolor("#FFFFFF"), cover((dist - 52) * kk))
-        paint(hexcolor("#1F6FEB"), cover((dist - 22) * kk))
+
+    # the Q, centred
+    h = max(1, round(size * mark_fraction))
+    mark = load_mark(h)
+    mh, mw = mark.shape[:2]
+    x0, y0 = (size - mw) // 2, (size - mh) // 2 + round(size * 0.012)
+    sub = np.zeros((size, size, 4))
+    xs0, ys0 = max(x0, 0), max(y0, 0)
+    xs1, ys1 = min(x0 + mw, size), min(y0 + mh, size)
+    sub[ys0:ys1, xs0:xs1] = mark[ys0 - y0:ys1 - y0, xs0 - x0:xs1 - x0]
+    a = sub[..., 3:4]
+    rgb = sub[..., :3] * a + rgb * (1 - a)
+    alpha = a + alpha * (1 - a)
 
     out = np.zeros((size, size, 4))
     out[..., :3] = np.where(alpha > 1e-6, rgb / np.maximum(alpha, 1e-6), 0)
@@ -107,7 +123,7 @@ if __name__ == "__main__":
     full = draw(1024, True)
     write_png(OUT / "icon-1024.png", full)
     # Android adaptive icon foreground: 108 dp at xxxhdpi = 432 px, the gauge inside the central 66 dp.
-    write_png(OUT / "foreground-432.png", draw(432, False, scale=0.82, shift=(0.0, 47.0)))
+    write_png(OUT / "foreground-432.png", draw(432, False, mark_fraction=0.50, dial_scale=0.56))
 
     # Android: legacy launcher icons and the adaptive icon's foreground, one file per screen density
     res = pathlib.Path(__file__).resolve().parent.parent / "android" / "res"
@@ -115,7 +131,7 @@ if __name__ == "__main__":
         d = res / f"mipmap-{dpi}"
         d.mkdir(parents=True, exist_ok=True)
         write_png(d / "ic_launcher.png", draw(legacy, True))
-        write_png(d / "ic_launcher_foreground.png", draw(fg, False, scale=0.82, shift=(0.0, 47.0)))
+        write_png(d / "ic_launcher_foreground.png", draw(fg, False, mark_fraction=0.50, dial_scale=0.56))
     (res / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
     (res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'

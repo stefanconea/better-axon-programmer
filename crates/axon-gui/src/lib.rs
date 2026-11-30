@@ -684,6 +684,7 @@ You can still try: the update stops before erasing anything if the bootloader do
         let mut todo = None;
         egui::Window::new("Settings library").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.set_max_width(window_width(ctx, 540.0));
+            ui.set_min_width(window_width(ctx, 540.0).min(300.0));
             ui.label("Saved settings").on_hover_text(format!("Stored in: {}", library.dir().display()));
             ui.add_space(2.0);
             if entries.is_empty() {
@@ -707,7 +708,7 @@ You can still try: the update stops before erasing anything if the bootloader do
             ui.add_space(8.0);
             match &mut state.action {
                 LibraryAction::None => {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let has = selected_name.is_some();
                         if ui.add_enabled(has && can_load, Button::new("Load")).clicked() {
                             todo = Some(Do::Load);
@@ -737,7 +738,7 @@ You can still try: the update stops before erasing anything if the bootloader do
                     let edit = ui.add(egui::TextEdit::singleline(text).desired_width(ui.available_width().min(400.0)));
                     touch::tap_text(&edit, text, "New name", false);
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button("Cancel").clicked() {
                             todo = Some(Do::CancelAction);
                         }
@@ -749,7 +750,7 @@ You can still try: the update stops before erasing anything if the bootloader do
                 LibraryAction::ConfirmDelete => {
                     ui.label(format!("Delete \"{}\" from the library? This cannot be undone.", selected_name.clone().unwrap_or_default()));
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button("Cancel").clicked() {
                             todo = Some(Do::CancelAction);
                         }
@@ -1033,6 +1034,11 @@ impl App {
         let can_use = self.servo_present && idle && self.block.is_some();
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
+                if is_narrow(ctx) {
+                    // a phone: pack the menus so the logo still fits at the right
+                    ui.spacing_mut().button_padding.x = 5.0;
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                }
                 ui.menu_button("File", |ui| {
                     if ui.add_enabled(can_use && self.library.is_some(), Button::new("Save settings to library...")).clicked() {
                         ui.close_menu();
@@ -1109,8 +1115,12 @@ impl App {
                     });
                 }
                 theme::appearance_menu(ui);
-                if let Some(logo) = self.logo.as_ref().filter(|_| !is_narrow(ctx)) {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| theme::logo(ui, logo));
+                if let Some(logo) = &self.logo {
+                    if is_narrow(ctx) {
+                        theme::logo_at_right(ui, logo, 14.0);
+                    } else {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| theme::logo(ui, logo, 18.0));
+                    }
                 }
             });
         });
@@ -2615,13 +2625,16 @@ mod tests {
         assert!(!harness.get_by_label("Save").is_disabled());
     }
 
-    /// On a phone-sized window the two columns are stacked into one scrolling column and the logo is left out.
+    /// On a phone-sized window the two columns are stacked into one scrolling column; the logo stays in the menu bar.
     #[test]
     fn a_phone_sized_window_stacks_the_columns() {
         let (harness, _app) = connected_window_sized(egui::vec2(400.0, 800.0), None);
         let x = |label: &str| harness.get_by_label(label).raw_bounds().unwrap_or_else(|| panic!("{label} has no bounds")).x0;
         assert!((x("Sensitivity") - x("Servo")).abs() < 40.0, "settings are not at the left");
-        assert!(harness.query_by_label("Quantum Robotics logo").is_none(), "the logo must be left out on a phone");
+        let logo = harness.get_by_label("Quantum Robotics logo").raw_bounds().expect("the logo is in the menu bar on a phone too");
+        let ui_menu = harness.get_by_label("UI").raw_bounds().expect("UI menu");
+        assert!(logo.x1 <= 400.0 && logo.x0 >= ui_menu.x1, "the logo is cut off or overlaps the menus: {logo:?} vs {ui_menu:?}");
+        assert!((logo.y0 - ui_menu.y0).abs() < 12.0, "the logo is not on the menu row");
         // everything is in one column: the settings box spans the window, it does not stop at a side panel
         let settings = harness.get_by_label("Sensitivity").raw_bounds().unwrap();
         assert!(settings.x1 < 400.0 && x("Sensitivity") < 200.0);

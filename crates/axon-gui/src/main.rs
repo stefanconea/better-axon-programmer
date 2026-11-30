@@ -18,6 +18,15 @@ use gauge::{current_bar, range_gauge, GaugeState};
 use theme::{group_box, CHANGED, DANGER};
 use worker::{Cmd, Event, WorkerHandle};
 
+/// The log can never be dragged smaller than this (about four lines).
+const LOG_MIN_HEIGHT: f32 = 84.0;
+
+const HELP_SETTINGS: &str = "A * marks a setting you changed that is not written yet. Write to servo sends only the settings marked *; every other byte on the servo stays exactly as it was read.";
+const HELP_OVERLOAD: &str = "Drag a number to change it, or double-click it to type one.";
+const HELP_TRAVEL: &str = "Drag the round handles, or type the values. The needle shows the pulse the programmer is driving now. The scale is a visual aid only.";
+const HELP_POSITION: &str = "Take control hands the servo to this program; press the joystick on the programmer to take control back. Pulse and Presets set the pulse the programmer sends. Auto Level 1 to 8 makes the programmer sweep the servo by itself.";
+const HELP_CURRENT: &str = "The bar shows the current from 0 to 5 A, orange above 4 A. Peaks are the highest readings since this servo was connected, or since you clicked Reset peaks.";
+
 struct Confirm {
     title: String,
     message: String,
@@ -595,9 +604,8 @@ impl App {
     }
 
     fn log_panel(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("log").resizable(true).min_height(40.0).default_height(68.0).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("log").resizable(true).min_height(LOG_MIN_HEIGHT).default_height(LOG_MIN_HEIGHT + 20.0).show(ctx, |ui| {
             ui.add_space(2.0);
-            ui.label(RichText::new("Log").small().weak());
             egui::ScrollArea::vertical().id_salt("log").auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
                 for line in &self.log {
                     ui.monospace(line);
@@ -608,7 +616,7 @@ impl App {
 
     // ---- left column: the servo and its settings ----------------------------------------------------------
     fn settings_column(&mut self, ui: &mut egui::Ui, editable: bool, dirty: Dirty) {
-        group_box(ui, "Servo", |ui| {
+        group_box(ui, "Servo", None, |ui| {
             egui::Grid::new("identity").num_columns(4).spacing([20.0, 4.0]).show(ui, |ui| {
                 ui.label("Model");
                 ui.strong(&self.model);
@@ -623,7 +631,7 @@ impl App {
             });
         });
 
-        group_box(ui, "Settings", |ui| {
+        group_box(ui, "Settings", Some(HELP_SETTINGS), |ui| {
             if let Some(why) = self.disabled_reason() {
                 ui.label(RichText::new(why).italics());
                 ui.add_space(2.0);
@@ -693,7 +701,7 @@ impl App {
             });
         });
 
-        group_box(ui, "Over load protection", |ui| {
+        group_box(ui, "Over load protection", Some(HELP_OVERLOAD), |ui| {
             ui.add_enabled_ui(editable, |ui| {
                 egui::Grid::new("overload").num_columns(3).spacing([24.0, 6.0]).show(ui, |ui| {
                     ui.label("");
@@ -708,15 +716,13 @@ impl App {
                     }
                 });
             });
-            ui.label(RichText::new("Drag a number, or double-click it to type one.").small().weak());
         });
 
-        ui.label(RichText::new("* = changed, not yet written. Write sends only the settings marked *; every other byte stays exactly as it was read.").small().weak());
     }
 
     // ---- right column: travel, position, current ------------------------------------------------------------
     fn monitor_column(&mut self, ui: &mut egui::Ui, editable: bool, dirty: Dirty) {
-        group_box(ui, "Travel", |ui| {
+        group_box(ui, "Travel", Some(HELP_TRAVEL), |ui| {
             ui.vertical_centered(|ui| {
                 range_gauge(ui, &mut self.gauge, &mut self.s.left_range, &mut self.s.right_range, self.s.neutral, self.live_pulse, editable);
             });
@@ -736,10 +742,9 @@ impl App {
                     }
                 });
             });
-            ui.label(RichText::new("Drag the round handles or type values. The needle is the pulse being driven now. The scale is a visual aid only.").small().weak());
         });
 
-        group_box(ui, "Position control", |ui| {
+        group_box(ui, "Position control", Some(HELP_POSITION), |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Controlled by");
                 ui.strong(&self.control_text);
@@ -795,7 +800,7 @@ impl App {
             });
         });
 
-        group_box(ui, "Current indication", |ui| {
+        group_box(ui, "Current indication", Some(HELP_CURRENT), |ui| {
             let t = self.tele;
             egui::Grid::new("current").num_columns(4).spacing([22.0, 5.0]).show(ui, |ui| {
                 ui.label("Output voltage");
@@ -820,12 +825,9 @@ impl App {
             });
             ui.add_space(4.0);
             current_bar(ui, t.map(|t| t.current_a).unwrap_or(0.0));
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Current, 0 to 5 A (orange above 4 A)").small().weak());
-                if ui.small_button("Reset peaks").clicked() {
-                    self.peaks.reset();
-                }
-            });
+            if ui.small_button("Reset peaks").clicked() {
+                self.peaks.reset();
+            }
         });
     }
 

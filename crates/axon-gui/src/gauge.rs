@@ -104,8 +104,6 @@ pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, ri
     painter.text(pos2(c.x - r, c.y + 26.0), Align2::CENTER_CENTER, format!("L {:.0}", *left), FontId::proportional(13.0), fg);
     painter.text(pos2(c.x + r, c.y + 26.0), Align2::CENTER_CENTER, format!("R {:.0}", *right), FontId::proportional(13.0), fg);
     painter.text(pos2(c.x, c.y + 26.0), Align2::CENTER_CENTER, format!("Center {:+.0}", neutral), FontId::proportional(12.0), fg);
-    // the needle's value sits in the corner, where the needle never crosses it
-    painter.text(rect.left_top() + vec2(2.0, 2.0), Align2::LEFT_TOP, format!("Output {:.0} us", live_pulse), FontId::proportional(12.0), fg);
 
     // mouse: drag the handles
     let mut changed = false;

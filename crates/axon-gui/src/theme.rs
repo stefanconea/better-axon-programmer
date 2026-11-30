@@ -58,6 +58,8 @@ pub fn apply(ctx: &egui::Context) {
 
     ctx.style_mut_of(egui::Theme::Light, |s| {
         s.animation_time = 0.0;
+        // Scroll bars stay visible (a classic tool does not hide them), so it is clear a section can be scrolled.
+        s.spacing.scroll = egui::style::ScrollStyle::solid();
         s.spacing.item_spacing = vec2(6.0, 5.0);
         s.spacing.button_padding = vec2(9.0, 3.0);
         s.spacing.interact_size = vec2(24.0, 22.0);
@@ -73,7 +75,8 @@ pub fn apply(ctx: &egui::Context) {
 }
 
 /// A titled box like the group boxes of classic dialogs: a thin border with the title sitting in the top edge.
-pub fn group_box<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+/// With `help`, a small "?" sits in the top-right of the border; hovering it shows the text.
+pub fn group_box<R>(ui: &mut egui::Ui, title: &str, help: Option<&str>, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let font = TextStyle::Body.resolve(ui.style());
     let color = ui.visuals().text_color();
     let galley = ui.painter().layout_no_wrap(title.to_owned(), font, color);
@@ -94,6 +97,20 @@ pub fn group_box<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::
     let patch = egui::Rect::from_min_size(pos, galley.size()).expand2(vec2(4.0, 0.0));
     ui.painter().rect_filled(patch, CornerRadius::ZERO, ui.visuals().panel_fill);
     ui.painter().galley(pos, galley, color);
+
+    if let Some(text) = help {
+        let frame_rect = out.response.rect;
+        let rect = egui::Rect::from_center_size(egui::pos2(frame_rect.right() - 18.0, frame_rect.top()), vec2(16.0, 16.0));
+        let response = ui.interact(rect, ui.id().with(("help", title)), egui::Sense::hover());
+        let ink = if response.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+        ui.painter().rect_filled(rect.expand(2.0), CornerRadius::ZERO, ui.visuals().panel_fill);
+        ui.painter().circle_stroke(rect.center(), 6.5, Stroke::new(1.0, ink));
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", egui::FontId::proportional(11.0), ink);
+        response.on_hover_cursor(egui::CursorIcon::Help).on_hover_ui(|ui| {
+            ui.set_max_width(320.0);
+            ui.label(text);
+        });
+    }
     ui.add_space(4.0);
     out.inner
 }

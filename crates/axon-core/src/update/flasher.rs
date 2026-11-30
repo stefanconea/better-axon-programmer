@@ -64,6 +64,27 @@ pub fn probe_bootloader(link: &mut dyn ProgrammerLink, opts: &FlashOptions) -> R
     Ok(frames::bootloader_id(&enter))
 }
 
+/// What the bootloader said about itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BootloaderInfo {
+    pub version: String,
+    pub id: String,
+}
+
+/// The Recover pre-check: free the signal wire (pulse-off), ask the bootloader who it is, then leave update mode again
+/// with the finish frame, which is what the stock program sends when it stops before erasing anything. Nothing is
+/// erased or written. `Err` carries a message for the user: the programmer or the bootloader did not answer.
+pub fn check_bootloader(link: &mut dyn ProgrammerLink, opts: &FlashOptions) -> Result<BootloaderInfo, String> {
+    link.exchange(&pulse::pulse_off_frame(), &pulse::is_pulse_off_reply, opts.ack_timeout)
+        .map_err(|e| io(e, "The programmer did not answer the preparation frame"))?;
+    let enter = link
+        .exchange(&frames::enter_frame(), &frames::is_enter_reply, opts.ack_timeout)
+        .map_err(|e| io(e, "The bootloader did not respond"))?;
+    let info = BootloaderInfo { version: frames::bootloader_version(&enter), id: frames::bootloader_id(&enter) };
+    let _ = link.exchange(&frames::finish_frame(), &frames::is_finish_reply, opts.ack_timeout);
+    Ok(info)
+}
+
 pub fn flash(
     link: &mut dyn ProgrammerLink,
     image: &SfmFile,

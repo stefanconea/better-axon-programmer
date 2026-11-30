@@ -5,6 +5,7 @@
 //! axon-cli dump  [--sim]                print the raw 59-byte settings block as hex
 //! axon-cli pulse <500..2500> --yes      MOVE the servo to that pulse width (us), clamped
 //! axon-cli set [--damping N ...] --yes  WRITE the named settings (only those), then read back and check
+//! axon-cli restore <hex> --yes          WRITE a saved 59-byte settings block back (its 44 writable bytes), read back, check
 //! axon-cli bootprobe [--sim]            ask the programmer for its bootloader id (writes nothing)
 //! axon-cli flash <file.sfm> --yes       ERASE and flash the servo with a firmware file
 //! ```
@@ -47,6 +48,15 @@ enum Cmd {
     },
     /// Ask the programmer for its bootloader id (writes nothing).
     Bootprobe,
+    /// Write a saved settings block back (the output of `dump`): only its 44 writable bytes can be written; reads back
+    /// and checks. For after a firmware update, which resets the settings to the image's defaults.
+    Restore {
+        /// The 59 bytes as hex (spaces allowed), as printed by `dump`.
+        block: String,
+        /// Confirm: this writes the servo's settings.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Change the named settings and write them (only those; every other byte goes back as read), then read the servo
     /// back and check. Prints the raw block first, as a backup. Every write reprograms a flash page on the servo.
     Set {
@@ -178,6 +188,12 @@ fn edited(
     Ok(s)
 }
 
+/// A settings block from the hex text `dump` prints (spaces allowed).
+fn parse_block(text: &str) -> Result<ConfigBlock, String> {
+    let bytes = axon_core::frame::from_hex(text).map_err(|e| e.to_string())?;
+    ConfigBlock::new(&bytes).map_err(|e| e.to_string())
+}
+
 /// Addresses (1-based, as in the protocol doc) whose bytes differ.
 fn differing(a: &ConfigBlock, b: &ConfigBlock) -> Vec<usize> {
     (1..=axon_core::config::BLOCK_SIZE).filter(|&addr| a.at(addr) != b.at(addr)).collect()
@@ -261,6 +277,41 @@ fn run(cli: Cli) -> Result<u8, String> {
                 return Ok(5);
             }
             println!("Write OK: the servo holds the new values and nothing else changed.");
+            Ok(0)
+        }
+
+        Cmd::Restore { block, yes } => {
+            let target = parse_block(&block)?;
+            let Some(_) = wait_for_servo(&mut c)? else {
+                eprintln!("Programmer found, but no servo is attached to it.");
+                return Ok(3);
+            };
+            let current = c.read_block().map_err(|e| e.to_string())?;
+            let writable = axon_core::config::WRITABLE_SIZE;
+            let diff: Vec<usize> = differing(&current, &target).into_iter().filter(|&a| a <= writable).collect();
+            let beyond: Vec<usize> = differing(&current, &target).into_iter().filter(|&a| a > writable).collect();
+            if !beyond.is_empty() {
+                println!("Note: bytes past the writable {writable} also differ ({beyond:02x?}) and cannot be written (model / date area).");
+            }
+            if diff.is_empty() {
+                println!("The servo's writable settings are already identical to the saved block.");
+                return Ok(0);
+            }
+            let list = diff.iter().map(|&a| format!("0x{a:02X}: {:02x} -> {:02x}", current.at(a), target.at(a))).collect::<Vec<_>>().join(", ");
+            println!("Bytes this restore changes: {list}");
+            if !yes {
+                eprintln!("This writes the servo's settings. Re-run with --yes to confirm.");
+                return Ok(2);
+            }
+            c.write_block(&target).map_err(|e| format!("write failed: {e}"))?;
+            std::thread::sleep(Duration::from_millis(300));
+            let after = c.read_block().map_err(|e| format!("read-back failed: {e}"))?;
+            let wrong: Vec<usize> = differing(&after, &target).into_iter().filter(|&a| a <= writable).collect();
+            if !wrong.is_empty() {
+                eprintln!("UNEXPECTED: the servo does not hold the restored values at {wrong:02x?}.");
+                return Ok(5);
+            }
+            println!("Restore OK: the servo's {writable} writable bytes now match the saved block.");
             Ok(0)
         }
 
@@ -373,6 +424,15 @@ mod tests {
         assert_eq!(edited(&b, None, None, None, None, None, None, None, None).unwrap(), b, "nothing named: nothing changes");
         let s = edited(&b, None, Some("Ultra"), None, Some(5), Some(-3.0), None, None, Some("off")).unwrap();
         assert_eq!((s.sensitivity, s.soft_start, s.neutral, s.inversion), (Some(Sensitivity::UltraHigh), Some(5), -3.0, false));
+    }
+
+    #[test]
+    fn a_dumped_block_parses_back_and_a_bad_one_is_refused() {
+        let b = ConfigBlock::new(&axon_core::frame::from_hex(REAL_MAXMK2_HEX).unwrap()).unwrap();
+        assert_eq!(parse_block(&hex(b.raw())).unwrap(), b);
+        assert_eq!(parse_block(REAL_MAXMK2_HEX).unwrap(), b, "spaces are fine");
+        assert!(parse_block("3e78").is_err(), "too short");
+        assert!(parse_block("zz").is_err(), "not hex");
     }
 
     #[test]

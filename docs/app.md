@@ -53,9 +53,12 @@ axon-cli flash <file.sfm> --yes       ERASE and flash the servo with a firmware 
 
 ## Firmware: Flash and Recover
 
-- **Flash firmware...** flashes a `.sfm` to the detected servo. It refuses a file for a different model.
+- **Flash firmware...** opens a small window with the **built-in vendor firmware** for the connected servo (MAX MK2 or
+  MINI MK2, each in Servo Mode and CR Mode; nothing is chosen until you pick one), or **Choose a file...** for any other
+  `.sfm`. Either way it refuses firmware for a different model.
 - **Recover servo...** is for a servo that no longer answers. The programmer puts the servo into its bootloader itself, so a
-  servo with hung or damaged firmware can still be flashed if its bootloader is intact.
+  servo with hung or damaged firmware can still be flashed if its bootloader is intact. It cannot read the servo's model, so
+  its window lists all four built-in firmwares (or **Choose a file...**): pick the one that matches your servo.
 - Both ask for confirmation, show progress, stop at the first reply that is not what the protocol promises, and pause
   the app's servo polling for the whole update.
 - The protocol is documented in `docs/hid-protocol.md`, section 9. The tests rebuild every frame of a recorded session
@@ -90,7 +93,7 @@ cd better-axon-programmer
    (CI runs exactly this on macOS, so a failure here means something differs on your machine: report the first error).
 2. **UI with the simulator (no hardware).** `cargo run --release -p axon-gui`, leave "Simulator" ticked, click Connect.
    You should see a servo (MAXMK2), the settings, the travel gauge (drag the round handles) and a live needle.
-   "Flash firmware..." and "Recover servo..." work against the simulated device with any valid `.sfm`.
+   "Flash firmware..." and "Recover servo..." work against the simulated device with a built-in firmware or any valid `.sfm`.
 3. **Programmer plugged in, read only (first hardware test).** `cargo run --release -p axon-cli -- info`. Expect
    `Connected: USB programmer (USBBootloaderV1.4)`, then the servo's firmware, model and settings. Variants:
    - `No programmer found (VID 0x0473, PID 0x13AA)`: the OS does not show the device to the app. macOS: allow the
@@ -102,7 +105,7 @@ cd better-axon-programmer
    stock Windows program shows, and the needle should follow the programmer's joystick.
 5. **Only after 1 to 4:** position control moves the servo, and Write / Flash change what is stored on it. Do those only
    on a servo you can afford to lose. Back up first (`axon-cli dump` prints the 59-byte settings block as hex). If a servo
-   stops answering, use **Recover servo...** with the same `.sfm`, or the stock program on Windows.
+   stops answering, use **Recover servo...** with the same firmware, or the stock program on Windows.
 
 **What to report:** OS, version and CPU (Intel or Apple Silicon), `rustc --version`, the exact error text or the app's log
 box, and for USB problems the output of `info`. A screenshot of the window helps for drawing problems.

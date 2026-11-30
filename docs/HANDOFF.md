@@ -127,6 +127,10 @@ Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
   from the stock exe's own poll handler, `PeakTracker`.
 - `sim.rs` — `SimulatedDevice` (implements `ProgrammerLink`), `REAL_MAXMK2_HEX` (a captured real block used across
   tests), bootloader simulation (requires pulse-off first, matching real firmware behaviour).
+- `update/stock.rs` — the four vendor images (MAX/MINI x Servo/CR) built into the program from `firmware/original/`
+  (a test pins their SHA-256; `build_tag` reads the vendor's version tag at 0x1AF0). The GUI's Flash firmware... /
+  Recover servo... picker offers them (flash: only the connected servo's model; recover: all four) before the usual
+  confirmation.
 - `update/{sfm.rs, frames.rs, flasher.rs, mod.rs}` — `.sfm` firmware file parsing (AES-128-CBC), flash guard
   constants (`APP_FLASH_START`/`APP_FLASH_END`/`PAGE_SIZE`), `Flasher` (guard check → pulse-off → enter bootloader →
   challenge/key → erase → write records with retries → finish).

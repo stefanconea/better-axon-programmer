@@ -11,7 +11,7 @@ use axon_core::pulse;
 use axon_core::settings::NEUTRAL_LIMIT;
 use axon_core::settings_file::{self, SettingsFile};
 use axon_core::telemetry::PeakTracker;
-use axon_core::update::SfmFile;
+use axon_core::update::{build_tag, SfmFile, STOCK_FIRMWARE};
 use axon_core::{ConfigBlock, ControlSource, EditableSettings, LoseSignal, Sensitivity, SignalType, Telemetry};
 use eframe::egui::{self, Align2, Button, RichText};
 use gauge::{current_bar, range_gauge, GaugeState};
@@ -26,6 +26,13 @@ const HELP_OVERLOAD: &str = "Drag a number to change it, or double-click it to t
 const HELP_TRAVEL: &str = "Drag the round handles, or type the values. The needle shows the pulse the programmer is driving now. The scale is a visual aid only.";
 const HELP_POSITION: &str = "Take control hands the servo to this program; press the joystick on the programmer to take control back. Pulse and Presets set the pulse the programmer sends. Auto Level 1 to 8 makes the programmer sweep the servo by itself.";
 const HELP_CURRENT: &str = "The bar shows the current from 0 to 5 A, orange above 4 A. Peaks are the highest readings since this servo was connected, or since you clicked Reset peaks.";
+
+/// The "which firmware?" window shown by Flash firmware... and Recover servo...
+struct Picker {
+    recover: bool,
+    /// Index into `STOCK_FIRMWARE`.
+    selected: Option<usize>,
+}
 
 struct Confirm {
     title: String,
@@ -108,6 +115,9 @@ struct App {
     flash_fraction: f32,
     flash_phase: String,
     confirm: Option<Confirm>,
+    picker: Option<Picker>,
+    /// The vendor's version tag of each built-in firmware (same order as `STOCK_FIRMWARE`).
+    stock_tags: Vec<Option<String>>,
 
     /// Quantum Robotics logo for the end of the menu bar (None if it could not be decoded).
     logo: Option<egui::TextureHandle>,
@@ -144,6 +154,8 @@ impl App {
             flash_fraction: 0.0,
             flash_phase: String::new(),
             confirm: None,
+            picker: None,
+            stock_tags: STOCK_FIRMWARE.iter().map(|f| f.load().ok().and_then(|image| build_tag(&image))).collect(),
             logo: theme::load_logo(ctx),
         }
     }
@@ -350,6 +362,13 @@ impl App {
                 return;
             }
         };
+        let file = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        self.confirm_flash(image, file, recover);
+    }
+
+    /// Checks the image against the servo and asks the user to confirm. `source` names where it came from (a file name
+    /// or the built-in firmware). Used for picked files and built-in firmware alike.
+    fn confirm_flash(&mut self, image: SfmFile, source: String, recover: bool) {
         let servo_model = self.block.as_ref().map(|b| b.model()).unwrap_or_default();
         if !recover && !servo_model.eq_ignore_ascii_case(&image.model) {
             self.status = format!(
@@ -360,10 +379,9 @@ impl App {
             self.log(self.status.clone());
             return;
         }
-        let file = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let (lo, hi) = image.address_range();
         let what = format!(
-            "{file}\nModel {}, bootloader {}, {} pages, {} records (0x{lo:04X}..0x{hi:04X}).",
+            "{source}\nModel {}, bootloader {}, {} pages, {} records (0x{lo:04X}..0x{hi:04X}).",
             image.model,
             image.bootloader_id,
             image.erase_pages.len(),
@@ -373,7 +391,7 @@ impl App {
             Confirm {
                 title: "Recover servo".into(),
                 message: format!(
-                    "{what}\n\nUse this only when the servo does not respond. The programmer will put the servo into its update mode and write this firmware, replacing everything on it, including its settings.\n\nDo not unplug the programmer or the servo, and do not let the PC sleep, until it says Done. If it fails, run Recover again with the same file."
+                    "{what}\n\nUse this only when the servo does not respond. The programmer will put the servo into its update mode and write this firmware, replacing everything on it, including its settings.\n\nDo not unplug the programmer or the servo, and do not let the PC sleep, until it says Done. If it fails, run Recover again with the same firmware."
                 ),
                 button: "Recover".into(),
                 image: Box::new(image),
@@ -383,7 +401,7 @@ impl App {
             Confirm {
                 title: "Flash firmware".into(),
                 message: format!(
-                    "{what}\n\nThis erases the servo's current firmware and settings and writes this file.\n\nDo not unplug anything or let the PC sleep until it says Done. If it fails, use Recover to try again."
+                    "{what}\n\nThis erases the servo's current firmware and settings and writes this firmware.\n\nDo not unplug anything or let the PC sleep until it says Done. If it fails, use Recover to try again."
                 ),
                 button: "Flash".into(),
                 image: Box::new(image),
@@ -452,7 +470,7 @@ impl App {
     fn disabled_reason(&self) -> Option<&'static str> {
         if self.flashing {
             Some("A firmware update is running.")
-        } else if self.confirm.is_some() {
+        } else if self.confirm.is_some() || self.picker.is_some() {
             Some("Waiting for your answer to the question on screen.")
         } else if !self.connected {
             Some("The programmer is not connected. Click Connect.")
@@ -512,11 +530,11 @@ impl App {
                     ui.separator();
                     if ui.add_enabled(self.servo_present && idle, Button::new("Flash firmware...")).clicked() {
                         ui.close_menu();
-                        self.start_flash(false);
+                        self.open_picker(false);
                     }
                     if ui.add_enabled(self.connected && idle, Button::new("Recover servo...")).clicked() {
                         ui.close_menu();
-                        self.start_flash(true);
+                        self.open_picker(true);
                     }
                 });
                 if self.simulator {
@@ -567,10 +585,10 @@ impl App {
                 }
                 ui.separator();
                 if ui.add_enabled(self.servo_present && idle, Button::new("Flash firmware...")).on_hover_text("Flash a .sfm file to the detected servo (the model must match).").clicked() {
-                    self.start_flash(false);
+                    self.open_picker(false);
                 }
                 if ui.add_enabled(self.connected && idle, Button::new("Recover servo...")).on_hover_text("For a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
-                    self.start_flash(true);
+                    self.open_picker(true);
                 }
             });
             if self.flashing {
@@ -762,7 +780,7 @@ impl App {
                 ui.label(format!("{:.0} us", self.live_pulse));
             });
             ui.add_space(4.0);
-            ui.add_enabled_ui(self.servo_present && !self.flashing && self.confirm.is_none(), |ui| {
+            ui.add_enabled_ui(self.servo_present && !self.flashing && self.confirm.is_none() && self.picker.is_none(), |ui| {
                 if ui.checkbox(&mut self.position_enabled, "Take control from the joystick (this MOVES the servo)").changed() && self.position_enabled {
                     self.pulse = pulse::NEUTRAL_US as f32;
                     self.send(Cmd::TakeControl);
@@ -839,6 +857,81 @@ impl App {
         });
     }
 
+    /// Opens the "which firmware?" window.
+    fn open_picker(&mut self, recover: bool) {
+        self.picker = Some(Picker { recover, selected: None });
+    }
+
+    fn picker_window(&mut self, ctx: &egui::Context) {
+        enum Choice {
+            Cancel,
+            File,
+            Continue,
+        }
+        let Some((recover, mut selected)) = self.picker.as_ref().map(|p| (p.recover, p.selected)) else { return };
+        let servo_model = self.block.as_ref().map(|b| b.model()).unwrap_or_default();
+        // A normal flash only offers the firmware for the connected servo. Recover cannot read the servo's model, so it
+        // offers all of them and says so.
+        let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model)).collect();
+        let mut choice = None;
+        egui::Window::new(if recover { "Recover servo" } else { "Flash firmware" }).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.set_max_width(460.0);
+            if recover {
+                ui.label("The servo does not answer, so its model cannot be read. Pick the firmware that matches your servo, or choose a file.");
+            } else if entries.is_empty() {
+                let what = if servo_model.is_empty() { "this servo".to_string() } else { servo_model.clone() };
+                ui.label(format!("There is no built-in firmware for {what}. Choose a file."));
+            } else {
+                ui.label(format!("Built-in firmware for {servo_model}:"));
+            }
+            ui.add_space(4.0);
+            for &i in &entries {
+                let f = &STOCK_FIRMWARE[i];
+                let tag = self.stock_tags[i].as_deref().map(|t| format!("   (tag {t})")).unwrap_or_default();
+                let name = if recover { f.title() } else { f.mode.to_string() };
+                ui.radio_value(&mut selected, Some(i), format!("{name}{tag}"));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    choice = Some(Choice::Cancel);
+                }
+                if ui.button("Choose a file...").clicked() {
+                    choice = Some(Choice::File);
+                }
+                if ui.add_enabled(selected.is_some(), Button::new(RichText::new("Continue").strong())).clicked() {
+                    choice = Some(Choice::Continue);
+                }
+            });
+        });
+        if let Some(p) = self.picker.as_mut() {
+            p.selected = selected;
+        }
+        match choice {
+            Some(Choice::Cancel) => self.picker = None,
+            Some(Choice::File) => {
+                self.picker = None;
+                self.start_flash(recover);
+            }
+            Some(Choice::Continue) => {
+                let Some(i) = selected else { return };
+                self.picker = None;
+                let f = &STOCK_FIRMWARE[i];
+                match f.load() {
+                    Ok(image) => {
+                        let tag = self.stock_tags[i].as_deref().map(|t| format!(", tag {t}")).unwrap_or_default();
+                        self.confirm_flash(image, format!("Built-in firmware: {}{tag}", f.title()), recover);
+                    }
+                    Err(e) => {
+                        self.status = format!("The built-in firmware could not be read: {e}");
+                        self.log(self.status.clone());
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
     fn confirm_window(&mut self, ctx: &egui::Context) {
         if let Some(c) = &self.confirm {
             let (title, message, button) = (c.title.clone(), c.message.clone(), c.button.clone());
@@ -886,7 +979,11 @@ impl App {
     /// One frame of the whole window. (A plain method, so tests can drive the real layout.)
     fn ui(&mut self, ctx: &egui::Context) {
         self.handle_events();
-        let idle = !self.flashing && self.confirm.is_none();
+        // The picker belongs to a state (servo present / programmer connected): close it if that went away.
+        if self.picker.as_ref().is_some_and(|p| (p.recover && !self.connected) || (!p.recover && !self.servo_present)) {
+            self.picker = None;
+        }
+        let idle = !self.flashing && self.confirm.is_none() && self.picker.is_none();
         let editable = self.servo_present && idle;
         let dirty = self.dirty();
 
@@ -902,6 +999,7 @@ impl App {
             egui::ScrollArea::vertical().id_salt("right").auto_shrink([false, false]).show(ui, |ui| self.monitor_column(ui, editable, dirty));
         });
 
+        self.picker_window(ctx);
         self.confirm_window(ctx);
     }
 }
@@ -1003,6 +1101,73 @@ mod tests {
         assert!(logo.x0 > ui_menu.x1 + 50.0, "logo overlaps the menus");
         assert!(logo.x1 > 990.0 - 40.0, "logo is not at the right-hand end");
         assert!(logo.y1 - logo.y0 <= 22.0, "logo is too tall for the menu bar");
+    }
+
+    /// A normal flash offers only the built-in firmware that fits the connected servo (the simulated one is a MAXMK2).
+    #[test]
+    fn flash_offers_only_the_firmware_for_the_connected_servo() {
+        let (mut harness, app) = connected_window();
+        harness.get_by_label("Flash firmware...").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().picker.is_some(), "the picker did not open");
+        assert!(harness.query_by_label_contains("Built-in firmware for MAXMK2").is_some());
+        assert!(harness.query_by_label_contains("Servo Mode   (tag ASSV32 07/07/25)").is_some());
+        assert!(harness.query_by_label_contains("CR Mode   (tag ASSV34 08/06/25)").is_some());
+        assert!(harness.query_by_label_contains("MINI").is_none(), "MINI firmware must not be offered for a MAX servo");
+        assert!(harness.get_by_label("Continue").is_disabled(), "nothing is chosen yet, so Continue must be disabled");
+    }
+
+    /// Recover cannot read the servo's model, so it offers every built-in firmware and says so.
+    #[test]
+    fn recover_offers_all_built_in_firmware() {
+        let (mut harness, _app) = connected_window();
+        harness.get_by_label("Recover servo...").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("cannot be read").is_some());
+        for title in ["MAX MK2, Servo Mode", "MAX MK2, CR Mode", "MINI MK2, Servo Mode", "MINI MK2, CR Mode"] {
+            assert!(harness.query_by_label_contains(title).is_some(), "{title} is not offered");
+        }
+    }
+
+    /// Cancel closes the picker and changes nothing.
+    #[test]
+    fn cancelling_the_picker_changes_nothing() {
+        let (mut harness, app) = connected_window();
+        harness.get_by_label("Flash firmware...").click();
+        harness.run();
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        let app = app.borrow();
+        let app = app.as_ref().unwrap();
+        assert!(app.picker.is_none() && app.confirm.is_none() && !app.flashing);
+    }
+
+    /// The whole path: pick a built-in firmware, read the confirmation, flash it to the simulated servo until Done.
+    #[test]
+    fn a_built_in_firmware_flashes_to_the_simulated_servo() {
+        let (mut harness, app) = connected_window();
+        harness.get_by_label("Flash firmware...").click();
+        harness.run();
+        harness.get_by_label_contains("Servo Mode").click();
+        harness.run();
+        harness.get_by_label("Continue").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().picker.is_none());
+        assert!(harness.query_by_label_contains("Built-in firmware: MAX MK2, Servo Mode, tag ASSV32 07/07/25").is_some(), "the confirmation does not name the firmware");
+        assert!(!app.borrow().as_ref().unwrap().flashing, "nothing may flash before the user confirms");
+
+        harness.get_by_label("Flash").click();
+        let mut phase = String::new();
+        for _ in 0..3000 {
+            harness.step();
+            phase = app.borrow().as_ref().unwrap().flash_phase.clone();
+            if phase == "Done" || phase == "Failed" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let status = app.borrow().as_ref().unwrap().status.clone();
+        assert_eq!(phase, "Done", "the flash did not finish: {status}");
     }
 
     #[test]

@@ -13,6 +13,10 @@ path = "src/main.rs"
 [dependencies]
 axon-core = { path = "../axon-core" }
 axon-hid = { path = "../axon-hid" }
-eframe = "0.31"
+eframe = { version = "0.31", features = ["persistence"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.15"
 rand = "0.8"
+
+[dev-dependencies]
+egui_kittest = "0.31"

@@ -41,10 +41,11 @@ fn arc_points(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
 /// Draws the gauge. Returns true if the user changed `left` or `right` by dragging.
 pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, right: &mut f32, neutral: f32, live_pulse: f32, enabled: bool) -> bool {
     let width = ui.available_width().clamp(260.0, 400.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 175.0), Sense::click_and_drag());
+    // Room for the scale numbers above the arc and for the captions below the pivot, so nothing is clipped or overlaps.
+    let r = (width / 2.0 - 44.0).clamp(60.0, 98.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, r + 82.0), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
-    let c = pos2(rect.center().x, rect.bottom() - 22.0);
-    let r = (width / 2.0 - 36.0).min(rect.height() - 58.0).max(40.0);
+    let c = pos2(rect.center().x, rect.bottom() - 38.0);
     let fg = ui.visuals().text_color();
     let alpha = if enabled { 255 } else { 110 };
     let green = Color32::from_rgba_unmultiplied(0x2E, 0xA0, 0x43, alpha);
@@ -100,10 +101,9 @@ pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, ri
     }
 
     // captions
-    painter.text(pos2(c.x - r - 6.0, c.y + 14.0), Align2::CENTER_CENTER, format!("L {:.0}", *left), FontId::proportional(13.0), fg);
-    painter.text(pos2(c.x + r + 6.0, c.y + 14.0), Align2::CENTER_CENTER, format!("R {:.0}", *right), FontId::proportional(13.0), fg);
-    painter.text(pos2(c.x, c.y + 18.0), Align2::CENTER_CENTER, format!("Center {:+.0}", neutral), FontId::proportional(12.0), fg);
-    painter.text(pos2(c.x, c.y - 46.0), Align2::CENTER_CENTER, format!("{:.0} us", live_pulse), FontId::proportional(12.0), fg);
+    painter.text(pos2(c.x - r, c.y + 26.0), Align2::CENTER_CENTER, format!("L {:.0}", *left), FontId::proportional(13.0), fg);
+    painter.text(pos2(c.x + r, c.y + 26.0), Align2::CENTER_CENTER, format!("R {:.0}", *right), FontId::proportional(13.0), fg);
+    painter.text(pos2(c.x, c.y + 26.0), Align2::CENTER_CENTER, format!("Center {:+.0}", neutral), FontId::proportional(12.0), fg);
 
     // mouse: drag the handles
     let mut changed = false;
@@ -147,35 +147,30 @@ fn hit(p: Pos2, left: Pos2, right: Pos2) -> Option<Handle> {
     }
 }
 
-/// The stock window's ammeter: a dial from 0 A (-53 degrees) to 5 A (+53 degrees) with the needle at the current.
-pub fn ammeter(ui: &mut egui::Ui, current_a: f32) {
-    use axon_core::telemetry::{ammeter_angle_deg, MAX_CURRENT_A};
-    let (rect, _) = ui.allocate_exact_size(vec2(210.0, 120.0), Sense::hover());
-    let painter = ui.painter_at(rect);
-    let c = pos2(rect.center().x, rect.bottom() - 16.0);
-    let r = 78.0;
+/// Output current as a flat bar: 0 to 5 A, green up to 4 A and orange above it, with a tick and a number at every amp.
+pub fn current_bar(ui: &mut egui::Ui, current_a: f32) {
+    use axon_core::telemetry::MAX_CURRENT_A;
+    let width = ui.available_width().clamp(160.0, 330.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
+    let painter = ui.painter_at(rect.expand(2.0));
     let fg = ui.visuals().text_color();
-    let track = Color32::from_rgba_unmultiplied(0x80, 0x80, 0x80, 90);
-    let green = Color32::from_rgb(0x2E, 0xA0, 0x43);
-    let orange = Color32::from_rgb(0xF2, 0x8C, 0x28);
+    let bar = egui::Rect::from_min_size(rect.min + vec2(1.0, 2.0), vec2(width - 2.0, 15.0));
+    let x = |amps: f32| bar.left() + bar.width() * (amps / MAX_CURRENT_A).clamp(0.0, 1.0);
+    let current = current_a.clamp(0.0, MAX_CURRENT_A);
 
-    let (a0, a4, a5) = (ammeter_angle_deg(0.0), ammeter_angle_deg(4.0), ammeter_angle_deg(MAX_CURRENT_A));
-    painter.add(Shape::line(arc_points(c, r, a0, a5), Stroke::new(10.0_f32, track)));
-    painter.add(Shape::line(arc_points(c, r, a0, a0.max(ammeter_angle_deg(current_a.min(4.0))).max(a0 + 0.5)), Stroke::new(10.0_f32, green)));
-    if current_a > 4.0 {
-        painter.add(Shape::line(arc_points(c, r, a4, ammeter_angle_deg(current_a)), Stroke::new(10.0_f32, orange)));
+    painter.rect_filled(bar, egui::CornerRadius::ZERO, ui.visuals().extreme_bg_color);
+    if current > 0.0 {
+        let green = egui::Rect::from_min_max(bar.left_top(), pos2(x(current.min(4.0)), bar.bottom()));
+        painter.rect_filled(green, egui::CornerRadius::ZERO, Color32::from_rgb(0x3C, 0x9A, 0x4A));
     }
-    // ticks every 0.5 A, labels at whole amps
-    for i in 0..=10 {
-        let amps = i as f32 * 0.5;
-        let a = ammeter_angle_deg(amps);
-        let major = i % 2 == 0;
-        painter.line_segment([on_circle(c, r + 8.0, a), on_circle(c, r + if major { 15.0 } else { 12.0 }, a)], Stroke::new(if major { 1.5_f32 } else { 1.0_f32 }, fg));
-        if major {
-            painter.text(on_circle(c, r + 26.0, a), Align2::CENTER_CENTER, format!("{}", i / 2), FontId::proportional(11.0), fg);
-        }
+    if current > 4.0 {
+        let over = egui::Rect::from_min_max(pos2(x(4.0), bar.top()), pos2(x(current), bar.bottom()));
+        painter.rect_filled(over, egui::CornerRadius::ZERO, Color32::from_rgb(0xE0, 0x80, 0x20));
     }
-    painter.text(pos2(c.x, c.y - 30.0), Align2::CENTER_CENTER, "A", FontId::proportional(16.0), fg);
-    painter.line_segment([c, on_circle(c, r - 12.0, ammeter_angle_deg(current_a))], Stroke::new(2.4_f32, fg));
-    painter.circle_filled(c, 5.0, fg);
+    painter.rect_stroke(bar, egui::CornerRadius::ZERO, Stroke::new(1.0_f32, fg), egui::StrokeKind::Outside);
+    for i in 0..=(MAX_CURRENT_A as i32) {
+        let tx = x(i as f32);
+        painter.line_segment([pos2(tx, bar.bottom() + 1.0), pos2(tx, bar.bottom() + 5.0)], Stroke::new(1.0_f32, fg));
+        painter.text(pos2(tx, bar.bottom() + 7.0), Align2::CENTER_TOP, format!("{i}"), FontId::proportional(11.0), fg);
+    }
 }

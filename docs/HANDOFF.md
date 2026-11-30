@@ -28,7 +28,7 @@ Linux and macOS on every push.
   diffs against a baseline so untouched fields keep their exact original bytes — this matters because re-deriving a
   display value and writing it back can change a byte even when nothing was touched, e.g. Over Load percent).
 - **Firmware update needs the "pulse-off" frame (`04 AC 00 00...`) before `0x80`.** A servo that stops answering can
-  usually be recovered by flashing through the programmer (GUI's "Recover..." button), because the programmer drives
+  usually be recovered by flashing through the programmer (GUI's "Recover servo..." button), because the programmer drives
   the servo into its bootloader regardless of firmware state.
 - **Flash guard**: a firmware update may only touch flash `0x0400..0x1DFF` (`SfmFile::check_flash_range` in
   `crates/axon-core/src/update/mod.rs`) — never erase/write the bootloader region. Checked on load and again before
@@ -78,8 +78,8 @@ Axon_Software_MK2_v1.1.2.exe`, needs .NET SDK). Key facts for reading it again:
 ## Where things stand (feature parity with the stock app)
 
 Implemented in `axon-gui`: Connect/Disconnect/Simulator, Read/Write, Open/Save settings files (`.axoncfg`), Flash
-servo.../Recover..., position control (joystick takeover + the 5 stock presets 500/900/1500/2100/2500 us), live
-telemetry (output pulse, control source, voltage, current, power, peaks + ammeter gauge), travel gauge (left/right
+firmware.../Recover servo..., position control (joystick takeover + the 5 stock presets 500/900/1500/2100/2500 us), live
+telemetry (output pulse, control source, voltage, current, power, peaks + a flat 0-5 A current bar), travel gauge (left/right
 range + centre, redrawn nicer than the stock one), Sensitivity, Damping, PWM power, Inversion, Soft Start (1–11,
 decoded encoding: 1–10 stored as-is, 11 as `0xFF`), special signal type (Standard/FUTABA SR/SANWA SR/FUTABA UR — red
 toggle buttons, not a dropdown, per explicit user request), on-signal-loss behaviour (Release/Keep Position/Go
@@ -127,6 +127,10 @@ Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
   from the stock exe's own poll handler, `PeakTracker`.
 - `sim.rs` — `SimulatedDevice` (implements `ProgrammerLink`), `REAL_MAXMK2_HEX` (a captured real block used across
   tests), bootloader simulation (requires pulse-off first, matching real firmware behaviour).
+- `update/stock.rs` — the four vendor images (MAX/MINI x Servo/CR) built into the program from `firmware/original/`
+  (a test pins their SHA-256; `build_tag` reads the vendor's version tag at 0x1AF0). The GUI's Flash firmware... /
+  Recover servo... picker offers them (flash: only the connected servo's model; recover: all four) before the usual
+  confirmation.
 - `update/{sfm.rs, frames.rs, flasher.rs, mod.rs}` — `.sfm` firmware file parsing (AES-128-CBC), flash guard
   constants (`APP_FLASH_START`/`APP_FLASH_END`/`PAGE_SIZE`), `Flasher` (guard check → pulse-off → enter bootloader →
   challenge/key → erase → write records with retries → finish).
@@ -137,13 +141,26 @@ Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
 
 ## axon-gui structure
 
-- `main.rs` — the `App` struct, egui layout: top bar, settings panel, travel gauge, current-indication panel,
-  position-control group, log. `Cmd` enum (sent to the worker thread) and results channel.
+- `main.rs` — the `App` struct and the egui layout: menu bar, toolbar, left column (Servo, Settings, Over load
+  protection), right column (Travel, Position control, Current indication), log, status bar. `Dirty` marks, per field,
+  what differs from the servo's last-read values (the `*` next to a label and the count on the Write button); Write is
+  disabled when nothing changed. `Cmd` enum (sent to the worker thread) and results channel.
+- `theme.rs` — the look: flat, square-cornered classic-tool style in a light and a dark variant (menu bar > UI > System /
+  Light / Dark; eframe's `persistence` feature remembers the choice and egui's memory such as the log height; the
+  window position/size is deliberately not restored), no animation, always-visible scroll bars, the Quantum Robotics
+  logo (`assets/quantum-robotics-logo.png`, scaled from the website's `logoFull.png`; small, at the right end of the menu
+  bar, on a brand-blue plate `#1D4294` in the light theme because the artwork washes out on grey), and
+  `group_box` (a titled border like classic dialogs). No small grey hint text in the UI: pass `Some(text)` to `group_box`
+  for a "?" on the border with a tooltip. The log panel has a hard minimum height (`LOG_MIN_HEIGHT`). Colour only means something: orange `*` = changed and not written, red = special or
+  dangerous state (keep using `red_toggle`/`DANGER` for those).
+- GUI tests (`cargo test -p axon-gui`, `egui_kittest`, no display needed) drive the real window against the simulated
+  device: every `?` shows its text, the UI menu switches theme, the toolbar stays on one row, and a contrast test keeps
+  all text readable in both themes. Keep them passing when changing the layout or colours.
 - `worker.rs` — background thread owning the `Client<L>`; polls telemetry every 120 ms and identity every 1.2 s
   (250 ms if no servo present yet) — **this cadence is the hard safety rule above, don't make it faster**; pauses
   polling during a flash.
-- `gauge.rs` — the custom travel/position gauge widget (drag handles + L/Center/R buttons), "the original gauge but
-  better" per an early user request, made smaller and the firmware buttons moved to the top bar per a later request.
+- `gauge.rs` — the custom travel/position gauge widget (drag handles; the L/Center/R values are typed or stepped in
+  fields under it), "the original gauge but better" per an early user request, and `current_bar` (flat 0-5 A bar).
 
 ## Session conventions worth keeping
 

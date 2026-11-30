@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod gauge;
+mod theme;
 mod worker;
 
 use std::time::Instant;
@@ -10,13 +11,28 @@ use axon_core::pulse;
 use axon_core::settings::NEUTRAL_LIMIT;
 use axon_core::settings_file::{self, SettingsFile};
 use axon_core::telemetry::PeakTracker;
-use axon_core::update::SfmFile;
+use axon_core::update::{build_tag, SfmFile, STOCK_FIRMWARE};
 use axon_core::{ConfigBlock, ControlSource, EditableSettings, LoseSignal, Sensitivity, SignalType, Telemetry};
-use eframe::egui::{self, Align2, Button, Color32, RichText};
-use gauge::{ammeter, range_gauge, GaugeState};
+use eframe::egui::{self, Align2, Button, RichText};
+use gauge::{current_bar, range_gauge, GaugeState};
+use theme::{changed_color, danger_text, group_box, DANGER};
 use worker::{Cmd, Event, WorkerHandle};
 
-const ORANGE: Color32 = Color32::from_rgb(0xC7, 0x77, 0x00);
+/// The log can never be dragged smaller than this (about four lines).
+const LOG_MIN_HEIGHT: f32 = 84.0;
+
+const HELP_SETTINGS: &str = "A * marks a setting you changed that is not written yet. Write to servo sends only the settings marked *; every other byte on the servo stays exactly as it was read.";
+const HELP_OVERLOAD: &str = "Drag a number to change it, or double-click it to type one.";
+const HELP_TRAVEL: &str = "Drag the round handles, or type the values. The needle shows the pulse the programmer is driving now. The scale is a visual aid only.";
+const HELP_POSITION: &str = "Take control hands the servo to this program; press the joystick on the programmer to take control back. Pulse and Presets set the pulse the programmer sends. Auto Level 1 to 8 makes the programmer sweep the servo by itself.";
+const HELP_CURRENT: &str = "The bar shows the current from 0 to 5 A, orange above 4 A. Peaks are the highest readings since this servo was connected, or since you clicked Reset peaks.";
+
+/// The "which firmware?" window shown by Flash firmware... and Recover servo...
+struct Picker {
+    recover: bool,
+    /// Index into `STOCK_FIRMWARE`.
+    selected: Option<usize>,
+}
 
 struct Confirm {
     title: String,
@@ -32,7 +48,7 @@ fn red_toggle(ui: &mut egui::Ui, on: bool, text: &str) -> egui::Response {
     let mut button = egui::Button::new(label.clone());
     if on {
         label = label.color(egui::Color32::WHITE).strong();
-        button = egui::Button::new(label).fill(egui::Color32::from_rgb(200, 40, 40));
+        button = egui::Button::new(label).fill(DANGER);
     }
     ui.add(button)
 }
@@ -99,12 +115,18 @@ struct App {
     flash_fraction: f32,
     flash_phase: String,
     confirm: Option<Confirm>,
+    picker: Option<Picker>,
+    /// The vendor's version tag of each built-in firmware (same order as `STOCK_FIRMWARE`).
+    stock_tags: Vec<Option<String>>,
+
+    /// Quantum Robotics logo for the end of the menu bar (None if it could not be decoded).
+    logo: Option<egui::TextureHandle>,
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(ctx: &egui::Context) -> Self {
         Self {
-            worker: worker::spawn(cc.egui_ctx.clone()),
+            worker: worker::spawn(ctx.clone()),
             started: Instant::now(),
             simulator: true,
             sim_servo: true,
@@ -132,6 +154,9 @@ impl App {
             flash_fraction: 0.0,
             flash_phase: String::new(),
             confirm: None,
+            picker: None,
+            stock_tags: STOCK_FIRMWARE.iter().map(|f| f.load().ok().and_then(|image| build_tag(&image))).collect(),
+            logo: theme::load_logo(ctx),
         }
     }
 
@@ -252,10 +277,6 @@ impl App {
         self.base.as_ref().is_some_and(|b| *b != self.s)
     }
 
-    fn travel_changed(&self) -> bool {
-        self.base.as_ref().is_some_and(|b| self.s.left_range != b.left_range || self.s.right_range != b.right_range || self.s.neutral != b.neutral)
-    }
-
     /// The servo's block with the user's edits applied: exactly what Write would send. Unedited fields keep their bytes.
     fn edited_block(&self) -> Option<ConfigBlock> {
         let (orig, base) = (self.block.as_ref()?, self.base.as_ref()?);
@@ -341,6 +362,13 @@ impl App {
                 return;
             }
         };
+        let file = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        self.confirm_flash(image, file, recover);
+    }
+
+    /// Checks the image against the servo and asks the user to confirm. `source` names where it came from (a file name
+    /// or the built-in firmware). Used for picked files and built-in firmware alike.
+    fn confirm_flash(&mut self, image: SfmFile, source: String, recover: bool) {
         let servo_model = self.block.as_ref().map(|b| b.model()).unwrap_or_default();
         if !recover && !servo_model.eq_ignore_ascii_case(&image.model) {
             self.status = format!(
@@ -351,10 +379,9 @@ impl App {
             self.log(self.status.clone());
             return;
         }
-        let file = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let (lo, hi) = image.address_range();
         let what = format!(
-            "{file}\nModel {}, bootloader {}, {} pages, {} records (0x{lo:04X}..0x{hi:04X}).",
+            "{source}\nModel {}, bootloader {}, {} pages, {} records (0x{lo:04X}..0x{hi:04X}).",
             image.model,
             image.bootloader_id,
             image.erase_pages.len(),
@@ -364,7 +391,7 @@ impl App {
             Confirm {
                 title: "Recover servo".into(),
                 message: format!(
-                    "{what}\n\nUse this only when the servo does not respond. The programmer will put the servo into its update mode and write this firmware, replacing everything on it, including its settings.\n\nDo not unplug the programmer or the servo, and do not let the PC sleep, until it says Done. If it fails, run Recover again with the same file."
+                    "{what}\n\nUse this only when the servo does not respond. The programmer will put the servo into its update mode and write this firmware, replacing everything on it, including its settings.\n\nDo not unplug the programmer or the servo, and do not let the PC sleep, until it says Done. If it fails, run Recover again with the same firmware."
                 ),
                 button: "Recover".into(),
                 image: Box::new(image),
@@ -374,7 +401,7 @@ impl App {
             Confirm {
                 title: "Flash firmware".into(),
                 message: format!(
-                    "{what}\n\nThis erases the servo's current firmware and settings and writes this file.\n\nDo not unplug anything or let the PC sleep until it says Done. If it fails, use Recover to try again."
+                    "{what}\n\nThis erases the servo's current firmware and settings and writes this firmware.\n\nDo not unplug anything or let the PC sleep until it says Done. If it fails, use Recover to try again."
                 ),
                 button: "Flash".into(),
                 image: Box::new(image),
@@ -384,14 +411,156 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.handle_events();
-        let idle = !self.flashing && self.confirm.is_none();
+/// Which fields differ from what the servo held when it was read. These are exactly the fields Write will send.
+#[derive(Default, Clone, Copy)]
+struct Dirty {
+    sensitivity: bool,
+    damping: bool,
+    pwm_power: bool,
+    inversion: bool,
+    soft_start: bool,
+    signal_type: bool,
+    lose_signal: bool,
+    startup_beep: bool,
+    left: bool,
+    right: bool,
+    neutral: bool,
+    ol_seconds: [bool; 3],
+    ol_percent: [bool; 3],
+}
 
-        // ---- top bar: connection, read/write, settings files and firmware ---------------------------------
-        egui::TopBottomPanel::top("top").show(ctx, |ui| {
-            ui.add_space(4.0);
+impl Dirty {
+    fn count(&self) -> usize {
+        let single = [self.sensitivity, self.damping, self.pwm_power, self.inversion, self.soft_start, self.signal_type, self.lose_signal, self.startup_beep, self.left, self.right, self.neutral];
+        single.iter().chain(&self.ol_seconds).chain(&self.ol_percent).filter(|c| **c).count()
+    }
+}
+
+/// A row label. A changed setting is bold, orange and ends in "*" (the colour is never the only sign).
+fn field_label(ui: &mut egui::Ui, text: &str, changed: bool) {
+    if changed {
+        ui.label(RichText::new(format!("{text} *")).strong().color(changed_color(ui.visuals().dark_mode)));
+    } else {
+        ui.label(text);
+    }
+}
+
+impl App {
+    fn dirty(&self) -> Dirty {
+        let Some(b) = self.base.as_ref() else { return Dirty::default() };
+        let s = &self.s;
+        Dirty {
+            sensitivity: s.sensitivity != b.sensitivity,
+            damping: s.damping != b.damping,
+            pwm_power: s.pwm_power != b.pwm_power,
+            inversion: s.inversion != b.inversion,
+            soft_start: s.soft_start != b.soft_start,
+            signal_type: s.signal_type != b.signal_type,
+            lose_signal: s.lose_signal != b.lose_signal,
+            startup_beep: s.startup_beep != b.startup_beep,
+            left: s.left_range != b.left_range,
+            right: s.right_range != b.right_range,
+            neutral: s.neutral != b.neutral,
+            ol_seconds: std::array::from_fn(|i| s.over_load_seconds[i] != b.over_load_seconds[i]),
+            ol_percent: std::array::from_fn(|i| s.over_load_percent[i] != b.over_load_percent[i]),
+        }
+    }
+
+    /// Why the settings cannot be used right now, if they cannot.
+    fn disabled_reason(&self) -> Option<&'static str> {
+        if self.flashing {
+            Some("A firmware update is running.")
+        } else if self.confirm.is_some() || self.picker.is_some() {
+            Some("Waiting for your answer to the question on screen.")
+        } else if !self.connected {
+            Some("The programmer is not connected. Click Connect.")
+        } else if !self.servo_present {
+            Some("No servo detected. Plug a servo into the programmer.")
+        } else if self.block.is_none() {
+            Some("Reading the servo's settings...")
+        } else {
+            None
+        }
+    }
+
+    fn revert_clicked(&mut self) {
+        if let Some(b) = self.base.clone() {
+            self.s = b;
+            self.status = "Changes discarded. The window shows what the servo holds.".into();
+        }
+    }
+
+    // ---- menu bar ---------------------------------------------------------------------------------------
+    fn menu_bar(&mut self, ctx: &egui::Context, idle: bool) {
+        let can_use = self.servo_present && idle && self.block.is_some();
+        egui::TopBottomPanel::top("menu").show(ctx, |ui| {
+            egui::menu::bar(ui, |ui| {
+                ui.menu_button("File", |ui| {
+                    if ui.add_enabled(can_use, Button::new("Open settings from file...")).clicked() {
+                        ui.close_menu();
+                        self.open_clicked();
+                    }
+                    if ui.add_enabled(can_use, Button::new("Save settings to file...")).clicked() {
+                        ui.close_menu();
+                        self.save_clicked();
+                    }
+                    ui.separator();
+                    if ui.button("Quit").clicked() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+                ui.menu_button("Servo", |ui| {
+                    if ui.add_enabled(!self.connected && idle, Button::new("Connect")).clicked() {
+                        ui.close_menu();
+                        self.send(Cmd::Connect { simulator: self.simulator });
+                    }
+                    if ui.add_enabled(self.connected && idle, Button::new("Disconnect")).clicked() {
+                        ui.close_menu();
+                        self.send(Cmd::Disconnect);
+                    }
+                    ui.separator();
+                    if ui.add_enabled(self.servo_present && idle, Button::new("Read from servo")).clicked() {
+                        ui.close_menu();
+                        self.send(Cmd::Read);
+                    }
+                    if ui.add_enabled(can_use && self.has_changes(), Button::new("Write to servo")).clicked() {
+                        ui.close_menu();
+                        self.write_clicked();
+                    }
+                    ui.separator();
+                    if ui.add_enabled(self.servo_present && idle, Button::new("Flash firmware...")).clicked() {
+                        ui.close_menu();
+                        self.open_picker(false);
+                    }
+                    if ui.add_enabled(self.connected && idle, Button::new("Recover servo...")).clicked() {
+                        ui.close_menu();
+                        self.open_picker(true);
+                    }
+                });
+                if self.simulator {
+                    ui.menu_button("Simulator", |ui| {
+                        if ui.checkbox(&mut self.sim_servo, "Servo plugged in").changed() {
+                            self.send(Cmd::SimServoPlugged(self.sim_servo));
+                        }
+                        if ui.add_enabled(self.connected, Button::new("Press the programmer's joystick")).clicked() {
+                            ui.close_menu();
+                            self.send(Cmd::SimPressJoystick);
+                        }
+                    });
+                }
+                theme::appearance_menu(ui);
+                if let Some(logo) = &self.logo {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| theme::logo(ui, logo));
+                }
+            });
+        });
+    }
+
+    // ---- toolbar ----------------------------------------------------------------------------------------
+    fn toolbar(&mut self, ctx: &egui::Context, idle: bool) {
+        let dirty = self.dirty().count();
+        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+            ui.add_space(2.0);
             ui.horizontal_wrapped(|ui| {
                 if ui.add_enabled(!self.connected && idle, Button::new("Connect")).clicked() {
                     self.send(Cmd::Connect { simulator: self.simulator });
@@ -399,284 +568,371 @@ impl eframe::App for App {
                 if ui.add_enabled(self.connected && idle, Button::new("Disconnect")).clicked() {
                     self.send(Cmd::Disconnect);
                 }
-                ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.simulator, "Simulator"));
-                if self.simulator {
-                    if ui.checkbox(&mut self.sim_servo, "Sim servo").changed() {
-                        self.send(Cmd::SimServoPlugged(self.sim_servo));
-                    }
-                    if ui.add_enabled(self.connected, Button::new("Sim: press joystick")).clicked() {
-                        self.send(Cmd::SimPressJoystick);
-                    }
-                }
+                ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.simulator, "Simulator (no hardware)"));
                 ui.separator();
-                if ui.add_enabled(self.servo_present && idle, Button::new("Read")).clicked() {
+                if ui.add_enabled(self.servo_present && idle, Button::new("Read from servo")).on_hover_text("Read the servo's settings into the window. Changes you have not written are lost.").clicked() {
                     self.send(Cmd::Read);
                 }
-                if ui.add_enabled(self.servo_present && idle && self.block.is_some(), Button::new("Write")).clicked() {
+                let write_label = if dirty > 0 { format!("Write to servo ({dirty})") } else { "Write to servo".to_string() };
+                let write = ui
+                    .add_enabled(self.servo_present && idle && self.block.is_some() && dirty > 0, Button::new(write_label))
+                    .on_hover_text("Send only the settings marked * to the servo. Each write erases and reprograms a flash page on the servo. Nothing to write until you change a setting.");
+                if write.clicked() {
                     self.write_clicked();
                 }
-                if self.has_changes() {
-                    ui.colored_label(ORANGE, "Unsaved changes");
+                if ui.add_enabled(dirty > 0 && idle, Button::new("Revert changes")).on_hover_text("Put the window back to what the servo holds. Nothing is sent.").clicked() {
+                    self.revert_clicked();
                 }
                 ui.separator();
-                if ui.add_enabled(self.servo_present && idle && self.block.is_some(), Button::new("Open settings...")).on_hover_text("Load settings from a file into the window. Nothing is sent to the servo until you click Write.").clicked() {
-                    self.open_clicked();
+                if ui.add_enabled(self.servo_present && idle, Button::new("Flash firmware...")).on_hover_text("Flash a .sfm file to the detected servo (the model must match).").clicked() {
+                    self.open_picker(false);
                 }
-                if ui.add_enabled(self.servo_present && idle && self.block.is_some(), Button::new("Save settings...")).on_hover_text("Save the settings shown in the window to a file.").clicked() {
-                    self.save_clicked();
-                }
-                ui.separator();
-                if ui.add_enabled(self.servo_present && idle, Button::new("Flash servo...")).on_hover_text("Flash a .sfm file to the detected servo (the model must match).").clicked() {
-                    self.start_flash(false);
-                }
-                if ui.add_enabled(self.connected && idle, Button::new("Recover...")).on_hover_text("For a servo that no longer answers: flash a .sfm through the programmer's update mode.").clicked() {
-                    self.start_flash(true);
+                if ui.add_enabled(self.connected && idle, Button::new("Recover servo...")).on_hover_text("For a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
+                    self.open_picker(true);
                 }
             });
             if self.flashing {
-                ui.add(egui::ProgressBar::new(self.flash_fraction).text(self.flash_phase.clone()));
+                ui.add_space(2.0);
+                ui.add(egui::ProgressBar::new(self.flash_fraction).text(format!("Firmware update: {}", self.flash_phase)).desired_width(ui.available_width()));
+                ui.colored_label(danger_text(ui.visuals().dark_mode), "Do not unplug the programmer or the servo, and do not let the computer sleep, until this says Done.");
             }
-            ui.add_space(4.0);
+            ui.add_space(2.0);
         });
+    }
 
-        // ---- status bar -------------------------------------------------------------------------------------
+    // ---- status bar -------------------------------------------------------------------------------------
+    fn status_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.add_space(2.0);
-            ui.label(RichText::new(&self.status).strong());
-            ui.label(RichText::new("Each Write erases and reprograms a flash page on the servo. Only fields verified in docs/hid-protocol.md are editable, and only the fields you change are written; every other byte stays exactly as read.").small().weak());
+            ui.horizontal(|ui| {
+                let programmer = match (self.connected, self.simulator) {
+                    (true, true) => "connected (simulator)",
+                    (true, false) => "connected",
+                    (false, _) => "not connected",
+                };
+                ui.label(format!("Programmer: {programmer}"));
+                ui.separator();
+                let servo = if self.servo_present {
+                    if self.block.is_some() {
+                        format!("{} (firmware {})", self.model, self.firmware)
+                    } else {
+                        "detected, reading settings...".to_string()
+                    }
+                } else {
+                    "none".to_string()
+                };
+                ui.label(format!("Servo: {servo}"));
+                ui.separator();
+                ui.label(&self.status);
+            });
             ui.add_space(2.0);
         });
+    }
 
-        // ---- main panel -------------------------------------------------------------------------------------
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                // identity
-                ui.group(|ui| {
-                    egui::Grid::new("identity").num_columns(4).spacing([24.0, 4.0]).show(ui, |ui| {
-                        ui.weak("Model");
-                        ui.strong(&self.model);
-                        ui.weak("Firmware");
-                        ui.strong(&self.firmware);
-                        ui.end_row();
-                        ui.weak("Serial");
-                        ui.label(&self.serial);
-                        ui.weak("Manufactured");
-                        ui.label(&self.manufactured);
-                        ui.end_row();
-                    });
-                });
+    fn log_panel(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::bottom("log").resizable(true).min_height(LOG_MIN_HEIGHT).default_height(LOG_MIN_HEIGHT + 20.0).show(ctx, |ui| {
+            ui.add_space(2.0);
+            egui::ScrollArea::vertical().id_salt("log").auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+                for line in &self.log {
+                    ui.monospace(line);
+                }
+            });
+        });
+    }
 
-                // settings
-                let editable = self.servo_present && idle;
-                ui.add_enabled_ui(editable, |ui| {
-                    ui.group(|ui| {
-                        ui.set_width(ui.available_width());
-                        egui::Grid::new("settings").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-                            ui.label("Sensitivity");
-                            let text = self.s.sensitivity.map(|s| s.label()).unwrap_or("unknown (custom firmware)");
-                            egui::ComboBox::from_id_salt("sensitivity").selected_text(text).show_ui(ui, |ui| {
-                                for s in Sensitivity::ALL {
-                                    ui.selectable_value(&mut self.s.sensitivity, Some(s), s.label());
-                                }
-                            });
-                            ui.end_row();
-                            ui.label("Damping factor");
-                            ui.add(egui::Slider::new(&mut self.s.damping, 0.0..=255.0).fixed_decimals(0));
-                            ui.end_row();
-                            ui.label("PWM power");
-                            ui.add(egui::Slider::new(&mut self.s.pwm_power, 0.0..=100.0).fixed_decimals(1).suffix(" %"));
-                            ui.end_row();
-                            ui.label("Inversion");
-                            ui.checkbox(&mut self.s.inversion, "On");
-                            ui.end_row();
-                            ui.label("Soft start");
-                            let ss_text = self.s.soft_start.map(|l| format!("Level {l}")).unwrap_or_else(|| "unknown (custom value)".into());
-                            egui::ComboBox::from_id_salt("soft_start").selected_text(ss_text).show_ui(ui, |ui| {
-                                for level in 1..=11u8 {
-                                    ui.selectable_value(&mut self.s.soft_start, Some(level), format!("Level {level}"));
-                                }
-                            });
-                            ui.end_row();
-                            // Special signal modes: off by default, red when enabled; at most one at a time.
-                            ui.label("Special signal");
-                            ui.horizontal(|ui| {
-                                for t in [SignalType::FutabaSr, SignalType::SanwaSr, SignalType::FutabaUr] {
-                                    let on = self.s.signal_type == Some(t);
-                                    if red_toggle(ui, on, t.label()).clicked() {
-                                        self.s.signal_type = Some(if on { SignalType::Standard } else { t });
-                                    }
-                                }
-                                if self.s.signal_type.is_none() {
-                                    ui.weak("unknown (custom value)");
-                                }
-                            });
-                            ui.end_row();
-                            ui.label("On signal loss");
-                            let ls_text = self.s.lose_signal.map(|m| m.label().to_string()).unwrap_or_else(|| "unknown (custom value)".into());
-                            egui::ComboBox::from_id_salt("lose_signal").selected_text(ls_text).show_ui(ui, |ui| {
-                                for m in LoseSignal::ALL {
-                                    ui.selectable_value(&mut self.s.lose_signal, Some(m), m.label());
-                                }
-                            });
-                            ui.end_row();
-                            ui.label("Startup beep");
-                            if red_toggle(ui, self.s.startup_beep, if self.s.startup_beep { "On" } else { "Off" }).clicked() {
-                                self.s.startup_beep = !self.s.startup_beep;
-                            }
-                            ui.end_row();
-                        });
+    // ---- left column: the servo and its settings ----------------------------------------------------------
+    fn settings_column(&mut self, ui: &mut egui::Ui, editable: bool, dirty: Dirty) {
+        group_box(ui, "Servo", None, |ui| {
+            egui::Grid::new("identity").num_columns(4).spacing([20.0, 4.0]).show(ui, |ui| {
+                ui.label("Model");
+                ui.strong(&self.model);
+                ui.label("Firmware");
+                ui.strong(&self.firmware);
+                ui.end_row();
+                ui.label("Serial");
+                ui.label(&self.serial);
+                ui.label("Made");
+                ui.label(&self.manufactured);
+                ui.end_row();
+            });
+        });
 
-                        // over load protection
-                        ui.add_space(8.0);
-                        ui.label("Over load protection");
-                        egui::Grid::new("overload").num_columns(3).spacing([20.0, 6.0]).show(ui, |ui| {
-                            ui.weak("");
-                            ui.weak("Time");
-                            ui.weak("Power limit");
-                            ui.end_row();
-                            for i in 0..3 {
-                                ui.label(format!("Level {}", i + 1));
-                                ui.add(egui::DragValue::new(&mut self.s.over_load_seconds[i]).speed(0.1).range(0.5..=19.5).fixed_decimals(1).suffix(" s"));
-                                ui.add(egui::DragValue::new(&mut self.s.over_load_percent[i]).speed(0.5).range(10.0..=100.0).fixed_decimals(0).suffix(" %"));
-                                ui.end_row();
-                            }
-                        });
-                        ui.label(RichText::new("Drag the numbers, or double-click to type one.").small().weak());
-
-                        ui.add_space(8.0);
-                        ui.label("Travel");
-                        ui.vertical_centered(|ui| {
-                            range_gauge(ui, &mut self.gauge, &mut self.s.left_range, &mut self.s.right_range, self.s.neutral, self.live_pulse, editable);
-                        });
-                        ui.vertical_centered(|ui| {
-                            ui.horizontal(|ui| {
-                                ui.add_space((ui.available_width() - 470.0).max(0.0) / 2.0);
-                                nudge(ui, "L", &mut self.s.left_range, 1.0, 10.0, 250.0);
-                                ui.add_space(16.0);
-                                ui.strong("Center");
-                                if ui.small_button("-").clicked() {
-                                    self.s.neutral = (self.s.neutral - 1.0).max(-NEUTRAL_LIMIT);
-                                }
-                                ui.label(format!("{:+.0}", self.s.neutral));
-                                if ui.small_button("+").clicked() {
-                                    self.s.neutral = (self.s.neutral + 1.0).min(NEUTRAL_LIMIT);
-                                }
-                                if ui.small_button("Reset").clicked() {
-                                    self.s.neutral = 0.0;
-                                }
-                                ui.add_space(16.0);
-                                nudge(ui, "R", &mut self.s.right_range, 1.0, 10.0, 250.0);
-                            });
-                        });
-                        if self.travel_changed() {
-                            ui.vertical_centered(|ui| ui.colored_label(ORANGE, "Changed. Click Write to save it to the servo."));
+        group_box(ui, "Settings", Some(HELP_SETTINGS), |ui| {
+            if let Some(why) = self.disabled_reason() {
+                ui.label(RichText::new(why).italics());
+                ui.add_space(2.0);
+            }
+            ui.add_enabled_ui(editable, |ui| {
+                egui::Grid::new("settings").num_columns(2).spacing([16.0, 7.0]).show(ui, |ui| {
+                    field_label(ui, "Sensitivity", dirty.sensitivity);
+                    let text = self.s.sensitivity.map(|s| s.label()).unwrap_or("unknown (custom firmware)");
+                    egui::ComboBox::from_id_salt("sensitivity").selected_text(text).show_ui(ui, |ui| {
+                        for s in Sensitivity::ALL {
+                            ui.selectable_value(&mut self.s.sensitivity, Some(s), s.label());
                         }
-                        ui.vertical_centered(|ui| ui.label(RichText::new("Drag the round handles, or use the buttons. The needle shows the pulse the programmer is driving now. The scale is a visual aid.").small().weak()));
                     });
-                });
+                    ui.end_row();
 
-                // current indication (the stock window's panel: voltage, current, power, peaks)
-                ui.group(|ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label("Current indication");
-                    let t = self.tele;
-                    ui.horizontal(|ui| {
-                        ammeter(ui, t.map(|t| t.current_a).unwrap_or(0.0));
-                        ui.vertical(|ui| {
-                            egui::Grid::new("current").num_columns(2).spacing([20.0, 5.0]).show(ui, |ui| {
-                                ui.label("Output");
-                                ui.horizontal(|ui| {
-                                    let (dot, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                                    let good = t.is_some_and(|t| t.power_good);
-                                    ui.painter().circle_filled(dot.center(), 5.0, if good { Color32::from_rgb(173, 255, 47) } else { Color32::from_gray(120) });
-                                    ui.strong(match t {
-                                        Some(t) => format!("{:.1} V", t.voltage_v),
-                                        None => "-".into(),
-                                    });
-                                });
-                                ui.end_row();
-                                ui.label("Current");
-                                ui.strong(t.map(|t| format!("{:.2} A", t.current_a)).unwrap_or_else(|| "-".into()));
-                                ui.end_row();
-                                ui.label("Power");
-                                ui.strong(t.map(|t| format!("{:.1} W", t.power_w())).unwrap_or_else(|| "-".into()));
-                                ui.end_row();
-                                ui.label("Peak current");
-                                ui.label(format!("{:.1} A", self.peaks.peak_current_a));
-                                ui.end_row();
-                                ui.label("Peak power");
-                                ui.label(format!("{:.1} W", self.peaks.peak_power_w));
-                                ui.end_row();
-                            });
-                            if ui.small_button("Reset peaks").clicked() {
-                                self.peaks.reset();
-                            }
-                        });
-                    });
-                });
+                    field_label(ui, "Damping factor", dirty.damping);
+                    ui.add(egui::Slider::new(&mut self.s.damping, 0.0..=255.0).fixed_decimals(0));
+                    ui.end_row();
 
-                // position
-                ui.group(|ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.strong(format!("Control: {}", self.control_text));
-                        ui.add(egui::ProgressBar::new((self.live_pulse - 500.0) / 2000.0).desired_width(220.0));
-                        ui.label(format!("Output: {:.0} us", self.live_pulse));
-                    });
-                    ui.add_enabled_ui(self.servo_present && idle, |ui| {
-                        if ui.checkbox(&mut self.position_enabled, "Take control from the joystick (this MOVES the servo)").changed() && self.position_enabled {
-                            self.pulse = pulse::NEUTRAL_US as f32;
-                            self.send(Cmd::TakeControl);
+                    field_label(ui, "PWM power", dirty.pwm_power);
+                    ui.add(egui::Slider::new(&mut self.s.pwm_power, 0.0..=100.0).fixed_decimals(1).suffix(" %"));
+                    ui.end_row();
+
+                    field_label(ui, "Inversion", dirty.inversion);
+                    ui.checkbox(&mut self.s.inversion, "On");
+                    ui.end_row();
+
+                    field_label(ui, "Soft start", dirty.soft_start);
+                    let ss_text = self.s.soft_start.map(|l| format!("Level {l}")).unwrap_or_else(|| "unknown (custom value)".into());
+                    egui::ComboBox::from_id_salt("soft_start").selected_text(ss_text).show_ui(ui, |ui| {
+                        for level in 1..=11u8 {
+                            ui.selectable_value(&mut self.s.soft_start, Some(level), format!("Level {level}"));
                         }
-                        ui.add_enabled_ui(self.position_enabled, |ui| {
-                            if ui.add(egui::Slider::new(&mut self.pulse, 500.0..=2500.0).fixed_decimals(0).suffix(" us")).changed() {
-                                self.send(Cmd::SetPulse(self.pulse.round() as i32));
+                    });
+                    ui.end_row();
+
+                    // Special signal modes: off by default, red when enabled; at most one at a time.
+                    field_label(ui, "Special signal", dirty.signal_type);
+                    ui.horizontal(|ui| {
+                        for t in [SignalType::FutabaSr, SignalType::SanwaSr, SignalType::FutabaUr] {
+                            let on = self.s.signal_type == Some(t);
+                            if red_toggle(ui, on, t.label()).clicked() {
+                                self.s.signal_type = Some(if on { SignalType::Standard } else { t });
                             }
-                            ui.horizontal(|ui| {
-                                for p in pulse::PRESETS {
-                                    if ui.button(p.to_string()).clicked() {
-                                        self.pulse = p as f32;
-                                        self.send(Cmd::SetPulse(p as i32));
-                                    }
+                        }
+                        if self.s.signal_type.is_none() {
+                            ui.label("unknown (custom value)");
+                        }
+                    });
+                    ui.end_row();
+
+                    field_label(ui, "On signal loss", dirty.lose_signal);
+                    let ls_text = self.s.lose_signal.map(|m| m.label().to_string()).unwrap_or_else(|| "unknown (custom value)".into());
+                    egui::ComboBox::from_id_salt("lose_signal").selected_text(ls_text).show_ui(ui, |ui| {
+                        for m in LoseSignal::ALL {
+                            ui.selectable_value(&mut self.s.lose_signal, Some(m), m.label());
+                        }
+                    });
+                    ui.end_row();
+
+                    field_label(ui, "Startup beep", dirty.startup_beep);
+                    if red_toggle(ui, self.s.startup_beep, if self.s.startup_beep { "On" } else { "Off" }).clicked() {
+                        self.s.startup_beep = !self.s.startup_beep;
+                    }
+                    ui.end_row();
+                });
+            });
+        });
+
+        group_box(ui, "Over load protection", Some(HELP_OVERLOAD), |ui| {
+            ui.add_enabled_ui(editable, |ui| {
+                egui::Grid::new("overload").num_columns(3).spacing([24.0, 6.0]).show(ui, |ui| {
+                    ui.label("");
+                    ui.label(RichText::new("Time").strong());
+                    ui.label(RichText::new("Power limit").strong());
+                    ui.end_row();
+                    for i in 0..3 {
+                        field_label(ui, &format!("Level {}", i + 1), dirty.ol_seconds[i] || dirty.ol_percent[i]);
+                        ui.add(egui::DragValue::new(&mut self.s.over_load_seconds[i]).speed(0.1).range(0.5..=19.5).fixed_decimals(1).suffix(" s"));
+                        ui.add(egui::DragValue::new(&mut self.s.over_load_percent[i]).speed(0.5).range(10.0..=100.0).fixed_decimals(0).suffix(" %"));
+                        ui.end_row();
+                    }
+                });
+            });
+        });
+
+    }
+
+    // ---- right column: travel, position, current ------------------------------------------------------------
+    fn monitor_column(&mut self, ui: &mut egui::Ui, editable: bool, dirty: Dirty) {
+        group_box(ui, "Travel", Some(HELP_TRAVEL), |ui| {
+            ui.vertical_centered(|ui| {
+                range_gauge(ui, &mut self.gauge, &mut self.s.left_range, &mut self.s.right_range, self.s.neutral, self.live_pulse, editable);
+            });
+            ui.add_enabled_ui(editable, |ui| {
+                ui.horizontal(|ui| {
+                    field_label(ui, "Left range", dirty.left);
+                    step_value(ui, &mut self.s.left_range, 10.0, 250.0, false);
+                    ui.add_space(24.0);
+                    field_label(ui, "Right range", dirty.right);
+                    step_value(ui, &mut self.s.right_range, 10.0, 250.0, false);
+                });
+                ui.horizontal(|ui| {
+                    field_label(ui, "Center offset", dirty.neutral);
+                    step_value(ui, &mut self.s.neutral, -NEUTRAL_LIMIT, NEUTRAL_LIMIT, true);
+                    if ui.button("Reset").clicked() {
+                        self.s.neutral = 0.0;
+                    }
+                });
+            });
+        });
+
+        group_box(ui, "Position control", Some(HELP_POSITION), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Controlled by");
+                ui.strong(&self.control_text);
+                ui.add_space(14.0);
+                ui.label("Output pulse");
+                ui.add(egui::ProgressBar::new((self.live_pulse - 500.0) / 2000.0).corner_radius(egui::CornerRadius::ZERO).desired_width(110.0));
+                ui.label(format!("{:.0} us", self.live_pulse));
+            });
+            ui.add_space(4.0);
+            ui.add_enabled_ui(self.servo_present && !self.flashing && self.confirm.is_none() && self.picker.is_none(), |ui| {
+                if ui.checkbox(&mut self.position_enabled, "Take control from the joystick (this MOVES the servo)").changed() && self.position_enabled {
+                    self.pulse = pulse::NEUTRAL_US as f32;
+                    self.send(Cmd::TakeControl);
+                }
+                ui.add_enabled_ui(self.position_enabled, |ui| {
+                    egui::Grid::new("position").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+                        ui.label("Pulse");
+                        if ui.add(egui::Slider::new(&mut self.pulse, 500.0..=2500.0).fixed_decimals(0).suffix(" us")).changed() {
+                            self.send(Cmd::SetPulse(self.pulse.round() as i32));
+                        }
+                        ui.end_row();
+                        ui.label("Presets (us)");
+                        ui.horizontal(|ui| {
+                            for p in pulse::PRESETS {
+                                if ui.button(p.to_string()).clicked() {
+                                    self.pulse = p as f32;
+                                    self.send(Cmd::SetPulse(p as i32));
                                 }
-                            });
+                            }
                         });
+                        ui.end_row();
                         // Mode (0xA9): Manual, or Auto Level 1..8 = the programmer sweeps the servo by itself.
-                        ui.add_enabled_ui(self.position_enabled, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label("Mode");
-                                let text = if self.mode == 0 { "Manual".to_string() } else { format!("Auto Level {}", self.mode) };
-                                let before = self.mode;
-                                egui::ComboBox::from_id_salt("mode").selected_text(text).show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut self.mode, 0, "Manual");
-                                    for l in 1..=8u8 {
-                                        ui.selectable_value(&mut self.mode, l, format!("Auto Level {l}"));
-                                    }
-                                });
-                                if self.mode != before {
-                                    self.send(Cmd::SetMode(self.mode));
-                                }
-                                if self.mode != 0 {
-                                    ui.colored_label(egui::Color32::from_rgb(200, 40, 40), "sweeping - this MOVES the servo");
+                        ui.label("Mode");
+                        ui.horizontal(|ui| {
+                            let text = if self.mode == 0 { "Manual".to_string() } else { format!("Auto Level {}", self.mode) };
+                            let before = self.mode;
+                            egui::ComboBox::from_id_salt("mode").selected_text(text).show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.mode, 0, "Manual");
+                                for l in 1..=8u8 {
+                                    ui.selectable_value(&mut self.mode, l, format!("Auto Level {l}"));
                                 }
                             });
+                            if self.mode != before {
+                                self.send(Cmd::SetMode(self.mode));
+                            }
+                            if self.mode != 0 {
+                                ui.colored_label(danger_text(ui.visuals().dark_mode), "Sweeping: this MOVES the servo");
+                            }
                         });
-                    });
-                });
-
-                // log
-                ui.group(|ui| {
-                    ui.set_width(ui.available_width());
-                    egui::ScrollArea::vertical().id_salt("log").max_height(150.0).stick_to_bottom(true).show(ui, |ui| {
-                        for line in &self.log {
-                            ui.monospace(line);
-                        }
+                        ui.end_row();
                     });
                 });
             });
         });
 
-        // ---- confirmation box -------------------------------------------------------------------------------
+        group_box(ui, "Current indication", Some(HELP_CURRENT), |ui| {
+            let t = self.tele;
+            egui::Grid::new("current").num_columns(4).spacing([22.0, 5.0]).show(ui, |ui| {
+                ui.label("Output voltage");
+                ui.strong(t.map(|t| format!("{:.1} V", t.voltage_v)).unwrap_or_else(|| "-".into()));
+                ui.label("Peak current");
+                ui.label(format!("{:.1} A", self.peaks.peak_current_a));
+                ui.end_row();
+                ui.label("Current");
+                ui.strong(t.map(|t| format!("{:.2} A", t.current_a)).unwrap_or_else(|| "-".into()));
+                ui.label("Peak power");
+                ui.label(format!("{:.1} W", self.peaks.peak_power_w));
+                ui.end_row();
+                ui.label("Power");
+                ui.strong(t.map(|t| format!("{:.1} W", t.power_w())).unwrap_or_else(|| "-".into()));
+                ui.label("Power good");
+                ui.strong(match t {
+                    Some(t) if t.power_good => "Yes",
+                    Some(_) => "No",
+                    None => "-",
+                });
+                ui.end_row();
+            });
+            ui.add_space(4.0);
+            current_bar(ui, t.map(|t| t.current_a).unwrap_or(0.0));
+            if ui.small_button("Reset peaks").clicked() {
+                self.peaks.reset();
+            }
+        });
+    }
+
+    /// Opens the "which firmware?" window.
+    fn open_picker(&mut self, recover: bool) {
+        self.picker = Some(Picker { recover, selected: None });
+    }
+
+    fn picker_window(&mut self, ctx: &egui::Context) {
+        enum Choice {
+            Cancel,
+            File,
+            Continue,
+        }
+        let Some((recover, mut selected)) = self.picker.as_ref().map(|p| (p.recover, p.selected)) else { return };
+        let servo_model = self.block.as_ref().map(|b| b.model()).unwrap_or_default();
+        // A normal flash only offers the firmware for the connected servo. Recover cannot read the servo's model, so it
+        // offers all of them and says so.
+        let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model)).collect();
+        let mut choice = None;
+        egui::Window::new(if recover { "Recover servo" } else { "Flash firmware" }).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.set_max_width(460.0);
+            if recover {
+                ui.label("The servo does not answer, so its model cannot be read. Pick the firmware that matches your servo, or choose a file.");
+            } else if entries.is_empty() {
+                let what = if servo_model.is_empty() { "this servo".to_string() } else { servo_model.clone() };
+                ui.label(format!("There is no built-in firmware for {what}. Choose a file."));
+            } else {
+                ui.label(format!("Built-in firmware for {servo_model}:"));
+            }
+            ui.add_space(4.0);
+            for &i in &entries {
+                let f = &STOCK_FIRMWARE[i];
+                let tag = self.stock_tags[i].as_deref().map(|t| format!("   (tag {t})")).unwrap_or_default();
+                let name = if recover { f.title() } else { f.mode.to_string() };
+                ui.radio_value(&mut selected, Some(i), format!("{name}{tag}"));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    choice = Some(Choice::Cancel);
+                }
+                if ui.button("Choose a file...").clicked() {
+                    choice = Some(Choice::File);
+                }
+                if ui.add_enabled(selected.is_some(), Button::new(RichText::new("Continue").strong())).clicked() {
+                    choice = Some(Choice::Continue);
+                }
+            });
+        });
+        if let Some(p) = self.picker.as_mut() {
+            p.selected = selected;
+        }
+        match choice {
+            Some(Choice::Cancel) => self.picker = None,
+            Some(Choice::File) => {
+                self.picker = None;
+                self.start_flash(recover);
+            }
+            Some(Choice::Continue) => {
+                let Some(i) = selected else { return };
+                self.picker = None;
+                let f = &STOCK_FIRMWARE[i];
+                match f.load() {
+                    Ok(image) => {
+                        let tag = self.stock_tags[i].as_deref().map(|t| format!(", tag {t}")).unwrap_or_default();
+                        self.confirm_flash(image, format!("Built-in firmware: {}{tag}", f.title()), recover);
+                    }
+                    Err(e) => {
+                        self.status = format!("The built-in firmware could not be read: {e}");
+                        self.log(self.status.clone());
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn confirm_window(&mut self, ctx: &egui::Context) {
         if let Some(c) = &self.confirm {
             let (title, message, button) = (c.title.clone(), c.message.clone(), c.button.clone());
             let mut decision: Option<bool> = None;
@@ -709,22 +965,227 @@ impl eframe::App for App {
     }
 }
 
-/// `L [-] 250 [+]`
-fn nudge(ui: &mut egui::Ui, label: &str, value: &mut f32, step: f32, min: f32, max: f32) {
-    ui.strong(label);
-    if ui.small_button("-").clicked() {
-        *value = (*value - step).max(min);
+impl eframe::App for App {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        theme::clear_color(visuals)
     }
-    ui.label(format!("{:.0}", *value));
-    if ui.small_button("+").clicked() {
-        *value = (*value + step).min(max);
+
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.ui(ctx);
     }
+}
+
+impl App {
+    /// One frame of the whole window. (A plain method, so tests can drive the real layout.)
+    fn ui(&mut self, ctx: &egui::Context) {
+        self.handle_events();
+        // The picker belongs to a state (servo present / programmer connected): close it if that went away.
+        if self.picker.as_ref().is_some_and(|p| (p.recover && !self.connected) || (!p.recover && !self.servo_present)) {
+            self.picker = None;
+        }
+        let idle = !self.flashing && self.confirm.is_none() && self.picker.is_none();
+        let editable = self.servo_present && idle;
+        let dirty = self.dirty();
+
+        self.menu_bar(ctx, idle);
+        self.toolbar(ctx, idle);
+        self.status_bar(ctx);
+        self.log_panel(ctx);
+
+        egui::SidePanel::left("settings_column").resizable(false).exact_width(452.0).show(ctx, |ui| {
+            egui::ScrollArea::vertical().id_salt("left").auto_shrink([false, false]).show(ui, |ui| self.settings_column(ui, editable, dirty));
+        });
+        egui::CentralPanel::default().show(ctx, |ui| {
+            egui::ScrollArea::vertical().id_salt("right").auto_shrink([false, false]).show(ui, |ui| self.monitor_column(ui, editable, dirty));
+        });
+
+        self.picker_window(ctx);
+        self.confirm_window(ctx);
+    }
+}
+
+/// `[ value ] [-] [+]`: a number you can drag or type, with single-step buttons.
+fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bool) {
+    ui.horizontal(|ui| {
+        let mut drag = egui::DragValue::new(value).range(min..=max).speed(1.0).fixed_decimals(0);
+        if signed {
+            drag = drag.custom_formatter(|v, _| format!("{v:+.0}")).custom_parser(|s| s.trim().parse::<f64>().ok());
+        }
+        ui.add(drag);
+        if ui.small_button("-").clicked() {
+            *value = (*value - 1.0).max(min);
+        }
+        if ui.small_button("+").clicked() {
+            *value = (*value + 1.0).min(max);
+        }
+    });
 }
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([860.0, 900.0]).with_min_inner_size([560.0, 480.0]).with_title("Axon Programmer"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([990.0, 850.0]).with_min_inner_size([900.0, 560.0]).with_title("Axon Programmer"),
+        persist_window: false,
         ..Default::default()
     };
-    eframe::run_native("Axon Programmer", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native(
+        "Axon Programmer",
+        options,
+        Box::new(|cc| {
+            theme::apply(&cc.egui_ctx);
+            Ok(Box::new(App::new(&cc.egui_ctx)))
+        }),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::kittest::Queryable;
+    use egui_kittest::Harness;
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+
+    /// Runs the whole real window against the simulated programmer until the servo's settings have been read.
+    fn connected_window() -> (Harness<'static>, Rc<RefCell<Option<App>>>) {
+        let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
+        let shared = app.clone();
+        let mut harness = Harness::builder().with_size(egui::vec2(990.0, 850.0)).build(move |ctx| {
+            let mut slot = shared.borrow_mut();
+            let app = slot.get_or_insert_with(|| {
+                theme::apply(ctx);
+                let a = App::new(ctx);
+                a.send(Cmd::Connect { simulator: true });
+                a
+            });
+            app.ui(ctx);
+        });
+        for _ in 0..400 {
+            harness.step();
+            if app.borrow().as_ref().is_some_and(|a| a.block.is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.borrow().as_ref().is_some_and(|a| a.block.is_some()), "the simulated servo was never read");
+        (harness, app)
+    }
+
+    /// At the default window width the toolbar must not wrap onto a second row.
+    #[test]
+    fn toolbar_fits_on_one_row_at_the_default_width() {
+        let (harness, _app) = connected_window();
+        let top = |label: &str| harness.get_by_label(label).raw_bounds().expect("button has bounds").y0;
+        let first = top("Disconnect");
+        for label in ["Read from servo", "Write to servo", "Revert changes", "Flash firmware...", "Recover servo..."] {
+            assert!((top(label) - first).abs() < 2.0, "{label} wrapped onto another row");
+        }
+    }
+
+    /// The appearance choice lives in the menu bar, on the same row as File, not in the toolbar below it.
+    #[test]
+    fn the_ui_menu_sits_in_the_menu_bar_next_to_file() {
+        let (harness, _app) = connected_window();
+        let top = |label: &str| harness.get_by_label(label).raw_bounds().expect("has bounds").y0;
+        assert!((top("UI") - top("File")).abs() < 2.0, "UI is not on the same row as File");
+        assert!(top("UI") + 10.0 < top("Disconnect"), "UI should be above the toolbar buttons");
+    }
+
+    /// The logo is on the menu row, at the right-hand end, and does not overlap any menu.
+    #[test]
+    fn the_logo_sits_at_the_end_of_the_menu_bar_out_of_the_way() {
+        let (harness, _app) = connected_window();
+        let logo = harness.get_by_label("Quantum Robotics logo").raw_bounds().expect("logo has bounds");
+        let file = harness.get_by_label("File").raw_bounds().expect("File has bounds");
+        let ui_menu = harness.get_by_label("UI").raw_bounds().expect("UI has bounds");
+        let toolbar = harness.get_by_label("Disconnect").raw_bounds().expect("toolbar has bounds");
+        assert!((logo.y0 - file.y0).abs() < 8.0 && logo.y1 < toolbar.y0, "logo is not on the menu row");
+        assert!(logo.x0 > ui_menu.x1 + 50.0, "logo overlaps the menus");
+        assert!(logo.x1 > 990.0 - 40.0, "logo is not at the right-hand end");
+        assert!(logo.y1 - logo.y0 <= 22.0, "logo is too tall for the menu bar");
+    }
+
+    /// A normal flash offers only the built-in firmware that fits the connected servo (the simulated one is a MAXMK2).
+    #[test]
+    fn flash_offers_only_the_firmware_for_the_connected_servo() {
+        let (mut harness, app) = connected_window();
+        harness.get_by_label("Flash firmware...").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().picker.is_some(), "the picker did not open");
+        assert!(harness.query_by_label_contains("Built-in firmware for MAXMK2").is_some());
+        assert!(harness.query_by_label_contains("Servo Mode   (tag ASSV32 07/07/25)").is_some());
+        assert!(harness.query_by_label_contains("CR Mode   (tag ASSV34 08/06/25)").is_some());
+        assert!(harness.query_by_label_contains("MINI").is_none(), "MINI firmware must not be offered for a MAX servo");
+        assert!(harness.get_by_label("Continue").is_disabled(), "nothing is chosen yet, so Continue must be disabled");
+    }
+
+    /// Recover cannot read the servo's model, so it offers every built-in firmware and says so.
+    #[test]
+    fn recover_offers_all_built_in_firmware() {
+        let (mut harness, _app) = connected_window();
+        harness.get_by_label("Recover servo...").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("cannot be read").is_some());
+        for title in ["MAX MK2, Servo Mode", "MAX MK2, CR Mode", "MINI MK2, Servo Mode", "MINI MK2, CR Mode"] {
+            assert!(harness.query_by_label_contains(title).is_some(), "{title} is not offered");
+        }
+    }
+
+    /// Cancel closes the picker and changes nothing.
+    #[test]
+    fn cancelling_the_picker_changes_nothing() {
+        let (mut harness, app) = connected_window();
+        harness.get_by_label("Flash firmware...").click();
+        harness.run();
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        let app = app.borrow();
+        let app = app.as_ref().unwrap();
+        assert!(app.picker.is_none() && app.confirm.is_none() && !app.flashing);
+    }
+
+    /// The whole path: pick a built-in firmware, read the confirmation, flash it to the simulated servo until Done.
+    #[test]
+    fn a_built_in_firmware_flashes_to_the_simulated_servo() {
+        let (mut harness, app) = connected_window();
+        harness.get_by_label("Flash firmware...").click();
+        harness.run();
+        harness.get_by_label_contains("Servo Mode").click();
+        harness.run();
+        harness.get_by_label("Continue").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().picker.is_none());
+        assert!(harness.query_by_label_contains("Built-in firmware: MAX MK2, Servo Mode, tag ASSV32 07/07/25").is_some(), "the confirmation does not name the firmware");
+        assert!(!app.borrow().as_ref().unwrap().flashing, "nothing may flash before the user confirms");
+
+        harness.get_by_label("Flash").click();
+        let mut phase = String::new();
+        for _ in 0..3000 {
+            harness.step();
+            phase = app.borrow().as_ref().unwrap().flash_phase.clone();
+            if phase == "Done" || phase == "Failed" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let status = app.borrow().as_ref().unwrap().status.clone();
+        assert_eq!(phase, "Done", "the flash did not finish: {status}");
+    }
+
+    #[test]
+    fn every_help_icon_shows_its_text_in_the_real_window() {
+        let (mut harness, _app) = connected_window();
+        for (title, words) in [
+            ("Settings", "marks a setting you changed"),
+            ("Over load protection", "double-click it to type one"),
+            ("Travel", "Drag the round handles"),
+            ("Position control", "Take control hands the servo"),
+            ("Current indication", "The bar shows the current"),
+        ] {
+            assert!(harness.query_by_label_contains(words).is_none(), "{title}: text visible before hovering");
+            harness.get_by_label(&format!("Help: {title}")).hover();
+            for _ in 0..12 {
+                harness.step();
+            }
+            assert!(harness.query_by_label_contains(words).is_some(), "{title}: the ? did not show its text on hover");
+        }
+    }
 }

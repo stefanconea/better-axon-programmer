@@ -151,14 +151,28 @@ and back; checksums `B9` and `BA`). It starts 130 ms after the read it follows (
 and the next read, 330 ms later, already returns the new value. The HID layer's P2 (the byte count, `2C`) is dropped on
 the wire. Not seen yet: the `0x5A` frame, and what the programmer sends to enter the bootloader for a firmware update.
 
-**During a firmware update the wire runs at 115200 baud** (watched with the edge sniffer while `axon-cli flash` flashed the stock
-MAXMK2 Servo Mode image on the real servo; the whole update, 13 erased pages and 398 records, took 4 s). The dominant bit
-time during the update is 8.7 us (5202 pulses of 9 us, 1101 of 8 us), twice the 17.4 us of the application's 57600 baud. The
-update is a long run of frames about 2 ms (about 21 bytes) apart by 11 ms, carrying what looks like the AES-encrypted data of the
-HID update frames (high-entropy bytes). The edge sniffer could not decode them: it lost 29494 of about 61000 edges (the ESP32's
-USB output cannot keep up with the update's edge rate) and a 1-2 us timing jitter is too large at 8.7 us bits. A clean capture
-needs the ESP32's hardware UART at 115200 baud (sniffer_uart with BAUD set to 115200). The `0x80` enter frame and the
-challenge exchange have therefore not been read on the wire yet.
+**Firmware update on the wire** (watched twice with `axon-cli flash` flashing the stock MAXMK2 Servo Mode image on a real servo; the
+second time on the ESP32's hardware UART, `docs/captures/servo-wire-bootloader.txt`; the whole update takes 3 to 4 s and the servo
+restarted with the same firmware):
+
+- **Entry is not a serial command.** Nothing is sent at 57600 baud first. In the edge capture the pulse train stops, the signal wire
+  is held **LOW for about 204 ms**, then goes high; about 1 ms later the bootloader's traffic begins. (Probably the servo is
+  held in reset or power-cycled with that condition; not measured.)
+- **The bootloader speaks 115200 baud 8N1** (bit time 8.7 us), twice the application's speed, with **no header and no checksum
+  bytes**: the wire carries exactly the payload of the HID update frames in section 6.
+  - ENTER (HID `04 80 04 01 02 03 04`): host `01 02 03 04`, servo `56 30 2E 33 08 22` ("V0.3", bootloader id `0822`).
+  - CHALLENGE (HID `04 81 16 <22 bytes>`): host the 22 random bytes, servo 22 bytes. The servo's 22 bytes begin
+    `F0 9D B4 CB E2 F9 A6 BD D4 EB 98 AF C6 DD F4 A1 B8 CF E6 FD AA C1`, the same device stream as in the HID capture, which
+    is why the session key (`challenge XOR stream`) is derived the same way.
+  - ERASE and DATA (HID `04 82 16 <22 bytes>`): host the 22 encrypted bytes (HID frame bytes 3 to 24), servo **one ack byte**:
+    `0x55` for an erase, the record's checksum for a record. Erase frames start with `45` and records with `75`: the plain
+    markers `0A` and `3A` XOR the first key byte `4F`. 411 frames (13 erases + 398 records) took 2.65 s, about 6.4 ms each.
+  - FINISH (HID `04 83 ...`): not isolated in the capture.
+- **After the update** the servo restarts; the application's identity polls (57600 baud, `FF FF 01 04 8A 00 04 6C`) were back
+  about 3.5 s after the last bootloader frame.
+
+An edge-timing capture (the first attempt) could not decode this: it lost 29494 of about 61000 edges at this rate, and a 1-2 us
+interrupt jitter is too large at 8.7 us bits. The ESP32 sketch with two hardware UARTs (57600 and 115200 on the same pin) can.
 
 ### 3.3 Start-up handshake
 

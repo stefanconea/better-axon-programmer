@@ -174,6 +174,34 @@ restarted with the same firmware):
 An edge-timing capture (the first attempt) could not decode this: it lost 29494 of about 61000 edges at this rate, and a 1-2 us
 interrupt jitter is too large at 8.7 us bits. The ESP32 sketch with two hardware UARTs (57600 and 115200 on the same pin) can.
 
+### 3.2c The wire to a v1 servo (watched with an ESP32-S2 on the signal line of the v1 programmer)
+
+The v1 programmer talks to an Axon v1 servo with **the same frame format as the MK2 wire (section 3.2b), only slower and at 5 V**:
+**about 9600 baud 8N1**, idle high, **5 V logic** (measured on the real line; the sniffer needed a 10k / 20k divider). The frame is
+`FF FF <id> <len> <body ...> <checksum>`, `id` = `01`, `len` counts everything after it including the checksum, checksum = NOT of the
+low byte of `id + len + body`. A request body is `<cmd> <P1> [P2 | data]`, a reply body is `<status> [data]`.
+
+Recorded in `docs/captures/servo-wire-v1.txt` (edges decoded offline at 9600 baud; every frame's checksum is valid):
+
+| what | wire request | wire reply |
+|---|---|---|
+| identity | `FF FF 01 04 8A 00 04 6C` | `FF FF 01 06 00 03 21 01 08 CB` |
+| read, first chunk (HID `04 cd 00 00 3b`) | `FF FF 01 04 CD 00 3B F2` | `FF FF 01 3D 00 <59 bytes> <chk>` |
+| read, second chunk (HID `04 cd 00 3b 24`) | `FF FF 01 04 CD 3B 24 CE` | `FF FF 01 26 00 <36 bytes> <chk>` |
+| write, first chunk (HID `04 cb 00 00 3b <59 bytes>`) | `FF FF 01 3E CB 00 <59 bytes> <chk>` | none |
+| write, second chunk (HID `04 cb 00 3b 24 <36 bytes>`) | `FF FF 01 27 CB 3B <36 bytes> <chk>` | none |
+
+- Reply timing: the servo starts its reply about 1.2 ms after the request ends. Identity polls come every 1.24 s (the app's pace).
+- A write has **no reply frame** (as on the MK2 wire); the next read shows the new value. The count byte of the HID frame (`3B`, `24`)
+  does not go on the wire for a write: the length says it. For a read the two parameters are the offset and the count.
+- The captured write changed Sensitivity: the byte at address 0x0C went `40` (Low) to `10` (Ultra High), and the read after it
+  showed `10`, which matches the Sensitivity encoding in the "v1 servos" table below (`(position + 1) << 4`).
+- So an MK2 and a v1 servo differ on the wire only in **speed (57600 vs 9600 baud)** and **voltage (3.3 V vs 5 V)**; the framing,
+  the checksum and the command codes (`8A`, `CD`, `CB`) are the same. The v1 programmer's HID layer adds the chunking (59 + 36 bytes).
+- Capturing note: the ESP32's hardware UART drops the long low pulse of a `00` byte at this speed (zero bytes went missing from
+  long frames); recording edges and decoding them offline does not.
+- Not seen: a v1 firmware update (`.sfw`), and how the v1 bootloader is entered.
+
 ### 3.3 Start-up handshake
 
 The stock program starts with `04 91` (reply `04 01 00 00 00 22 ...`) and `04 b0 00 01` (reply `04 01 00 00 b0 ...`) before

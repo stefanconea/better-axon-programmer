@@ -495,3 +495,44 @@ fn every_agfrc_setting_lives_in_the_24_written_bytes() {
     let out = s.apply(&b, &base);
     assert_eq!(out.bytes()[AGF_WRITE_SIZE..], b.bytes()[AGF_WRITE_SIZE..], "nothing past byte 0x17 changes");
 }
+
+// ---- the v1 servo wire (docs/captures/servo-wire-v1.txt: edges decoded at 9600 baud) -----------------------------
+
+fn wire_frames() -> Vec<Vec<u8>> {
+    include_str!("../../../docs/captures/servo-wire-v1.txt")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#') && !l.trim().is_empty())
+        .map(|l| from_hex(l.split_whitespace().nth(2).unwrap()).unwrap())
+        .collect()
+}
+
+fn checksum_ok(f: &[u8]) -> bool {
+    // FF FF <id> <len> <body...> <chk>: chk = NOT(id + len + body), len counts the body and the checksum
+    let (id, len) = (f[2], f[3] as usize);
+    f.len() == 4 + len && !(id.wrapping_add(f[3]).wrapping_add(f[4..f.len() - 1].iter().fold(0u8, |a, &b| a.wrapping_add(b)))) == f[f.len() - 1]
+}
+
+#[test]
+fn the_v1_wire_capture_is_well_formed_and_the_write_changes_only_sensitivity() {
+    let frames = wire_frames();
+    assert!(frames.iter().all(|f| f[..2] == [0xFF, 0xFF] && f[2] == 0x01 && checksum_ok(f)), "every frame has a valid checksum");
+
+    // a read: chunk 1 (len 0x3D, 59 bytes after the status) + chunk 2 (len 0x26, 36 bytes)
+    let r1 = frames.iter().find(|f| f[3] == 0x3D && f[4] == 0x00).unwrap();
+    let r2 = frames.iter().find(|f| f[3] == 0x26 && f[4] == 0x00).unwrap();
+    let read = V1Block::new(&[&r1[5..5 + 0x3B], &r2[5..5 + 0x24]].concat()).unwrap();
+    assert_eq!(read.sensitivity(), V1Sensitivity::Low, "the servo read Low (0x40) before the write");
+
+    // the write: chunk 1 (cmd CB, offset 00, 59 bytes) + chunk 2 (cmd CB, offset 3B, 36 bytes), no reply frame
+    let w1 = frames.iter().find(|f| f[4] == 0xCB && f[5] == 0x00).unwrap();
+    let w2 = frames.iter().find(|f| f[4] == 0xCB && f[5] == 0x3B).unwrap();
+    assert_eq!((w1[3], w2[3]), (0x3E, 0x27), "length = cmd + offset + data + checksum");
+    let written = V1Block::new(&[&w1[6..6 + 0x3B], &w2[6..6 + 0x24]].concat()).unwrap();
+    assert_eq!(written.sensitivity(), V1Sensitivity::UltraHigh);
+    let changed: Vec<usize> = (0..BLOCK_SIZE).filter(|&i| written.bytes()[i] != read.bytes()[i]).collect();
+    assert_eq!(changed, vec![SENSITIVITY_ADDR], "only the Sensitivity byte differs from what was read");
+
+    // and our own write frames carry the same data and the same layout, apart from the HID header
+    let ours = write_frame(0x00, &written.bytes()[..0x3B]).unwrap();
+    assert_eq!(ours[5..5 + 0x3B], w1[6..6 + 0x3B]);
+}

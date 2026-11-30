@@ -202,6 +202,19 @@ Recorded in `docs/captures/servo-wire-v1.txt` (edges decoded offline at 9600 bau
   long frames); recording edges and decoding them offline does not.
 - Not seen: a v1 firmware update (`.sfw`), and how the v1 bootloader is entered.
 
+### 3.2d A firmware update on the v1 servo wire (watched with the ESP32-S2)
+
+The v1 servo's bootloader speaks **the same protocol as the MK2's**, at **115200 baud 8N1** (the line is still 5 V), recorded in
+`docs/captures/servo-wire-v1-bootloader.txt` while the stock v1 software (v1.0.5) flashed a real v1 servo (5.3 s, 448 lines):
+
+- Enter: the host sends `01 02 03 04`, the servo answers `56 30 2e 33 08 01` ("V0.3" and `0x0801`; an MK2 sends `0x0822` there). It follows
+  the last 9600-baud identity poll by about 0.3 s. How the bootloader is entered (the MK2 needs the line held low for about 204 ms) was not
+  isolated in this capture.
+- Then a 22-byte challenge and a 22-byte device stream, 13 erase frames (each acknowledged with `55`), and the record frames (23 bytes
+  with the ack, 388 of them), like the MK2 update. The frame contents are encrypted; the first byte of a frame differs from the MK2
+  capture (erase `59` instead of `45`, record `69` instead of `75`).
+- So a home-made programmer needs two speeds for a v1 servo: 9600 baud for the application protocol (3.2c), 115200 baud for the bootloader.
+
 ### 3.3 Start-up handshake
 
 The stock program starts with `04 91` (reply `04 01 00 00 00 22 ...`) and `04 b0 00 01` (reply `04 01 00 00 b0 ...`) before

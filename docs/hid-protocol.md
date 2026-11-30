@@ -208,8 +208,11 @@ The v1 servo's bootloader speaks **the same protocol as the MK2's**, at **115200
 `docs/captures/servo-wire-v1-bootloader.txt` while the stock v1 software (v1.0.5) flashed a real v1 servo (5.3 s, 448 lines):
 
 - Enter: the host sends `01 02 03 04`, the servo answers `56 30 2e 33 08 01` ("V0.3" and `0x0801`; an MK2 sends `0x0822` there). It follows
-  the last 9600-baud identity poll by about 0.3 s. How the bootloader is entered (the MK2 needs the line held low for about 204 ms) was not
-  isolated in this capture.
+  the last 9600-baud identity poll by about 0.1 s. **Entry**, from the edge log of two updates (`docs/captures/servo-wire-v1-entry.txt`):
+  in normal operation the stock v1 software polls the identity about every 317 ms (a ~20 ms request/reply burst) and the programmer holds the
+  line **low for about 286 ms** between polls. To enter the bootloader the line goes low once more, but this time it is released early:
+  **83 ms low** in one capture, **130 ms** in the other, then about 20 ms of high, then `01 02 03 04` at 115200 baud. So the servo reacts to
+  a low of at least ~80 ms (the MK2: about 204 ms) and no serial command is needed. The exact minimum was not measured.
 - Then a 22-byte challenge and a 22-byte device stream, 13 erase frames (each acknowledged with `55`), and the record frames (23 bytes
   with the ack, 388 of them), like the MK2 update. The frame contents are encrypted; the first byte of a frame differs from the MK2
   capture (erase `59` instead of `45`, record `69` instead of `75`).

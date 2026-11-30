@@ -1,0 +1,17 @@
+# How the v1 bootloader is entered, from ESP32-S2 edge logs (5 V line through a 10k/20k divider) while the stock v1 software started a
+# firmware update. Times in ms relative to the bootloader reply (V0.3). Pulses are the line level, not bytes.
+#
+# capture 2 (v1-entry-edges, this repo's second run):
+#   -3092.8   identity poll burst (66 edges, 20.4 ms, 9600 baud)
+#   -3067     line LOW 286 ms (the programmer's normal low between polls)
+#   -2775.8   identity poll burst
+#   -2750     line LOW 286 ms
+#   -2459.8   identity poll burst
+#   -2434     line LOW 286 ms
+#   -2142.8   identity poll burst
+#   -2117.0   line LOW 83.3 ms   <- entry: released early
+#   -2033.7   release, a few edges (the first 115200 byte, read as ff)
+#   -2013.7   01 02 03 04 (115200 baud) and the reply 56 30 2e 33 08 01, 1.07 ms
+#   -0.7      the 22-byte challenge and device stream, 2 s later (the software waits before it sends the data)
+#
+# capture 1 (first update): same shape, the low before the entry lasted 130.3 ms, then 20.0 ms high, then the handshake.

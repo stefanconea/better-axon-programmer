@@ -141,10 +141,15 @@ Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
   protection), right column (Travel, Position control, Current indication), log, status bar. `Dirty` marks, per field,
   what differs from the servo's last-read values (the `*` next to a label and the count on the Write button); Write is
   disabled when nothing changed. `Cmd` enum (sent to the worker thread) and results channel.
-- `theme.rs` — the look: flat, light, square-cornered classic-tool style, no animation, always-visible scroll bars, and
+- `theme.rs` — the look: flat, square-cornered classic-tool style in a light and a dark variant (menu bar > UI > System /
+  Light / Dark; eframe's `persistence` feature remembers the choice and egui's memory such as the log height; the
+  window position/size is deliberately not restored), no animation, always-visible scroll bars, and
   `group_box` (a titled border like classic dialogs). No small grey hint text in the UI: pass `Some(text)` to `group_box`
   for a "?" on the border with a tooltip. The log panel has a hard minimum height (`LOG_MIN_HEIGHT`). Colour only means something: orange `*` = changed and not written, red = special or
   dangerous state (keep using `red_toggle`/`DANGER` for those).
+- GUI tests (`cargo test -p axon-gui`, `egui_kittest`, no display needed) drive the real window against the simulated
+  device: every `?` shows its text, the UI menu switches theme, the toolbar stays on one row, and a contrast test keeps
+  all text readable in both themes. Keep them passing when changing the layout or colours.
 - `worker.rs` — background thread owning the `Client<L>`; polls telemetry every 120 ms and identity every 1.2 s
   (250 ms if no servo present yet) — **this cadence is the hard safety rule above, don't make it faster**; pauses
   polling during a flash.

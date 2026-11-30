@@ -15,7 +15,7 @@ use axon_core::update::SfmFile;
 use axon_core::{ConfigBlock, ControlSource, EditableSettings, LoseSignal, Sensitivity, SignalType, Telemetry};
 use eframe::egui::{self, Align2, Button, RichText};
 use gauge::{current_bar, range_gauge, GaugeState};
-use theme::{group_box, CHANGED, DANGER};
+use theme::{changed_color, danger_text, group_box, DANGER};
 use worker::{Cmd, Event, WorkerHandle};
 
 /// The log can never be dragged smaller than this (about four lines).
@@ -111,9 +111,9 @@ struct App {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(ctx: &egui::Context) -> Self {
         Self {
-            worker: worker::spawn(cc.egui_ctx.clone()),
+            worker: worker::spawn(ctx.clone()),
             started: Instant::now(),
             simulator: true,
             sim_servo: true,
@@ -417,7 +417,7 @@ impl Dirty {
 /// A row label. A changed setting is bold, orange and ends in "*" (the colour is never the only sign).
 fn field_label(ui: &mut egui::Ui, text: &str, changed: bool) {
     if changed {
-        ui.label(RichText::new(format!("{text} *")).strong().color(CHANGED));
+        ui.label(RichText::new(format!("{text} *")).strong().color(changed_color(ui.visuals().dark_mode)));
     } else {
         ui.label(text);
     }
@@ -526,6 +526,7 @@ impl App {
                         }
                     });
                 }
+                theme::appearance_menu(ui);
             });
         });
     }
@@ -568,7 +569,7 @@ impl App {
             if self.flashing {
                 ui.add_space(2.0);
                 ui.add(egui::ProgressBar::new(self.flash_fraction).text(format!("Firmware update: {}", self.flash_phase)).desired_width(ui.available_width()));
-                ui.colored_label(DANGER, "Do not unplug the programmer or the servo, and do not let the computer sleep, until this says Done.");
+                ui.colored_label(danger_text(ui.visuals().dark_mode), "Do not unplug the programmer or the servo, and do not let the computer sleep, until this says Done.");
             }
             ui.add_space(2.0);
         });
@@ -791,7 +792,7 @@ impl App {
                                 self.send(Cmd::SetMode(self.mode));
                             }
                             if self.mode != 0 {
-                                ui.colored_label(DANGER, "Sweeping: this MOVES the servo");
+                                ui.colored_label(danger_text(ui.visuals().dark_mode), "Sweeping: this MOVES the servo");
                             }
                         });
                         ui.end_row();
@@ -865,11 +866,18 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        theme::clear_color()
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        theme::clear_color(visuals)
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.ui(ctx);
+    }
+}
+
+impl App {
+    /// One frame of the whole window. (A plain method, so tests can drive the real layout.)
+    fn ui(&mut self, ctx: &egui::Context) {
         self.handle_events();
         let idle = !self.flashing && self.confirm.is_none();
         let editable = self.servo_present && idle;
@@ -911,6 +919,7 @@ fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bo
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([990.0, 850.0]).with_min_inner_size([900.0, 560.0]).with_title("Axon Programmer"),
+        persist_window: false,
         ..Default::default()
     };
     eframe::run_native(
@@ -918,7 +927,79 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx);
-            Ok(Box::new(App::new(cc)))
+            Ok(Box::new(App::new(&cc.egui_ctx)))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::kittest::Queryable;
+    use egui_kittest::Harness;
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+
+    /// Runs the whole real window against the simulated programmer until the servo's settings have been read.
+    fn connected_window() -> (Harness<'static>, Rc<RefCell<Option<App>>>) {
+        let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
+        let shared = app.clone();
+        let mut harness = Harness::builder().with_size(egui::vec2(990.0, 850.0)).build(move |ctx| {
+            let mut slot = shared.borrow_mut();
+            let app = slot.get_or_insert_with(|| {
+                theme::apply(ctx);
+                let a = App::new(ctx);
+                a.send(Cmd::Connect { simulator: true });
+                a
+            });
+            app.ui(ctx);
+        });
+        for _ in 0..400 {
+            harness.step();
+            if app.borrow().as_ref().is_some_and(|a| a.block.is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.borrow().as_ref().is_some_and(|a| a.block.is_some()), "the simulated servo was never read");
+        (harness, app)
+    }
+
+    /// At the default window width the toolbar must not wrap onto a second row.
+    #[test]
+    fn toolbar_fits_on_one_row_at_the_default_width() {
+        let (harness, _app) = connected_window();
+        let top = |label: &str| harness.get_by_label(label).raw_bounds().expect("button has bounds").y0;
+        let first = top("Disconnect");
+        for label in ["Read from servo", "Write to servo", "Revert changes", "Flash firmware...", "Recover servo..."] {
+            assert!((top(label) - first).abs() < 2.0, "{label} wrapped onto another row");
+        }
+    }
+
+    /// The appearance choice lives in the menu bar, on the same row as File, not in the toolbar below it.
+    #[test]
+    fn the_ui_menu_sits_in_the_menu_bar_next_to_file() {
+        let (harness, _app) = connected_window();
+        let top = |label: &str| harness.get_by_label(label).raw_bounds().expect("has bounds").y0;
+        assert!((top("UI") - top("File")).abs() < 2.0, "UI is not on the same row as File");
+        assert!(top("UI") + 10.0 < top("Disconnect"), "UI should be above the toolbar buttons");
+    }
+
+    #[test]
+    fn every_help_icon_shows_its_text_in_the_real_window() {
+        let (mut harness, _app) = connected_window();
+        for (title, words) in [
+            ("Settings", "marks a setting you changed"),
+            ("Over load protection", "double-click it to type one"),
+            ("Travel", "Drag the round handles"),
+            ("Position control", "Take control hands the servo"),
+            ("Current indication", "The bar shows the current"),
+        ] {
+            assert!(harness.query_by_label_contains(words).is_none(), "{title}: text visible before hovering");
+            harness.get_by_label(&format!("Help: {title}")).hover();
+            for _ in 0..12 {
+                harness.step();
+            }
+            assert!(harness.query_by_label_contains(words).is_some(), "{title}: the ? did not show its text on hover");
+        }
+    }
 }

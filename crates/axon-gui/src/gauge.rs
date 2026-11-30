@@ -158,7 +158,7 @@ pub fn current_bar(ui: &mut egui::Ui, current_a: f32) {
     let x = |amps: f32| bar.left() + bar.width() * (amps / MAX_CURRENT_A).clamp(0.0, 1.0);
     let current = current_a.clamp(0.0, MAX_CURRENT_A);
 
-    painter.rect_filled(bar, egui::CornerRadius::ZERO, Color32::WHITE);
+    painter.rect_filled(bar, egui::CornerRadius::ZERO, ui.visuals().extreme_bg_color);
     if current > 0.0 {
         let green = egui::Rect::from_min_max(bar.left_top(), pos2(x(current.min(4.0)), bar.bottom()));
         painter.rect_filled(green, egui::CornerRadius::ZERO, Color32::from_rgb(0x3C, 0x9A, 0x4A));

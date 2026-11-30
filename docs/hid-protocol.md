@@ -218,6 +218,27 @@ The v1 servo's bootloader speaks **the same protocol as the MK2's**, at **115200
   capture (erase `59` instead of `45`, record `69` instead of `75`).
 - So a home-made programmer needs two speeds for a v1 servo: 9600 baud for the application protocol (3.2c), 115200 baud for the bootloader.
 
+### 3.2e Talking to a servo with an ESP32-S2 instead of the programmer (read-only experiments)
+
+`tools/esp32-sniffer/v1_drive_test/` sends the identity request (`FF FF 01 04 8A 00 04 6C`) from an ESP32-S2 (GPIO5 = TX, GPIO4 = RX)
+and looks for the reply. It never writes and never enters the bootloader. Findings:
+
+- **A v2 (MK2) servo answered**: `FF FF 01 06 00 34 11 22 08 89`, the same reply as to the real programmer (38 valid replies in 87 tries).
+  What was needed, all together: 57600 baud; a **4.7 kOhm series resistor** between GPIO5 and the signal wire; the pin **keeps driving the
+  line high (weakly, through the resistor) after the request** so that the servo can pull it low for its reply (the servo does not pull the
+  line up: released, the line sits near 0 V); the **333 Hz pulse train** (1500 us high every 3 ms) running with the servo **powered up under
+  it**; and the request sent **right after a high pulse** (sent after the low part plus a 2 ms idle-high gap, it got no reply). The first
+  reply came a few seconds after the servo was powered.
+- **Not enough on their own** (all with no reply): a single request with no pulse train, with the pin released after the request (the line
+  then idles low and the servo's reply cannot be seen), and a bare 3.3 V drive without a pull-up.
+- **A v1 servo did not answer** (0 of 86 tries with the same method at 9600 baud). Our drive reaches only about 2.8 V through the resistor
+  (3.3 V with the resistor removed, no reply either), probably below what a 5 V servo takes as a high, and the real v1 programmer's line looks
+  different (about 286 ms low between polls, a 5 ms high gap, then the request; no 333 Hz train seen). Not tried: a real 5 V pull-up with
+  the ESP pulling the line low through a diode or transistor.
+- The sketch's own frames were checked by reading them back on RX (`echo`): `FF FF 01 04 8A 00 04 6C` exact at 9600 and 57600 baud.
+- So a home-made programmer for a v2 servo is plausible with a resistor-and-pull-up interface; a v1 servo probably needs a proper 5 V line
+  driver.
+
 ### 3.3 Start-up handshake
 
 The stock program starts with `04 91` (reply `04 01 00 00 00 22 ...`) and `04 b0 00 01` (reply `04 01 00 00 b0 ...`) before

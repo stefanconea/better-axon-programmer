@@ -20,6 +20,11 @@ the repo; the decoded frames are in `docs/captures/`.
 - `sniffer/`: first version, edge timestamps only, for working out the baud rate.
 Upload: if it cannot start, hold BOOT and tap RESET (download mode). A "device does not exist" error at the end of an S2 upload is normal.
 
+- `v1_drive_test/`: the sketch that talks to a servo (read-only identity and read requests, no writes), for working out what a home-made
+  programmer needs. Commands over USB serial: `echo` (checks our own frame), `levels`, `baud N`, `mode hold|release`, `test`, `pulse N`
+  (333 Hz pulse train plus a request every second). Wiring and results: `docs/hid-protocol.md` section 3.2e. Use a series resistor on
+  GPIO5 (4.7 kOhm worked) and never connect a 5 V line to a pin without the 10k/20k divider.
+
 ## Scripts (`pip install pyserial` in a venv)
 - `capture_uart.py COM11 seconds out.txt`: records the frames (sets `baud 9600 115200`, edges off). `capture_edges.py` the same with edges on.
 - `decode_edges.py edges.txt 9600 [all]`: decodes an edge log offline into `FF FF 01 <len> ... <checksum>` frames.

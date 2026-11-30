@@ -66,9 +66,29 @@ Recover servo... lists all four if the servo stops answering.
 
 ## Changing the melody
 
-Edit `NOTES` in `tools/startup_sound.py`: name, frequency in Hz, length in ms. The tool turns each frequency into N by
-measuring the real tone routine in the emulator, and **refuses** any note that would hold a state more than 1.3x as long
-as the stock beep (that is about 1.3 kHz at the lowest). Rebuild, run the verifier, flash.
+**In the app:** the **Jingle** menu. *Edit jingle...* opens the editor (notes, rests, lengths, pitch correction). Tick
+*Patch my jingle into every flash* and every Servo Mode image you flash (built-in or a file) gets your jingle. It is off
+by default, CR Mode images and Recover are never changed, and the confirmation window says what was patched. The choice
+is kept in `jingle.txt` next to the settings library.
+
+**On the command line** (no servo needed):
+
+```
+axon-cli jingle firmware/original/Axon_MAX_MK2_Servo_Mode.sfm out.sfm --notes "G6:70 C7:70 r:40 E7:200" [--scale 95]
+```
+
+Notes are `C`..`B` with `#` or `b` and an octave, `:` and milliseconds; `r` is a rest. The lowest allowed pitch is about
+1.2 kHz (a state may not be held longer than 1.3x the stock beep) and the motor may be driven for at most 3x the stock
+beep in total (about 460 ms of sound); the editor and the command refuse anything outside that.
+To check a result against the stock beep in the emulator:
+
+```
+python3 tools/sfm_decrypt.py out.sfm out.hex
+python3 tools/verify_startup_sound.py firmware/plaintext/Axon_MAX_MK2_Servo_Mode.hex out.hex "G6:70 C7:70 r:40 E7:200"
+```
+
+`tools/startup_sound.py` is the older Python builder (fixed melody); the Rust code in
+`crates/axon-core/src/update/jingle.rs` is what the app uses.
 
 ## What is not known
 

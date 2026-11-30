@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod gauge;
+mod jingle_ui;
 mod theme;
 mod worker;
 
@@ -12,6 +13,7 @@ use axon_core::settings::NEUTRAL_LIMIT;
 use axon_core::settings_file::{self, SettingsFile};
 use axon_core::settings_library::{Entry as LibraryEntry, Library};
 use axon_core::telemetry::PeakTracker;
+use axon_core::update::jingle::{self, Prefs as JinglePrefs};
 use axon_core::update::{build_tag, SfmFile, STOCK_FIRMWARE};
 use axon_core::{ConfigBlock, ControlSource, EditableSettings, LoseSignal, Sensitivity, SignalType, Telemetry};
 use eframe::egui::{self, Align2, Button, RichText};
@@ -208,6 +210,10 @@ struct App {
     mfg_write: Option<MfgWrite>,
     library: Option<Library>,
     library_window: Option<LibraryWindow>,
+    /// The custom startup jingle: what is saved, where it is saved, and the editor window while it is open.
+    jingle: JinglePrefs,
+    jingle_path: Option<std::path::PathBuf>,
+    jingle_editor: Option<jingle_ui::Editor>,
     save_to_library: Option<SaveToLibrary>,
     /// The vendor's version tag of each built-in firmware (same order as `STOCK_FIRMWARE`).
     stock_tags: Vec<Option<String>>,
@@ -218,7 +224,21 @@ struct App {
 
 impl App {
     fn new(ctx: &egui::Context) -> Self {
-        Self::with_library(ctx, default_library())
+        let mut app = Self::with_library(ctx, default_library());
+        app.jingle_path = eframe::storage_dir("Axon Programmer").map(|dir| dir.join("jingle.txt"));
+        if let Some(text) = app.jingle_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()) {
+            app.jingle = JinglePrefs::from_text(&text);
+        }
+        app
+    }
+
+    fn save_jingle_prefs(&mut self) {
+        let Some(path) = self.jingle_path.clone() else { return };
+        let result = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, self.jingle.to_text()));
+        if let Err(e) = result {
+            self.status = format!("The jingle could not be saved: {e}");
+            self.log(self.status.clone());
+        }
     }
 
     /// `library` is where saved settings live; tests pass a temporary folder so they never touch the real one.
@@ -257,6 +277,9 @@ impl App {
             mfg_write: None,
             library,
             library_window: None,
+            jingle: JinglePrefs::default(),
+            jingle_path: None,
+            jingle_editor: None,
             save_to_library: None,
             stock_tags: STOCK_FIRMWARE.iter().map(|f| f.load().ok().and_then(|image| build_tag(&image))).collect(),
             logo: theme::load_logo(ctx),
@@ -689,6 +712,21 @@ impl App {
         self.confirm_flash(image, file, recover);
     }
 
+    fn jingle_window(&mut self, ctx: &egui::Context) {
+        let Some(editor) = self.jingle_editor.as_mut() else { return };
+        match jingle_ui::show(ctx, editor) {
+            jingle_ui::Outcome::Open => {}
+            jingle_ui::Outcome::Cancel => self.jingle_editor = None,
+            jingle_ui::Outcome::Save(prefs) => {
+                self.jingle = prefs;
+                self.jingle_editor = None;
+                self.save_jingle_prefs();
+                let state = if self.jingle.enabled { "will be patched into every Servo Mode flash" } else { "is saved but patching is off" };
+                self.log(format!("Startup jingle {state}: {}", self.jingle.jingle.to_text()));
+            }
+        }
+    }
+
     /// Checks the image against the servo and asks the user to confirm. `source` names where it came from (a file name
     /// or the built-in firmware). Used for picked files and built-in firmware alike.
     fn confirm_flash(&mut self, image: SfmFile, source: String, recover: bool) {
@@ -702,9 +740,25 @@ impl App {
             self.log(self.status.clone());
             return;
         }
+        let mut image = image;
+        let mut jingle_note = String::new();
+        if self.jingle.enabled && !recover {
+            match jingle::apply(&image, &self.jingle.jingle, self.jingle.scale_percent) {
+                Ok((patched, _)) => {
+                    image = patched;
+                    jingle_note = format!("\nCustom startup jingle patched in: {}", self.jingle.jingle.to_text());
+                }
+                Err(jingle::JingleError::NotSupported(why)) => jingle_note = format!("\nNo custom jingle added: {why}."),
+                Err(e) => {
+                    self.status = format!("The startup jingle was not added and nothing was changed: {e}");
+                    self.log(self.status.clone());
+                    return;
+                }
+            }
+        }
         let (lo, hi) = image.address_range();
         let what = format!(
-            "{source}\nModel {}, bootloader {}, {} pages, {} records (0x{lo:04X}..0x{hi:04X}).",
+            "{source}{jingle_note}\nModel {}, bootloader {}, {} pages, {} records (0x{lo:04X}..0x{hi:04X}).",
             image.model,
             image.bootloader_id,
             image.erase_pages.len(),
@@ -816,7 +870,7 @@ impl App {
 
     /// A question or warning is on screen: the rest of the window waits for the answer.
     fn modal_open(&self) -> bool {
-        self.confirm.is_some() || self.picker.is_some() || self.mfg.warning.is_some() || self.mfg_write.is_some() || self.library_window.is_some() || self.save_to_library.is_some()
+        self.confirm.is_some() || self.picker.is_some() || self.mfg.warning.is_some() || self.mfg_write.is_some() || self.library_window.is_some() || self.save_to_library.is_some() || self.jingle_editor.is_some()
     }
 
     // ---- menu bar ---------------------------------------------------------------------------------------
@@ -876,6 +930,15 @@ impl App {
                     } else if ui.add_enabled(idle, Button::new("Unlock manufacturer settings...")).clicked() {
                         ui.close_menu();
                         self.mfg.warning = Some(1);
+                    }
+                });
+                ui.menu_button("Jingle", |ui| {
+                    if ui.checkbox(&mut self.jingle.enabled, "Patch my jingle into every flash").on_hover_text(jingle_ui::HELP_PATCH).changed() {
+                        self.save_jingle_prefs();
+                    }
+                    if ui.add_enabled(idle, Button::new("Edit jingle...")).clicked() {
+                        ui.close_menu();
+                        self.jingle_editor = Some(jingle_ui::Editor { prefs: self.jingle.clone() });
                     }
                 });
                 if self.simulator {
@@ -1431,6 +1494,7 @@ impl App {
         self.manufacturer_windows(ctx);
         self.save_to_library_window(ctx);
         self.library_window_ui(ctx);
+        self.jingle_window(ctx);
         self.confirm_window(ctx);
     }
 }
@@ -1970,5 +2034,88 @@ mod tests {
             }
             assert!(harness.query_by_label_contains(words).is_some(), "{title}: the ? did not show its text on hover");
         }
+    }
+    // ---- the custom startup jingle ----------------------------------------------------------------------
+
+    fn stock_image(file: &str) -> SfmFile {
+        STOCK_FIRMWARE.iter().find(|f| f.file_name == file).unwrap().load().unwrap()
+    }
+
+    /// With patching off the image is exactly the one chosen; with it on, a Servo Mode image carries the jingle.
+    #[test]
+    fn the_jingle_is_patched_into_a_flash_only_when_enabled() {
+        let (_harness, app) = connected_window();
+        let mut slot = app.borrow_mut();
+        let app = slot.as_mut().unwrap();
+        let image = stock_image("Axon_MAX_MK2_Servo_Mode.sfm");
+
+        app.confirm_flash(image.clone(), "test".into(), false);
+        assert_eq!(app.confirm.take().unwrap().image.to_bytes(), image.to_bytes(), "off: the image must be untouched");
+
+        app.jingle.enabled = true;
+        app.confirm_flash(image.clone(), "test".into(), false);
+        let c = app.confirm.take().unwrap();
+        assert_ne!(c.image.to_bytes(), image.to_bytes());
+        assert!(c.message.contains("Custom startup jingle patched in: G6:70 C7:70 E7:70 G7:200"), "{}", c.message);
+
+        // CR Mode is not supported: flashed as it is, and the window says so
+        let cr = stock_image("Axon_MAX_MK2_CR_Mode.sfm");
+        app.confirm_flash(cr.clone(), "test".into(), false);
+        let c = app.confirm.take().unwrap();
+        assert_eq!(c.image.to_bytes(), cr.to_bytes());
+        assert!(c.message.contains("No custom jingle added"), "{}", c.message);
+
+        // Recover is never patched
+        app.confirm_flash(image.clone(), "test".into(), true);
+        assert_eq!(app.confirm.take().unwrap().image.to_bytes(), image.to_bytes());
+    }
+
+    /// A jingle that breaks the limits is refused rather than silently dropped.
+    #[test]
+    fn an_invalid_jingle_stops_the_flash() {
+        let (_harness, app) = connected_window();
+        let mut slot = app.borrow_mut();
+        let app = slot.as_mut().unwrap();
+        app.jingle.enabled = true;
+        app.jingle.jingle = jingle::Jingle::parse("C3:100").unwrap();
+        app.confirm_flash(stock_image("Axon_MAX_MK2_Servo_Mode.sfm"), "test".into(), false);
+        assert!(app.confirm.is_none());
+        assert!(app.status.contains("nothing was changed"), "{}", app.status);
+    }
+
+    /// The editor opens, shows the steps, and Save stores the choice in the jingle file.
+    #[test]
+    fn the_jingle_editor_saves_to_the_jingle_file() {
+        let dir = std::env::temp_dir().join(format!("axon-jingle-test-{}", std::process::id()));
+        let (mut harness, app) = connected_window();
+        {
+            let mut slot = app.borrow_mut();
+            let a = slot.as_mut().unwrap();
+            a.jingle_path = Some(dir.join("jingle.txt"));
+            a.jingle_editor = Some(jingle_ui::Editor { prefs: JinglePrefs { enabled: true, ..JinglePrefs::default() } });
+        }
+        harness.run();
+        assert!(harness.query_by_label("Startup jingle").is_some());
+        assert!(harness.query_by_label_contains("The motor is driven for").is_some());
+        harness.get_by_label("Add rest").click();
+        harness.run();
+        harness.get_by_label("Save").click();
+        harness.run();
+        let text = std::fs::read_to_string(dir.join("jingle.txt")).expect("the jingle file was not written");
+        assert!(text.contains("enabled=1") && text.contains("notes=G6:70 C7:70 E7:70 G7:200 r:50"), "{text}");
+        assert!(app.borrow().as_ref().unwrap().jingle_editor.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cancelling_the_jingle_editor_changes_nothing() {
+        let (mut harness, app) = connected_window();
+        app.borrow_mut().as_mut().unwrap().jingle_editor = Some(jingle_ui::Editor { prefs: JinglePrefs { enabled: true, ..JinglePrefs::default() } });
+        harness.run();
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        let slot = app.borrow();
+        let a = slot.as_ref().unwrap();
+        assert!(a.jingle_editor.is_none() && !a.jingle.enabled);
     }
 }

@@ -116,7 +116,7 @@ pub fn note_name(midi: u8) -> String {
     format!("{}{}", NAMES[(midi % 12) as usize], (midi / 12) as i32 - 1)
 }
 
-fn parse_note(s: &str) -> Option<u8> {
+pub fn parse_note(s: &str) -> Option<u8> {
     let mut chars = s.chars();
     let base = match chars.next()?.to_ascii_uppercase() {
         'C' => 0,
@@ -440,6 +440,46 @@ pub fn apply(image: &SfmFile, jingle: &Jingle, scale_percent: u16) -> Result<(Sf
     Ok((patched, plan))
 }
 
+// ---- the user's saved choice ---------------------------------------------------------------------------------------
+
+/// What the app remembers: whether to patch, the jingle, and the pitch correction.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prefs {
+    pub enabled: bool,
+    pub jingle: Jingle,
+    pub scale_percent: u16,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs { enabled: false, jingle: Jingle::default(), scale_percent: 100 }
+    }
+}
+
+impl Prefs {
+    pub fn to_text(&self) -> String {
+        format!("enabled={}\nscale={}\nnotes={}\n", self.enabled as u8, self.scale_percent, self.jingle.to_text())
+    }
+
+    /// Reads what [`Prefs::to_text`] wrote. Anything unreadable falls back to the default for that line.
+    pub fn from_text(text: &str) -> Prefs {
+        let mut p = Prefs::default();
+        for line in text.lines() {
+            match line.split_once('=') {
+                Some(("enabled", v)) => p.enabled = v.trim() == "1",
+                Some(("scale", v)) => p.scale_percent = v.trim().parse().ok().filter(|s| (50..=200).contains(s)).unwrap_or(100),
+                Some(("notes", v)) => {
+                    if let Ok(j) = Jingle::parse(v) {
+                        p.jingle = j;
+                    }
+                }
+                _ => {}
+            }
+        }
+        p
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,6 +553,14 @@ mod tests {
             // a jingle cannot be patched twice
             assert!(matches!(apply(&patched, &Jingle::default(), 100), Err(JingleError::NotSupported(_))));
         }
+    }
+
+    #[test]
+    fn prefs_round_trip_and_survive_junk() {
+        let p = Prefs { enabled: true, jingle: Jingle::parse("C6:50 r:30 E6:80").unwrap(), scale_percent: 120 };
+        assert_eq!(Prefs::from_text(&p.to_text()), p);
+        let junk = Prefs::from_text("enabled=1\nscale=9999\nnotes=nonsense\n???");
+        assert!(junk.enabled && junk.scale_percent == 100 && junk.jingle == Jingle::default());
     }
 
     #[test]

@@ -380,7 +380,7 @@ impl Worker {
             c.try_read_identity().and_then(|id| {
                 let id = id.ok_or_else(|| axon_core::Error::Protocol("No servo is attached to the programmer.".into()))?;
                 match id.kind() {
-                    V1Kind::Axon => c.read_block().map(|b| Read::Axon(id, b)),
+                    V1Kind::Axon | V1Kind::AxonCr => c.read_block().map(|b| Read::Axon(id, b)),
                     V1Kind::Agfrc => c.read_agf_block().map(|b| Read::Agf(id, b)),
                     V1Kind::Other(k) => {
                         // Not shown or edited, but the settings block is read (a read changes nothing) and put into the message,

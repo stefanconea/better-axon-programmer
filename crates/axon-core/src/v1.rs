@@ -107,6 +107,7 @@ impl V1Identity {
     pub fn kind(&self) -> V1Kind {
         match (self.raw[0], self.raw[2]) {
             (0x03, 0x01) => V1Kind::Axon,
+            (0x04, 0x01) => V1Kind::AxonCr,
             (0x33, 0x01) => V1Kind::Agfrc,
             (k, _) => V1Kind::Other(k),
         }
@@ -118,6 +119,10 @@ impl V1Identity {
 pub enum V1Kind {
     /// Axon v1 servo: the 95-byte block of [`V1Block`] (identity `03 21 01 08` on the captured servo).
     Axon,
+    /// An Axon v1 servo with the CR Mode (continuous rotation) firmware: identity `04 02 01 08` on a Mini after flashing
+    /// `Axon_Mini_CR_Mode.sfw`. The stock v1 program reads it with the same 95-byte block, so it is handled like [`V1Kind::Axon`]
+    /// (the values have other defaults; what a CR servo does with each is not known).
+    AxonCr,
     /// AGFRC servo: the 43-byte block of [`AgfBlock`] (identity `33 32 01 02` on the probed servo).
     Agfrc,
     /// Anything else (first identity byte shown).

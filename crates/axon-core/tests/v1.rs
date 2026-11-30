@@ -340,7 +340,8 @@ fn overload_levels_round_trip_every_byte_and_only_changed_levels_are_written() {
 fn identities_pick_the_servo_kind() {
     assert_eq!(V1Identity { raw: [0x03, 0x21, 0x01, 0x08] }.kind(), V1Kind::Axon);
     assert_eq!(V1Identity { raw: [0x33, 0x32, 0x01, 0x02] }.kind(), V1Kind::Agfrc);
-    assert_eq!(V1Identity { raw: [0x04, 0x00, 0x01, 0x00] }.kind(), V1Kind::Other(0x04));
+    assert_eq!(V1Identity { raw: [0x04, 0x02, 0x01, 0x08] }.kind(), V1Kind::AxonCr);
+    assert_eq!(V1Identity { raw: [0x05, 0x00, 0x01, 0x00] }.kind(), V1Kind::Other(0x05));
 }
 
 #[test]
@@ -560,4 +561,20 @@ fn the_v1_firmware_text_is_v_and_three_identity_bytes() {
     assert_eq!(V1Identity { raw: [0x03, 0x21, 0x01, 0x08] }.firmware(), "V210108");
     assert_eq!(V1Identity { raw: [0x03, 0x02, 0x01, 0x08] }.firmware(), "V020108");
     assert_eq!(V1Identity { raw: [0x33, 0x32, 0x01, 0x02] }.firmware(), "V320102");
+}
+
+#[test]
+fn a_cr_mode_mini_block_is_read_like_any_other_axon_block() {
+    // read by the app from a real Mini after flashing Axon_Mini_CR_Mode.sfw (identity 04 02 01 08)
+    let hex = "3bd00bf624210003000a00bafa0000dc0cdcdcdc050505050a002d002d002d000000000001a30001c201c201c20000001e08160000a01e805040782420000000534133332a2a2a2a0000000000000000000000000000000000000000000000";
+    let raw = from_hex(hex).unwrap();
+    let block = V1Block::new(&raw).unwrap();
+    assert_eq!(block.model(), "SA33");
+    let id = V1Identity { raw: [0x04, 0x02, 0x01, 0x08] };
+    assert_eq!(id.kind(), V1Kind::AxonCr);
+    assert_eq!(id.firmware(), "V020108");
+    let s = V1Settings::from_block(&block);
+    // writing back an unchanged window changes nothing in the block
+    let again = s.apply(&block, &s);
+    assert_eq!(again.bytes(), block.bytes());
 }

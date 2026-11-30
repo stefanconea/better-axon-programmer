@@ -371,7 +371,8 @@ impl App {
                 }
                 Event::V1Settings { identity, block } => {
                     let name = block.name();
-                    self.model = if name.is_empty() { "v1 servo".into() } else { name };
+                    let cr = if identity.kind() == axon_core::v1::V1Kind::AxonCr { " (CR Mode)" } else { "" };
+                    self.model = if name.is_empty() { format!("v1 servo{cr}") } else { format!("{name}{cr}") };
                     self.firmware = identity.firmware();
                     self.v1.load(identity, *block);
                     self.servo_present = true;

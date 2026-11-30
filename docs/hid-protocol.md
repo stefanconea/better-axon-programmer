@@ -53,7 +53,7 @@ the poll, so a client must match on the reply header and discard the rest.
 | `0xA9` | `04 a9 81 <period hi lo>` (Auto Level 1..8) / `04 a9 00 00 00` (Manual) | **automatic sweep, the stock Mode dropdown** (`cbPPMAutoOrManual`). Auto Level n sends the period 5000, 4000, 3000, 2000, 1000, 600, 300, 100 for n = 1..8 (smaller = faster; unit unconfirmed); Manual ends the sweep. The stock handler sends it only while the Type is NORMAL and the program is connected, then waits up to 10 ms for a reply and ignores a timeout. Read from the stock program's decompiled code and **captured from the stock program on real hardware** (`0xAC` take-control first, then `04 a9 81 13 88` for Level 1, `04 a9 81 00 64` for Level 8, `04 a9 00 00 00` for Manual; reply `04 01 00 00 a9 ...` each time). Confirmed by the user in the stock window (Auto Level is the sweep speed, Manual ends it). **Not yet sent to hardware** by this app |
 | `0xAD` | `04 ad 0f 32 64 96 <upper hi lo> <centre hi lo> <lower hi lo>` | the stock "Test" toggle's frame (decompiled array `4, 173, 15, 50, 100, 150, upper, centre, lower`; byte 2 really is `0f`; pulses from the signal type table, 1650 / 1500 / 1350 us for NORMAL). The stock program stops its identity poll timer, waits up to 400 ms for a reply, then watches status byte 24 (1 = running) and un-toggles by itself when it drops. It sends no cancel. Probably the "Signal Test" panel rather than the sweep (that is `0xA9`). **Not implemented, never sent** |
 | `0xAA` | `04 aa 00 02` | mode switch (probably the Pulse source button, USB vs Joystick). Reply `04 01 00 00 aa` | capture only, trigger not confirmed |
-| `0x5A` | not sent by the v2 program in our captures (the v1 program sends it for Default, section 3.2f) | **hidden**, see section 6 | firmware only, **never sent** |
+| `0x5A` | Default button of the v1 and v2 programs, `04 5A 00 00 01` (section 3.2f) | **hidden**, see section 6 | firmware only, **never sent** |
 
 Capture note (sweep session): in a 300 s stock-program capture there were 55 identity polls and 4172 status polls, and the identity polls stop once the stock program takes control (`0xAC`); this app does the same because identity requests reach the servo over the signal wire and made the automatic sweep stutter. (Inferred from counts, not from timestamps.)
 
@@ -249,7 +249,7 @@ and looks for the reply. It never writes and never enters the bootloader. Findin
 - So a home-made programmer for a v2 servo is plausible with a resistor-and-pull-up interface; a v1 servo probably needs a proper 5 V line
   driver.
 
-### 3.2f The Default button (`0x5A`) on a v1 servo
+### 3.2f The Default button (`0x5A`), v1 and v2
 
 The stock v1 program's **Default** button (greyed out for a servo in CR Mode, so it exists for Servo Mode only) sends one frame:
 **`04 5A 00 00 01`** (command `0x5A`, `P1 = 00`, `P2 = 01`; the bytes after it are stale and carry no meaning). The programmer
@@ -257,7 +257,14 @@ answers **`04 01 00 00 01 AA`**; with no servo attached it answered `04 5A 02 00
 block again (`04 CD` in two chunks) and shows the servo's **factory values**: after the reset the block started `3B D0 0B F6 82 82 80 03 00 3C 00 50 1E ...`
 where it had `... 32 00 E9 10 ...` before. These are not the defaults the firmware image carries (the block right after a flash starts
 `... 32 00 41 1E ...`), so the servo holds its own copy. Nothing else is written by the program. See
-`docs/captures/v1-default-button.txt`. The same command exists on the v2 side (section 6, "hidden and noteworthy behaviour").
+`docs/captures/v1-default-button.txt`.
+
+**The v2 program has the same button** (found by capturing the stock MK2 program, `docs/captures/mk2-default-button.txt`). It sends the same
+**`04 5A 00 00 01`** and the servo answers **`04 01 00 00 5A AA`** (status `AA`, as the firmware handler in section 6 predicts). Reading the
+settings block before and after shows what it does to a real MK2 servo that had its Range edited: byte `0x02` `19` -> `64`, bytes `0x08`
+and `0x09` `1E FA` -> `FF FF`, byte `0x11` `88` -> `9C`, and the counter at `0x18..0x19` goes `00` -> `01` (one more reset counted).
+Everything else stays as it was. So the servo restores factory values for some fields, and `FF` means "unset" for others; the values
+come from the servo's own copy (flash `0x1F90`), not from the firmware image. The stock program writes nothing else.
 
 ### 3.3 Start-up handshake
 
@@ -395,12 +402,11 @@ been tried on a real servo.**
 
 ## 6. Hidden and noteworthy behaviour (firmware)
 
-1. **`0x5A` (never sent by the stock program in our captures).** Handler at `0x0B08`. It copies
+1. **`0x5A` (the Default button, section 3.2f).** Handler at `0x0B08`. It copies
    44 bytes from **code flash `0x1F90..0x1FBB`** (outside the shipped image `0x0400..0x1C5F`) into
    the config area, increments a 16-bit counter at config addresses `0x18..0x19` (XRAM
-   `0x19..0x1A`), saves, and replies with status `0xAA`. Probably the "Default" button. **Do not
-   send it** until what lives at `0x1F90` is known: if that area is erased it will write `0xFF`
-   over the config.
+   `0x19..0x1A`), saves, and replies with status `0xAA`. Confirmed as the "Default" button by a capture of the
+   stock program (section 3.2f): on a real servo it restored only some bytes and left `FF` in others.
 2. **Every `0xCB` write erases and reprograms flash page `0x1C00`** (save routine `0x1894`).
    Flash endurance is limited, so never write on every UI change.
 3. **The serial number is writable** (addresses 0x21..0x2C fall inside the 0x2C write window).

@@ -439,3 +439,27 @@ Damping 80 -> 185 (0x0B, 0x28, 0x2A, 0x2C 0x50 -> 0xB9; the capture comment call
 After the Damping write in the capture the servo stopped answering identity requests; it answered again after being
 re-plugged (the v1 programmer finds a servo only when it is plugged in after the software connected). The app
 re-encodes only the settings that were changed and writes every other byte back as read.
+
+### AGFRC servos through the v1 programmer
+
+The AGF programmer software (`agfproggramer.exe`, a native C++Builder program; read from its code, not captured) talks
+to the same v1 programmer with the same frames: `04 <cmd> <address hi> <address lo> <count>`, at most 59 bytes per
+frame, 25 ms before every request. It picks the settings layout from the identity reply (bytes 5 and 7 = the first and
+third of the four identity bytes): `03 .. 01` = Axon v1 (95-byte block), `33 .. 01` = AGFRC (43-byte block), `04 .. 01`
+and `02 .. 01` other servos, anything else a 22-byte layout read differently.
+
+An AGFRC servo (identity `33 32 01 02` on the probed servo) is read with one request, `04 cd 00 00 2b`, answered
+`04 01 00 00 2b <43 bytes>` (probe on the real servo, twice). A 59-byte read is answered with status 0x04. The 43
+bytes are laid out like the first 43 bytes of the v2 (MK2) block (byte `i` = v2 address `i + 1`): the AGF program's
+read routine for it (0x4084b8) uses the same bytes and bits as the v2 stock program for damping (0x01), PWM power
+(0x06), soft start (0x0A: 1..10, 0xFF = 11), right / left range (0x08 / 0x09), neutral (0x16..0x17, signed), Over
+Load (0x0C..0x11), and the flags at 0x14 (signal type with 0x12, inversion, lose signal). The difference: Sensitivity
+(0x02) is a plain number, 5..100 in the AGF window. Printable text at 0x22.. (`A50BHLW*`).
+
+Not used by this app yet: the AGF program **writes** 95 bytes in two frames even to an AGFRC servo (the extra 52 bytes
+are whatever is in its buffer) and does not check the reply status. This app shows AGFRC servos read only until that
+write has been seen on the wire.
+
+The AGF program on an Axon v1 servo (95-byte block) writes Sensitivity as the raw slider value (5..100) into 0x0C, and
+Soft Start as a level in byte 7 plus bit 0x10 of 0x25 for levels 1..10, while Level 11 clears bit 0x10 (Soft Start
+off). The Axon v1 program only changes bit 0x10 and offers Sensitivity as 0x10 / 0x20 / 0x30 / 0x40.

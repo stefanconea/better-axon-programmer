@@ -333,3 +333,44 @@ fn overload_levels_round_trip_every_byte_and_only_changed_levels_are_written() {
     assert_eq!(o.bytes()[0x25], 0x01);
     assert_eq!(o.bytes()[0x35..0x3B], b.bytes()[0x35..0x3B]);
 }
+
+// ---- AGFRC servos through the v1 programmer (layout read from the AGF program's code, data from a real servo) ------
+
+#[test]
+fn identities_pick_the_servo_kind() {
+    assert_eq!(V1Identity { raw: [0x03, 0x21, 0x01, 0x08] }.kind(), V1Kind::Axon);
+    assert_eq!(V1Identity { raw: [0x33, 0x32, 0x01, 0x02] }.kind(), V1Kind::Agfrc);
+    assert_eq!(V1Identity { raw: [0x04, 0x00, 0x01, 0x00] }.kind(), V1Kind::Other(0x04));
+}
+
+#[test]
+fn the_probed_agfrc_block_decodes_like_the_agf_program_shows_it() {
+    use axon_core::{EditableSettings, LoseSignal, SignalType};
+    let b = AgfBlock::new(&from_hex(PROBED_AGF_BLOCK_HEX).unwrap()).unwrap();
+    assert_eq!(b.sensitivity(), 28);
+    assert_eq!(b.name(), "A50BHLW");
+    let s = EditableSettings::from_block(&b.as_v2());
+    assert_eq!(s.soft_start, Some(8));
+    assert_eq!(s.damping, 140.0);
+    assert!((s.pwm_power - 94.1).abs() < 0.1, "{}", s.pwm_power);
+    assert_eq!((s.left_range, s.right_range), (130.0, 130.0));
+    assert_eq!(s.neutral, 0.0);
+    assert_eq!(s.signal_type, Some(SignalType::Standard));
+    assert!(s.inversion);
+    assert_eq!(s.lose_signal, Some(LoseSignal::GoNeutral));
+    assert_eq!(s.over_load_seconds, [4.0, 8.0, 12.0]);
+}
+
+#[test]
+fn an_agfrc_servo_is_read_in_one_43_byte_request() {
+    let mut c = V1Client::new(SimulatedV1Device::agfrc());
+    c.handshake().unwrap();
+    let id = c.try_read_identity().unwrap().unwrap();
+    assert_eq!(id.kind(), V1Kind::Agfrc);
+    let b = c.read_agf_block().unwrap();
+    assert_eq!(b.bytes()[..], from_hex(PROBED_AGF_BLOCK_HEX).unwrap()[..]);
+    assert_eq!(c.link.frames_seen.last().unwrap()[..5], [0x04, 0xCD, 0x00, 0x00, 0x2B]);
+    // the Axon v1 read asks for 59 bytes: refused with status 0x04, as on the real servo
+    let err = c.read_block().unwrap_err().to_string();
+    assert!(err.contains("0x04"), "{err}");
+}

@@ -357,6 +357,13 @@ impl App {
                     }
                 }
                 Event::Generation(g) => self.generation = g,
+                Event::AgfSettings { identity, block } => {
+                    let name = block.name();
+                    self.model = if name.is_empty() { "AGFRC servo".into() } else { name };
+                    self.firmware = identity.version();
+                    self.v1.load_agf(identity, *block);
+                    self.servo_present = true;
+                }
                 Event::V1Settings { identity, block } => {
                     let name = block.name();
                     self.model = if name.is_empty() { "v1 servo".into() } else { name };

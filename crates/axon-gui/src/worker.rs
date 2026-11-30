@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use axon_core::link::ProgrammerLink;
 use axon_core::sim::SimulatedDevice;
 use axon_core::update::{self, FlashError, FlashOptions, FlashProgress, SfmFile};
-use axon_core::v1::{SimulatedV1Device, V1Block, V1Client, V1Identity};
+use axon_core::v1::{AgfBlock, SimulatedV1Device, V1Block, V1Client, V1Identity, V1Kind};
 use axon_core::{Client, ConfigBlock, Generation, ServoIdentity, Telemetry};
 use axon_hid::HidLink;
 use rand::Rng;
@@ -48,6 +48,8 @@ pub enum Event {
     ServoPresent(bool),
     Settings { identity: ServoIdentity, block: Box<ConfigBlock> },
     V1Settings { identity: V1Identity, block: Box<V1Block> },
+    /// An AGFRC servo behind the v1 programmer (read only so far).
+    AgfSettings { identity: V1Identity, block: Box<AgfBlock> },
     Telemetry(Telemetry),
     FlashProgress(FlashProgress),
     FlashFinished(Result<(), FlashError>),
@@ -359,18 +361,34 @@ impl Worker {
     }
 
     fn read_v1(&mut self) {
+        enum Read {
+            Axon(V1Identity, V1Block),
+            Agf(V1Identity, AgfBlock),
+        }
         let result = {
             let Some(c) = self.v1.as_mut() else { return };
             c.try_read_identity().and_then(|id| {
                 let id = id.ok_or_else(|| axon_core::Error::Protocol("No servo is attached to the programmer.".into()))?;
-                c.read_block().map(|b| (id, b))
+                match id.kind() {
+                    V1Kind::Axon => c.read_block().map(|b| Read::Axon(id, b)),
+                    V1Kind::Agfrc => c.read_agf_block().map(|b| Read::Agf(id, b)),
+                    V1Kind::Other(k) => Err(axon_core::Error::Protocol(format!(
+                        "This servo (identity {}, type 0x{k:02X}) is not supported yet. Nothing was read or written.",
+                        id.version()
+                    ))),
+                }
             })
         };
         match result {
-            Ok((identity, block)) => {
+            Ok(Read::Axon(identity, block)) => {
                 self.send(Event::V1Settings { identity, block: Box::new(block) });
                 self.log("Read v1 parameters OK.");
                 self.send(Event::Status("Read OK.".into()));
+            }
+            Ok(Read::Agf(identity, block)) => {
+                self.send(Event::AgfSettings { identity, block: Box::new(block) });
+                self.log("Read AGFRC parameters OK (read only: this app does not write AGFRC servos yet).");
+                self.send(Event::Status("Read OK (AGFRC servo, read only).".into()));
             }
             Err(e) => {
                 self.log(format!("Read failed: {e}"));

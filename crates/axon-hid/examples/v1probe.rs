@@ -1,5 +1,6 @@
 //! Read-only probe for a v1 programmer: hello, identity polls until a servo is plugged in, then two rounds of settings
-//! reads with 40 ms before every request, printing every raw reply. Never writes. `cargo run -p axon-hid --example v1probe`
+//! reads with 40 ms before every request, printing every raw reply (an AGFRC servo, identity byte 5 = 0x33, is read as
+//! one 43-byte request). Never writes. `cargo run -p axon-hid --example v1probe`
 use std::time::Duration;
 
 use axon_core::frame::hex;
@@ -10,7 +11,7 @@ use axon_hid::HidLink;
 fn show(link: &mut HidLink, name: &str, frame: &[u8]) {
     println!("> {name:10} {}", hex(&frame[..8]));
     match link.exchange(frame, &|_| true, Duration::from_millis(1500)) {
-        Ok(r) => println!("< {} bytes: {}", r.len(), hex(&r[..r.len().min(48)])),
+        Ok(r) => println!("< {} bytes: {}", r.len(), hex(&r)),
         Err(e) => println!("< error: {e}"),
     }
 }
@@ -40,7 +41,13 @@ fn main() {
                 std::thread::sleep(Duration::from_millis(80));
                 for round in 1..=2 {
                     println!("-- round {round}, 40 ms before every request");
-                    for (name, f) in [("read 0/3b", v1::read_frame(0x00, 0x3B)), ("read 3b/24", v1::read_frame(0x3B, 0x24)), ("identity", v1::identity_frame())] {
+                    // identity byte 5 = 0x33 is an AGFRC servo: 43-byte block, one request (read from the AGF program's code)
+                    let reads: Vec<(&str, _)> = if r[5] == 0x33 {
+                        vec![("read 0/2b", v1::read_frame(0x00, 0x2B)), ("identity", v1::identity_frame())]
+                    } else {
+                        vec![("read 0/3b", v1::read_frame(0x00, 0x3B)), ("read 3b/24", v1::read_frame(0x3B, 0x24)), ("identity", v1::identity_frame())]
+                    };
+                    for (name, f) in reads {
                         show(&mut link, name, &f);
                         std::thread::sleep(Duration::from_millis(40));
                     }

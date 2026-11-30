@@ -94,6 +94,76 @@ impl V1Identity {
     pub fn version(&self) -> String {
         self.raw.iter().map(|b| format!("{b:02X}")).collect()
     }
+
+    /// Which servo answered. The AGF programmer software (`agfproggramer.exe`, read from its code) picks the settings
+    /// layout from the first of these bytes when the third is 0x01: 0x03 = Axon v1 (95-byte block), 0x33 = AGFRC
+    /// (43-byte block). Other values are servos neither program's layout here covers.
+    pub fn kind(&self) -> V1Kind {
+        match (self.raw[0], self.raw[2]) {
+            (0x03, 0x01) => V1Kind::Axon,
+            (0x33, 0x01) => V1Kind::Agfrc,
+            (k, _) => V1Kind::Other(k),
+        }
+    }
+}
+
+/// The servo behind a v1 programmer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum V1Kind {
+    /// Axon v1 servo: the 95-byte block of [`V1Block`] (identity `03 21 01 08` on the captured servo).
+    Axon,
+    /// AGFRC servo: the 43-byte block of [`AgfBlock`] (identity `33 32 01 02` on the probed servo).
+    Agfrc,
+    /// Anything else (first identity byte shown).
+    Other(u8),
+}
+
+// ---- AGFRC servos (through the v1 programmer) ------------------------------------------------------------------
+
+/// Size of an AGFRC servo's settings block. The AGF program reads it in one request, `04 cd 00 00 2b`; asking for
+/// more (the Axon v1's 59-byte chunk) is answered with status 0x04 (seen on the real servo).
+pub const AGF_BLOCK_SIZE: usize = 0x2B;
+
+/// An AGFRC servo's settings, read only so far. Laid out like the first 43 bytes of the v2 (MK2) block (byte `i` here
+/// is v2 address `i + 1`): the AGF program's own read routine for this servo (0x4084b8) reads the same bytes and bits
+/// as the v2 stock program for damping, PWM power, soft start, ranges, neutral, signal type, inversion, lose signal and
+/// Over Load. The one difference: Sensitivity is a plain number, 5..=100 in the AGF window, not one of v2's four presets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgfBlock {
+    bytes: [u8; AGF_BLOCK_SIZE],
+}
+
+impl AgfBlock {
+    pub fn new(data: &[u8]) -> Result<AgfBlock> {
+        let bytes: [u8; AGF_BLOCK_SIZE] = data
+            .get(..AGF_BLOCK_SIZE)
+            .and_then(|s| s.try_into().ok())
+            .ok_or_else(|| Error::Protocol(format!("AGFRC settings block needs {AGF_BLOCK_SIZE} bytes, got {}", data.len())))?;
+        Ok(AgfBlock { bytes })
+    }
+
+    pub fn bytes(&self) -> &[u8; AGF_BLOCK_SIZE] {
+        &self.bytes
+    }
+
+    /// The same bytes as a v2 block (zero-filled past byte 42), for the v2 accessors. Fields the AGFRC block does not
+    /// have (v2 model name, serial, date) come out empty there and must not be used.
+    pub fn as_v2(&self) -> crate::config::ConfigBlock {
+        let mut raw = [0u8; crate::config::BLOCK_SIZE];
+        raw[..AGF_BLOCK_SIZE].copy_from_slice(&self.bytes);
+        crate::config::ConfigBlock::new(&raw).expect("size")
+    }
+
+    /// Sensitivity as the AGF program shows it: byte 0x02 is its slider position (5..=100).
+    pub fn sensitivity(&self) -> u8 {
+        self.bytes[0x02]
+    }
+
+    /// Printable text at 0x22..0x2A (`A50BHLW*` on the probed servo; probably its model), trailing `*` removed.
+    pub fn name(&self) -> String {
+        let t: String = self.bytes[0x22..0x2A].iter().take_while(|&&b| b != 0).filter(|b| b.is_ascii_graphic()).map(|&b| b as char).collect();
+        t.trim_end_matches('*').to_string()
+    }
 }
 
 // ---- settings block ------------------------------------------------------------------------------------------
@@ -548,6 +618,13 @@ impl<L: ProgrammerLink> V1Client<L> {
         V1Block::new(&data)
     }
 
+    /// Reads an AGFRC servo's 43-byte block in one request, as the AGF program does.
+    pub fn read_agf_block(&mut self) -> Result<AgfBlock> {
+        let count = AGF_BLOCK_SIZE as u8;
+        let r = self.chunk(&read_frame(0x00, count), 0x00, count)?;
+        AgfBlock::new(&r[5..5 + AGF_BLOCK_SIZE])
+    }
+
     /// Writes the whole block in two chunks, as the stock program does, and requires each echo to match what was sent.
     /// Every write reprograms the servo's settings: call it on explicit user action only.
     pub fn write_block(&mut self, block: &V1Block) -> Result<()> {
@@ -579,7 +656,12 @@ pub struct SimulatedV1Device {
     /// Set when a request comes within 20 ms of the previous reply: like the real programmer, every settings request is
     /// then refused (status 0x02) until the servo is re-plugged (`replug`).
     pub link_broken: bool,
+    /// `Some` = an AGFRC servo with this 43-byte block instead of the Axon v1 servo.
+    agf: Option<[u8; AGF_BLOCK_SIZE]>,
 }
+
+/// Block read from a real AGFRC servo through the v1 programmer (probe, `04 cd 00 00 2b`).
+pub const PROBED_AGF_BLOCK_HEX: &str = "3e8c1c48f02ff064828208dcca735234689cdc0a69900000000301010101011c031841353042484c572aff";
 
 impl Default for SimulatedV1Device {
     fn default() -> Self {
@@ -591,11 +673,20 @@ impl SimulatedV1Device {
     pub fn new() -> Self {
         let mut block = [0u8; BLOCK_SIZE];
         block.copy_from_slice(&from_hex(CAPTURED_BLOCK_HEX).expect("valid hex"));
-        Self { block, servo_present: true, write_count: 0, frames_seen: Vec::new(), last_reply: None, link_broken: false }
+        Self { block, servo_present: true, write_count: 0, frames_seen: Vec::new(), last_reply: None, link_broken: false, agf: None }
     }
 
     pub fn block(&self) -> V1Block {
         V1Block::new(&self.block).expect("size")
+    }
+
+    /// The same programmer with the probed AGFRC servo plugged in.
+    pub fn agfrc() -> Self {
+        let mut d = Self::new();
+        let mut a = [0u8; AGF_BLOCK_SIZE];
+        a.copy_from_slice(&from_hex(PROBED_AGF_BLOCK_HEX).expect("valid hex"));
+        d.agf = Some(a);
+        d
     }
 
     /// Unplug the servo and plug it back in: clears a broken link.
@@ -616,7 +707,8 @@ impl SimulatedV1Device {
                 if self.servo_present {
                     r[3] = 0x01;
                     r[4] = 0x01;
-                    r[5..9].copy_from_slice(&[0x03, 0x21, 0x01, 0x08]);
+                    let id = if self.agf.is_some() { [0x33, 0x32, 0x01, 0x02] } else { [0x03, 0x21, 0x01, 0x08] };
+                    r[5..9].copy_from_slice(&id);
                 } else {
                     r[2] = 0xFA;
                     r[4] = 0x01;
@@ -624,6 +716,25 @@ impl SimulatedV1Device {
             }
             cmd::READ_BLOCK | cmd::WRITE_BLOCK if self.link_broken && self.servo_present => {
                 // seen on real hardware after a request that came too soon
+                r[2] = 0x02;
+                r[3] = f[3];
+                r[4] = f[4];
+            }
+            cmd::READ_BLOCK if self.servo_present && self.agf.is_some() => {
+                // as probed: a read that fits the 43 bytes is answered normally; a larger one with status 0x04 and the
+                // block from its start (whatever the offset)
+                let a = self.agf.expect("agf");
+                let count = (f[4] as usize).min(FRAME_LEN - 5);
+                r[3] = f[3];
+                r[4] = f[4];
+                if f[3] != 0 || count > AGF_BLOCK_SIZE {
+                    r[2] = 0x04;
+                }
+                let n = count.min(AGF_BLOCK_SIZE);
+                r[5..5 + n].copy_from_slice(&a[..n]);
+            }
+            cmd::WRITE_BLOCK if self.agf.is_some() => {
+                // writing an AGFRC servo is not modelled (the app does not write it yet): refuse
                 r[2] = 0x02;
                 r[3] = f[3];
                 r[4] = f[4];

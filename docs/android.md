@@ -20,6 +20,9 @@ is the same code as on the desktop. The simulator is desktop only.
   moves the 64-byte reports. The first time, Android asks to let the app use the programmer (tick "always"). The phone needs
   USB host (OTG) support and a cable or adapter that fits the programmer's USB port. Plugging the programmer in offers to open
   the app.
+- **Typing.** egui cannot open Android's keyboard, so tapping a text box or a number (over load levels, ringtone, names,
+  MinPower...) opens a small dialog with the keyboard; OK puts the answer back. Sliders can be dragged, and their value box is
+  tappable. The window is drawn below the status bar and above the gesture bar.
 - **Files.** *Choose a file...*, *Import* and *Export* use Android's document picker. A picked file is copied into the app's
   cache and read from there. The settings library and the jingle live in the app's private files folder.
 - **Screen.** Keep the screen on while flashing; do not switch apps until it says Done.
@@ -44,8 +47,9 @@ If `cargo` finds a Homebrew Rust instead of rustup's, the Android targets are "n
 ## What has and has not been tested
 
 - The shared code is unchanged and covered by the same tests (`cargo test --workspace`).
-- The APK builds. It has not been run on an emulator or a phone from here. The Android app has **no simulator** (the
+- The APK builds and runs on a real phone (Nothing A024, Android 17): the layout, touch, menus, the keyboard dialog and
+  Connect (which correctly reports "No programmer found" with nothing plugged in) were checked. The Android app has **no simulator** (the
   "Use simulator" box and the Simulator menu are left out); it only talks to a real programmer.
-- **The real USB path is not tested on a phone yet.** It follows the same 64-byte report exchange as the desktop link; if the
+- **A real programmer has not been connected to the phone yet.** It follows the same 64-byte report exchange as the desktop link; if the
   programmer's HID interface has no interrupt OUT endpoint the Java side falls back to a SET_REPORT control request.
   Treat the first real flash from a phone like any first flash: use a spare servo and keep the stock firmware ready.

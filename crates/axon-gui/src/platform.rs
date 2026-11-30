@@ -22,6 +22,19 @@ pub fn save_target(title: &str, suggested_name: &str, filter_name: &str, extensi
     imp::save_target(title, suggested_name, filter_name, extensions)
 }
 
+/// How far the system bars (status bar above, gesture bar below) cover the window, in egui points. Android only.
+#[cfg(target_os = "android")]
+pub fn insets_points(pixels_per_point: f32) -> (f32, f32) {
+    imp::insets_points(pixels_per_point)
+}
+
+/// Asks for text in a system dialog with the keyboard (Android only: egui cannot open the keyboard itself). Blocks until the
+/// user answers; `None` if they cancel.
+#[cfg(target_os = "android")]
+pub fn prompt_text(title: &str, initial: &str, multiline: bool, numeric: bool) -> Option<String> {
+    imp::prompt_text(title, initial, multiline, numeric)
+}
+
 pub struct SaveTarget {
     path: PathBuf,
     #[cfg(target_os = "android")]
@@ -63,16 +76,30 @@ mod imp {
 #[cfg(target_os = "android")]
 mod imp {
     use super::*;
-    use jni::objects::{JObject, JString, JValue};
+    use jni::objects::{JClass, JObject, JString, JValue};
     use jni::{JNIEnv, JavaVM};
+
+    /// The running `AxonActivity`. The context android-activity hands over is the Application, so the activity is looked up in the
+    /// static field `AxonActivity.instance` through the app's class loader (a plain FindClass cannot see app classes from here).
+fn find_activity<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> jni::errors::Result<JObject<'a>> {
+    let loader = env.call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+    let name = env.new_string("eu.qrobotics.axon.AxonActivity")?;
+    let class = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])?.l()?;
+    env.get_static_field(JClass::from(class), "instance", "Leu/qrobotics/axon/AxonActivity;")?.l()
+}
 
     fn with_activity<R>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<R>) -> Option<R> {
         let ctx = ndk_context::android_context();
         // SAFETY: android-activity keeps the VM and the activity alive for the whole process.
         let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
         let mut env = vm.attach_current_thread().ok()?;
-        let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
-        let result = f(&mut env, &activity);
+        let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+        let result = find_activity(&mut env, &context).and_then(|activity| {
+            if activity.is_null() {
+                return Err(jni::errors::Error::NullPtr("the activity is not running"));
+            }
+            f(&mut env, &activity)
+        });
         if env.exception_check().unwrap_or(false) {
             let _ = env.exception_describe();
             let _ = env.exception_clear();
@@ -86,6 +113,32 @@ mod imp {
             return None;
         }
         env.get_string(&JString::from(obj)).ok().map(Into::into)
+    }
+
+    /// Asks Java for the insets about twice a second (they only change when the phone is rotated).
+    pub fn insets_points(pixels_per_point: f32) -> (f32, f32) {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+        static CACHE: Mutex<Option<(Instant, (i32, i32))>> = Mutex::new(None);
+        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.map_or(true, |(t, _)| t.elapsed() > Duration::from_millis(500)) {
+            let px = with_activity(|env, a| Ok((env.call_method(a, "insetTop", "()I", &[])?.i()?, env.call_method(a, "insetBottom", "()I", &[])?.i()?))).unwrap_or((0, 0));
+            *cache = Some((Instant::now(), px));
+        }
+        let (top, bottom) = cache.map_or((0, 0), |(_, px)| px);
+        (top as f32 / pixels_per_point, bottom as f32 / pixels_per_point)
+    }
+
+    pub fn prompt_text(title: &str, initial: &str, multiline: bool, numeric: bool) -> Option<String> {
+        with_activity(|env, a| {
+            let t = env.new_string(title)?;
+            let i = env.new_string(initial)?;
+            let o = env
+                .call_method(a, "promptText", "(Ljava/lang/String;Ljava/lang/String;ZZ)Ljava/lang/String;", &[JValue::Object(&t), JValue::Object(&i), JValue::Bool(multiline as u8), JValue::Bool(numeric as u8)])?
+                .l()?;
+            Ok(string_of(env, o))
+        })
+        .flatten()
     }
 
     pub fn data_dir() -> Option<PathBuf> {

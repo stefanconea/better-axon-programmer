@@ -2,6 +2,7 @@ mod gauge;
 mod jingle_ui;
 mod platform;
 mod theme;
+mod touch;
 mod v1_ui;
 mod worker;
 
@@ -225,6 +226,8 @@ struct App {
     jingle: JinglePrefs,
     jingle_path: Option<std::path::PathBuf>,
     jingle_editor: Option<jingle_ui::Editor>,
+    /// True while the window is phone-sized (set every frame): the log goes to the end of the column.
+    stacked: bool,
     save_to_library: Option<SaveToLibrary>,
     /// The vendor's version tag of each built-in firmware (same order as `STOCK_FIRMWARE`).
     stock_tags: Vec<Option<String>>,
@@ -296,6 +299,7 @@ impl App {
             jingle: JinglePrefs::default(),
             jingle_path: None,
             jingle_editor: None,
+            stacked: false,
             save_to_library: None,
             stock_tags: STOCK_FIRMWARE.iter().map(|f| f.load().ok().and_then(|image| build_tag(&image))).collect(),
             logo: theme::load_logo(ctx),
@@ -615,7 +619,8 @@ You can still try: the update stops before erasing anything if the bootloader do
         egui::Window::new("Save settings to library").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.set_max_width(420.0);
             ui.label("Name for these settings:");
-            let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(380.0));
+            let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(ui.available_width().min(380.0)));
+            touch::tap_text(&edit, &mut name, "Name for these settings", false);
             if !error.is_empty() {
                 ui.label(RichText::new(&error).color(danger_text(ui.visuals().dark_mode)));
             }
@@ -729,7 +734,8 @@ You can still try: the update stops before erasing anything if the bootloader do
                 }
                 LibraryAction::Rename(text) => {
                     ui.label(format!("New name for \"{}\":", selected_name.clone().unwrap_or_default()));
-                    let edit = ui.add(egui::TextEdit::singleline(text).desired_width(400.0));
+                    let edit = ui.add(egui::TextEdit::singleline(text).desired_width(ui.available_width().min(400.0)));
+                    touch::tap_text(&edit, text, "New name", false);
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         if ui.button("Cancel").clicked() {
@@ -1164,7 +1170,7 @@ impl App {
     fn status_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.add_space(2.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let programmer = match (self.connected, self.simulator) {
                     (true, true) => "connected (simulator)",
                     (true, false) => "connected",
@@ -1210,7 +1216,9 @@ impl App {
 
     // ---- left column: the servo and its settings ----------------------------------------------------------
     fn settings_column(&mut self, ui: &mut egui::Ui, editable: bool, dirty: Dirty) {
-        self.log_box(ui);
+        if !self.stacked {
+            self.log_box(ui);
+        }
 
         group_box(ui, "Servo", None, |ui| {
             egui::Grid::new("identity").num_columns(4).spacing([16.0, 2.0]).show(ui, |ui| {
@@ -1244,11 +1252,11 @@ impl App {
                     ui.end_row();
 
                     field_label(ui, "Damping factor", dirty.damping);
-                    ui.add(egui::Slider::new(&mut self.s.damping, 0.0..=255.0).fixed_decimals(0));
+                    slider_with_value(ui, &mut self.s.damping, 0.0..=255.0, 0, "", "Damping factor (0 to 255)");
                     ui.end_row();
 
                     field_label(ui, "PWM power", dirty.pwm_power);
-                    ui.add(egui::Slider::new(&mut self.s.pwm_power, 0.0..=100.0).fixed_decimals(1).suffix(" %"));
+                    slider_with_value(ui, &mut self.s.pwm_power, 0.0..=100.0, 1, " %", "PWM power (0 to 100 %)");
                     ui.end_row();
 
                     field_label(ui, "Inversion", dirty.inversion);
@@ -1266,7 +1274,8 @@ impl App {
 
                     // Special signal modes: off by default, red when enabled; at most one at a time.
                     field_label(ui, "Special signal", dirty.signal_type);
-                    ui.horizontal(|ui| {
+                    let stacked = self.stacked;
+                    let mut buttons = |ui: &mut egui::Ui| {
                         for t in [SignalType::FutabaSr, SignalType::SanwaSr, SignalType::FutabaUr] {
                             let on = self.s.signal_type == Some(t);
                             if red_toggle(ui, on, t.label()).clicked() {
@@ -1276,7 +1285,13 @@ impl App {
                         if self.s.signal_type.is_none() {
                             ui.label("unknown (custom value)");
                         }
-                    });
+                    };
+                    // On a phone the three buttons do not fit in a row: stack them.
+                    if stacked {
+                        ui.vertical(|ui| buttons(ui));
+                    } else {
+                        ui.horizontal(|ui| buttons(ui));
+                    }
                     ui.end_row();
 
                     field_label(ui, "On signal loss", dirty.lose_signal);
@@ -1306,8 +1321,10 @@ impl App {
                     ui.end_row();
                     for i in 0..3 {
                         field_label(ui, &format!("Level {}", i + 1), dirty.ol_seconds[i] || dirty.ol_percent[i]);
-                        ui.add(egui::DragValue::new(&mut self.s.over_load_seconds[i]).speed(0.1).range(0.5..=19.5).fixed_decimals(1).suffix(" s"));
-                        ui.add(egui::DragValue::new(&mut self.s.over_load_percent[i]).speed(0.5).range(10.0..=100.0).fixed_decimals(0).suffix(" %"));
+                        let r = ui.add(egui::DragValue::new(&mut self.s.over_load_seconds[i]).speed(0.1).range(0.5..=19.5).fixed_decimals(1).suffix(" s"));
+                        touch::tap_number(&r, &mut self.s.over_load_seconds[i], 0.5, 19.5, &format!("Level {} time (s)", i + 1));
+                        let r = ui.add(egui::DragValue::new(&mut self.s.over_load_percent[i]).speed(0.5).range(10.0..=100.0).fixed_decimals(0).suffix(" %"));
+                        touch::tap_number(&r, &mut self.s.over_load_percent[i], 10.0, 100.0, &format!("Level {} power limit (%)", i + 1));
                         ui.end_row();
                     }
                 });
@@ -1322,10 +1339,12 @@ impl App {
                 ui.add_enabled_ui(editable, |ui| {
                     egui::Grid::new("manufacturer").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
                         field_label(ui, "MinPower", min_power_changed);
-                        ui.add(egui::DragValue::new(&mut self.mfg.min_power).range(0..=255).speed(1.0));
+                        let r = ui.add(egui::DragValue::new(&mut self.mfg.min_power).range(0..=255).speed(1.0));
+                        touch::tap_number(&r, &mut self.mfg.min_power, 0.0, 255.0, "MinPower (0 to 255)");
                         ui.end_row();
                         field_label(ui, "SysAmp", sys_amp_changed);
-                        ui.add(egui::DragValue::new(&mut self.mfg.sys_amp).range(0..=255).speed(1.0));
+                        let r = ui.add(egui::DragValue::new(&mut self.mfg.sys_amp).range(0..=255).speed(1.0));
+                        touch::tap_number(&r, &mut self.mfg.sys_amp, 0.0, 255.0, "SysAmp (0 to 255)");
                         ui.end_row();
                     });
                 });
@@ -1665,11 +1684,19 @@ impl App {
         let editable = self.servo_present && idle;
         let dirty = self.dirty();
 
+        // On a phone the window runs under the status bar and the gesture bar: keep clear of both.
+        #[cfg(target_os = "android")]
+        {
+            let (top, bottom) = platform::insets_points(ctx.pixels_per_point());
+            egui::TopBottomPanel::top("inset_top").exact_height(top).frame(egui::Frame::NONE).show_separator_line(false).show(ctx, |_| {});
+            egui::TopBottomPanel::bottom("inset_bottom").exact_height(bottom).frame(egui::Frame::NONE).show_separator_line(false).show(ctx, |_| {});
+        }
         self.menu_bar(ctx, idle);
         self.toolbar(ctx, idle);
         self.status_bar(ctx);
 
-        if is_narrow(ctx) {
+        self.stacked = is_narrow(ctx);
+        if self.stacked {
             // A phone: the two columns are stacked into one that scrolls.
             egui::CentralPanel::default().show(ctx, |ui| {
                 egui::ScrollArea::vertical().id_salt("stack").auto_shrink([false, false]).show(ui, |ui| {
@@ -1680,6 +1707,7 @@ impl App {
                     } else {
                         self.settings_column(ui, editable, dirty);
                         self.monitor_column(ui, editable, dirty);
+                        self.log_box(ui);
                     }
                 });
             });
@@ -1721,6 +1749,23 @@ fn is_narrow(ctx: &egui::Context) -> bool {
     ctx.screen_rect().width() < NARROW_WIDTH
 }
 
+/// A slider with its value. On the desktop the slider's own value box is used; on a phone the value is a separate box that
+/// opens the keyboard dialog when tapped (the slider's own box cannot be typed into there).
+fn slider_with_value(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, decimals: usize, suffix: &str, title: &str) {
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = title;
+        ui.add(egui::Slider::new(value, range).fixed_decimals(decimals).suffix(suffix));
+    }
+    #[cfg(target_os = "android")]
+    ui.horizontal(|ui| {
+        ui.spacing_mut().slider_width = (ui.available_width() - 110.0).max(80.0);
+        ui.add(egui::Slider::new(value, range.clone()).show_value(false));
+        let r = ui.add(egui::DragValue::new(value).range(range.clone()).fixed_decimals(decimals).suffix(suffix));
+        touch::tap_number(&r, value, *range.start() as f64, *range.end() as f64, title);
+    });
+}
+
 /// `[ value ] [-] [+]`: a number you can drag or type, with single-step buttons.
 fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bool) {
     ui.horizontal(|ui| {
@@ -1728,7 +1773,8 @@ fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bo
         if signed {
             drag = drag.custom_formatter(|v, _| format!("{v:+.0}")).custom_parser(|s| s.trim().parse::<f64>().ok());
         }
-        ui.add(drag);
+        let r = ui.add(drag);
+        touch::tap_number(&r, value, min as f64, max as f64, "Value");
         if ui.small_button("-").clicked() {
             *value = (*value - 1.0).max(min);
         }

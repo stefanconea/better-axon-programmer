@@ -32,6 +32,21 @@ public class AxonActivity extends NativeActivity {
     private static final int REQUEST_SAVE = 4102;
     private static final int PROGRAMMER_PID = 0x13AA;
 
+    /** The running activity. The Rust code finds it here (the context it is given is the Application, not this activity). */
+    public static volatile AxonActivity instance;
+
+    @Override
+    protected void onCreate(android.os.Bundle savedInstanceState) {
+        instance = this; // before the native code starts
+        super.onCreate(savedInstanceState);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
     private UsbManager usb;
     private UsbDevice device;
     private UsbDeviceConnection connection;
@@ -152,6 +167,79 @@ public class AxonActivity extends NativeActivity {
         iface = null;
         endpointIn = null;
         endpointOut = null;
+    }
+
+    // ---- system bars ---------------------------------------------------------------------------------------------
+
+    private int bar(boolean top) {
+        android.view.WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
+        int value = 0;
+        if (insets != null) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                value = top ? bars.top : bars.bottom;
+            } else {
+                value = top ? insets.getSystemWindowInsetTop() : insets.getSystemWindowInsetBottom();
+            }
+        }
+        if (value == 0 && top) {
+            // The window is not attached yet, or reports nothing: fall back to the status bar's size from the resources.
+            int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (id > 0) value = getResources().getDimensionPixelSize(id);
+        }
+        return value;
+    }
+
+    /** Height in pixels of the status bar (or cutout) that covers the top of the window. */
+    public int insetTop() {
+        return bar(true);
+    }
+
+    /** Height in pixels of the navigation / gesture bar that covers the bottom of the window. */
+    public int insetBottom() {
+        return bar(false);
+    }
+
+    // ---- typing ---------------------------------------------------------------------------------------------------
+    // egui cannot open Android's keyboard, so a text box or number the user taps is edited in a system dialog instead.
+
+    private volatile String typed;
+
+    /** Shows a dialog with a text box (and the keyboard) and waits. Returns the new text, or null if cancelled. */
+    public String promptText(String title, String initial, boolean multiline, boolean numeric) {
+        typed = null;
+        final CountDownLatch done = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            final android.widget.EditText box = new android.widget.EditText(this);
+            box.setText(initial);
+            if (numeric) {
+                box.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+            } else if (multiline) {
+                box.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                box.setMinLines(4);
+                box.setGravity(android.view.Gravity.TOP);
+            } else {
+                box.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+                box.setSingleLine(true);
+            }
+            box.setSelection(box.getText().length());
+            android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton("OK", (d, w) -> typed = box.getText().toString())
+                .setNegativeButton("Cancel", null)
+                .setOnDismissListener(d -> done.countDown())
+                .create();
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            dialog.show();
+            box.requestFocus();
+        });
+        try {
+            done.await();
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        return typed;
     }
 
     // ---- files ----------------------------------------------------------------------------------------------------

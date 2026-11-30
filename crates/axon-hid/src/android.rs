@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use axon_core::error::{Error, Result};
 use axon_core::link::{Generation, ProgrammerLink};
-use jni::objects::{JByteArray, JObject, JString, JValue};
+use jni::objects::{JByteArray, JClass, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 
 pub const VID: u16 = 0x0473;
@@ -21,14 +21,28 @@ fn io(e: impl std::fmt::Display) -> Error {
     Error::Io(e.to_string())
 }
 
+/// The running `AxonActivity`. The context android-activity hands over is the Application, so the activity is looked up in the
+/// static field `AxonActivity.instance` through the app's class loader (a plain FindClass cannot see app classes from here).
+fn find_activity<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> jni::errors::Result<JObject<'a>> {
+    let loader = env.call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+    let name = env.new_string("eu.qrobotics.axon.AxonActivity")?;
+    let class = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])?.l()?;
+    env.get_static_field(JClass::from(class), "instance", "Leu/qrobotics/axon/AxonActivity;")?.l()
+}
+
 /// Runs `f` with a JNI environment for this thread and the activity object.
 fn with_activity<R>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<R>) -> Result<R> {
     let ctx = ndk_context::android_context();
     // SAFETY: the pointers come from android-activity, which keeps the VM and the activity alive for the whole process.
     let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }.map_err(io)?;
     let mut env = vm.attach_current_thread().map_err(io)?;
-    let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
-    let result = f(&mut env, &activity);
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let result = find_activity(&mut env, &context).and_then(|activity| {
+        if activity.is_null() {
+            return Err(jni::errors::Error::NullPtr("the activity is not running"));
+        }
+        f(&mut env, &activity)
+    });
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_describe();
         let _ = env.exception_clear();

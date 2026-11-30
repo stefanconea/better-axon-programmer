@@ -313,8 +313,8 @@ impl Worker {
             }
             Cmd::Flash { image, recover } => self.run_flash(&image, recover),
             Cmd::CheckBootloader { image, source } => {
-                let result = match self.client.as_mut() {
-                    Some(c) => update::check_bootloader(&mut c.link, &FlashOptions::default()),
+                let result = match self.update_link() {
+                    Some(link) => update::check_bootloader(link, &FlashOptions::default()),
                     None => Err("The programmer is not connected".to_string()),
                 };
                 match &result {
@@ -478,14 +478,22 @@ impl Worker {
         }
     }
 
+    /// The raw link of whichever programmer is connected (v2 or v1): the update frames go through it either way.
+    fn update_link(&mut self) -> Option<&mut Box<dyn ProgrammerLink>> {
+        if let Some(c) = self.client.as_mut() {
+            return Some(&mut c.link);
+        }
+        self.v1.as_mut().map(|c| &mut c.link)
+    }
+
     fn run_flash(&mut self, image: &SfmFile, recover: bool) {
-        if self.client.is_none() {
+        if self.client.is_none() && self.v1.is_none() {
             return;
         }
         self.log(format!("{} started.", if recover { "Recover" } else { "Flash" }));
-        let Some(c) = self.client.as_mut() else { return };
         let tx = self.ev_tx.clone();
         let ctx = self.ctx.clone();
+        let Some(link) = self.update_link() else { return };
         let mut progress = |p: FlashProgress| {
             let _ = tx.send(Event::FlashProgress(p));
             ctx.request_repaint();
@@ -496,7 +504,7 @@ impl Worker {
             v
         };
         // No polling happens during this call: the worker thread is busy.
-        let result = update::flash(&mut c.link, image, &FlashOptions::default(), &mut rng, &mut progress);
+        let result = update::flash(link, image, &FlashOptions::default(), &mut rng, &mut progress);
         match &result {
             Ok(()) => {
                 self.log("Update finished. The servo is restarting...");

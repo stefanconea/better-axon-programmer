@@ -514,6 +514,20 @@ You can still try: the update stops before erasing anything if the bootloader do
         self.connected && self.generation == Generation::V1
     }
 
+    /// Flashing needs a servo whose model is known: a v2 servo, or an Axon v1 servo (not an AGFRC one, which has no firmware file).
+    fn can_flash_here(&self) -> bool {
+        !self.is_v1() || self.v1.block.is_some()
+    }
+
+    /// The model name of the connected servo (what a firmware file's first line must name), empty when unknown.
+    fn servo_model(&self) -> String {
+        if self.is_v1() {
+            self.v1.block.as_ref().map(|b| b.model()).unwrap_or_default()
+        } else {
+            self.block.as_ref().map(|b| b.model()).unwrap_or_default()
+        }
+    }
+
     fn has_changes(&self) -> bool {
         if self.is_v1() {
             return self.v1.changes() > 0;
@@ -825,7 +839,7 @@ You can still try: the update stops before erasing anything if the bootloader do
     }
 
     fn start_flash(&mut self, recover: bool) {
-        let Some(path) = platform::pick_file("Choose a firmware file (.sfm)", "Axon firmware (*.sfm)", &["sfm"]) else {
+        let Some(path) = platform::pick_file("Choose a firmware file (.sfm or .sfw)", "Axon firmware (*.sfm, *.sfw)", &["sfm", "sfw"]) else {
             return;
         };
         let image = match SfmFile::load(&path) {
@@ -871,7 +885,7 @@ You can still try: the update stops before erasing anything if the bootloader do
 
     /// Builds the confirmation box. `bootloader_note` is the result of the Recover pre-check (empty for a normal flash).
     fn build_confirm(&mut self, image: SfmFile, source: String, recover: bool, bootloader_note: String) {
-        let servo_model = self.block.as_ref().map(|b| b.model()).unwrap_or_default();
+        let servo_model = self.servo_model();
         if !recover && !servo_model.eq_ignore_ascii_case(&image.model) {
             self.status = format!(
                 "Firmware is for {} but the servo is {}. Nothing was changed.",
@@ -883,7 +897,7 @@ You can still try: the update stops before erasing anything if the bootloader do
         }
         let mut image = image;
         let mut jingle_note = String::new();
-        if self.jingle.enabled && !recover {
+        if self.jingle.enabled && !recover && !self.is_v1() {
             let applied = self.jingle.resolve().and_then(|(j, _)| jingle::apply(&image, &j, self.jingle.scale_percent));
             match applied {
                 Ok((patched, _)) => {
@@ -1073,11 +1087,11 @@ impl App {
                         self.write_clicked();
                     }
                     ui.separator();
-                    if ui.add_enabled(self.servo_present && idle && !self.is_v1(), Button::new("Flash firmware...")).clicked() {
+                    if ui.add_enabled(self.servo_present && idle && self.can_flash_here(), Button::new("Flash firmware...")).clicked() {
                         ui.close_menu();
                         self.open_picker(false);
                     }
-                    if ui.add_enabled(self.connected && idle && !self.is_v1(), Button::new("Recover servo...")).clicked() {
+                    if ui.add_enabled(self.connected && idle, Button::new("Recover servo...")).clicked() {
                         ui.close_menu();
                         self.open_picker(true);
                     }
@@ -1160,10 +1174,10 @@ impl App {
                     self.revert_clicked();
                 }
                 ui.separator();
-                if ui.add_enabled(self.servo_present && idle && !self.is_v1(), Button::new("Flash...")).on_hover_text("Flash firmware: flash a .sfm file to the detected servo (the model must match).").clicked() {
+                if ui.add_enabled(self.servo_present && idle && self.can_flash_here(), Button::new("Flash...")).on_hover_text("Flash firmware: flash a .sfm file to the detected servo (the model must match).").clicked() {
                     self.open_picker(false);
                 }
-                if ui.add_enabled(self.connected && idle && !self.is_v1(), Button::new("Recover...")).on_hover_text("Recover servo: for a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
+                if ui.add_enabled(self.connected && idle, Button::new("Recover...")).on_hover_text("Recover servo: for a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
                     self.open_picker(true);
                 }
             });
@@ -1515,14 +1529,17 @@ impl App {
             Continue,
         }
         let Some((recover, mut selected)) = self.picker.as_ref().map(|p| (p.recover, p.selected)) else { return };
-        let servo_model = self.block.as_ref().map(|b| b.model()).unwrap_or_default();
+        let servo_model = self.servo_model();
+        let v1 = self.is_v1();
         // A normal flash only offers the firmware for the connected servo. Recover cannot read the servo's model, so it
         // offers all of them and says so.
-        let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model)).collect();
+        let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| !v1 && (recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model))).collect();
         let mut choice = None;
         egui::Window::new(if recover { "Recover servo" } else { "Flash firmware" }).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.set_max_width(window_width(ctx, 460.0));
-            if recover {
+            if v1 {
+                ui.label("Choose the firmware file (.sfw) for your v1 servo. The programmer checks that it is for this model.");
+            } else if recover {
                 ui.label("The servo does not answer, so its model cannot be read. Pick the firmware that matches your servo, or choose a file.");
             } else if entries.is_empty() {
                 let what = if servo_model.is_empty() { "this servo".to_string() } else { servo_model.clone() };

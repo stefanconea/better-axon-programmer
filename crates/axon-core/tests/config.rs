@@ -96,7 +96,7 @@ fn neutral_is_a_signed_16_bit_little_endian_value() {
 
 #[test]
 fn ranges_are_clamped_to_the_stock_limits() {
-    for (input, expected) in [(0, 10), (10, 10), (123, 123), (250, 250), (255, 250), (-5, 10)] {
+    for (input, expected) in [(0, 10), (10, 10), (123, 123), (250, 250), (255, 255), (300, 255), (-5, 10)] {
         let mut b = ConfigBlock::from_hex(SERVO2).unwrap();
         b.set_left_range(input);
         b.set_right_range(input);

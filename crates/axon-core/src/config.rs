@@ -11,7 +11,7 @@ pub const BLOCK_SIZE: usize = 59;
 pub const WRITABLE_SIZE: usize = 44;
 /// The stock window clamps both ranges to this span (a zeroed block shows as the minimum).
 pub const RANGE_MIN: u8 = 10;
-pub const RANGE_MAX: u8 = 250;
+pub const RANGE_MAX: u8 = 255;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sensitivity {

@@ -1,13 +1,13 @@
 //! Half-circle gauge for the servo's travel. The green arc is the allowed range, the two round handles are the left and
 //! right limits (drag them), the small triangle is the centre offset and the needle is the pulse the programmer is driving
 //! right now (live telemetry). Angles are measured from straight up: left is negative, right is positive. A range value of
-//! 250 is drawn at 90 degrees; the drawing scale is a visual aid only, the real unit of the range value is not known.
+//! 255 (the largest value) is drawn at 90 degrees; the drawing scale is a visual aid only, the real unit of the range value is not known.
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Sense, Shape, Stroke};
 
-const FULL_SCALE: f32 = 250.0;
+const FULL_SCALE: f32 = 255.0;
 const MIN_VALUE: f32 = 10.0;
-const MAX_VALUE: f32 = 250.0;
+const MAX_VALUE: f32 = 255.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Handle {

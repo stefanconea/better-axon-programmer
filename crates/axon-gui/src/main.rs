@@ -1346,10 +1346,10 @@ impl App {
             ui.add_enabled_ui(editable, |ui| {
                 ui.horizontal(|ui| {
                     field_label(ui, "Left range", dirty.left);
-                    step_value(ui, &mut self.s.left_range, 10.0, 250.0, false);
+                    step_value(ui, &mut self.s.left_range, 10.0, 255.0, false);
                     ui.add_space(24.0);
                     field_label(ui, "Right range", dirty.right);
-                    step_value(ui, &mut self.s.right_range, 10.0, 250.0, false);
+                    step_value(ui, &mut self.s.right_range, 10.0, 255.0, false);
                 });
                 ui.horizontal(|ui| {
                     field_label(ui, "Center offset", dirty.neutral);

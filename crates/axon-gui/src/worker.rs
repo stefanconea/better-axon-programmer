@@ -58,7 +58,7 @@ pub fn spawn(ctx: eframe::egui::Context) -> WorkerHandle {
     let (ev_tx, ev_rx) = mpsc::channel::<Event>();
     std::thread::Builder::new()
         .name("axon-worker".into())
-        .spawn(move || Worker { cmd_rx, ev_tx, ctx, client: None, servo_present: false, misses: 0, laptop_control: false }.run())
+        .spawn(move || Worker { cmd_rx, ev_tx, ctx, client: None, servo_present: false, misses: 0, laptop_control: false, output_pulse_us: 1500 }.run())
         .expect("spawn worker");
     WorkerHandle { tx: cmd_tx, rx: ev_rx }
 }
@@ -70,10 +70,37 @@ struct Worker {
     client: Option<Client<Box<dyn ProgrammerLink>>>,
     servo_present: bool,
     misses: u32,
-    /// The laptop drives the servo signal (telemetry source). Identity requests are relayed to the servo over the
-    /// same signal wire and interrupt the generated pulses (the automatic sweep stuttered), and the stock program
-    /// made no identity request at all after taking control in our capture, so none are sent meanwhile.
+    /// The laptop drives the servo signal (telemetry source), see `identity_poll_blocked`.
     laptop_control: bool,
+    /// The pulse the programmer is driving right now (telemetry bytes 5..=6).
+    output_pulse_us: u16,
+}
+
+/// Output pulses within this distance of 1500 us count as "at rest" (the idle joystick reads about 1515).
+const REST_BAND_US: u16 = 40;
+
+/// Identity requests are relayed to the servo over the same signal wire that carries the pulses, and each one
+/// interrupts them: the automatic sweep stuttered, and a CR-mode servo spun with the joystick slowed down now and
+/// then (confirmed: no slowdown with the requests off). So with a servo present none are sent while the laptop drives
+/// the signal or the output is away from rest. With the output at rest they continue, so an unplugged servo is still
+/// noticed. With no servo present they always run, to notice a plug-in.
+fn identity_poll_blocked(servo_present: bool, laptop_control: bool, output_pulse_us: u16) -> bool {
+    laptop_control || (servo_present && output_pulse_us.abs_diff(1500) > REST_BAND_US)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::identity_poll_blocked as blocked;
+
+    #[test]
+    fn identity_requests_wait_while_the_servo_is_being_driven() {
+        assert!(!blocked(true, false, 1515), "idle joystick: polling goes on");
+        assert!(!blocked(true, false, 1500));
+        assert!(blocked(true, false, 1700), "spinning: no requests");
+        assert!(blocked(true, false, 1300));
+        assert!(blocked(true, true, 1500), "laptop control: no requests");
+        assert!(!blocked(false, false, 1900), "no servo yet: keep looking for one");
+    }
 }
 
 const TELEMETRY_EVERY: Duration = Duration::from_millis(120);
@@ -121,6 +148,7 @@ impl Worker {
                 match self.client.as_mut().unwrap().read_telemetry() {
                     Ok(Some(t)) => {
                         self.laptop_control = t.source == axon_core::telemetry::ControlSource::Laptop;
+                        self.output_pulse_us = t.output_pulse_us;
                         self.send(Event::Telemetry(t));
                     }
                     Ok(None) => {}
@@ -130,8 +158,8 @@ impl Worker {
                     }
                 }
             }
-            if now >= next_identity && self.laptop_control {
-                next_identity = now + IDENTITY_WITH_SERVO; // keep the pulse generator undisturbed while we drive the servo
+            if now >= next_identity && identity_poll_blocked(self.servo_present, self.laptop_control, self.output_pulse_us) {
+                next_identity = now + IDENTITY_WITH_SERVO; // keep the pulses undisturbed while the servo is being driven
             } else if now >= next_identity {
                 match self.client.as_mut().unwrap().try_read_identity() {
                     Ok(Some(_)) => {

@@ -22,7 +22,9 @@ Linux and macOS on every push.
   before any write test.
 - **Never poll the servo identity (`0x8A`) faster than the stock program** (about once per 1.2 s with a servo present).
   Faster polling is suspected to hang the servo firmware (it has endless-loop error paths in some states). Never poll
-  during a flash.
+  during a flash. Also: identity requests reach the servo over the signal wire and disturb its pulses (a CR-mode servo
+  spun with the joystick slowed down now and then; the sweep stuttered), so the worker sends none while the laptop
+  drives the signal or the output pulse is away from rest (outside 1500 +/- 40 us); see `identity_poll_blocked`.
 - **Every `0xCB` write erases and reprograms a flash page** on the servo. Flash endurance is limited — never write on
   every UI tick, only on explicit user action, and only write fields the user actually changed (`EditableSettings::apply`
   diffs against a baseline so untouched fields keep their exact original bytes — this matters because re-deriving a

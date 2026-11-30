@@ -536,3 +536,10 @@ fn the_v1_wire_capture_is_well_formed_and_the_write_changes_only_sensitivity() {
     let ours = write_frame(0x00, &written.bytes()[..0x3B]).unwrap();
     assert_eq!(ours[5..5 + 0x3B], w1[6..6 + 0x3B]);
 }
+
+#[test]
+fn the_model_name_of_the_captured_servo_is_read_from_the_block() {
+    // docs: "SA81BHMW" at 0x40 on the captured servo; the firmware files for it start with `@0801SA81BHMW`
+    let dev = SimulatedV1Device::new();
+    assert_eq!(dev.block().model(), "SA81BHMW");
+}

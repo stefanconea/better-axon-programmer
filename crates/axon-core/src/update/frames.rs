@@ -131,3 +131,23 @@ pub fn echoes_frame(r: &[u8], frame: &[u8]) -> bool {
 pub fn is_finish_reply(r: &[u8]) -> bool {
     r.len() >= 8 && r[0] == REPORT_ID && r[1] == 0x01 && r[5] == 0xFF && r[6] == 0x55 && r[7] == 0xAA
 }
+
+// ---- the v1 programmer (VID 0x0471): same commands, its own reply layout -----------------------------------
+// Captured with the stock v1 software (docs/captures/v1-firmware-update-hid.txt). The enter reply is
+// `04 01 00 01 02 56 30 2E 33 08 01` (it echoes the request's first two data bytes, then "V0.3" and the id 0x0801), the challenge
+// and data replies are laid out like the v2's, and the finish frame is `04 83 16 FF 55 AA`, echoed back.
+
+/// `04 83 16 FF 55 AA` (the stock v1 software leaves the previous frame's bytes after it; they carry no meaning).
+pub fn finish_frame_v1() -> Frame {
+    let mut f = [0u8; FRAME_LEN];
+    f[..6].copy_from_slice(&[0x04, FINISH, 0x16, 0xFF, 0x55, 0xAA]);
+    f
+}
+
+pub fn is_enter_reply_v1(r: &[u8]) -> bool {
+    r.len() >= 11 && r[0] == REPORT_ID && r[1] == 0x01 && r[3] == 0x01 && r[4] == 0x02 && &r[5..6] == b"V"
+}
+
+pub fn is_finish_reply_v1(r: &[u8]) -> bool {
+    r.len() >= 6 && r[0] == REPORT_ID && r[1] == 0x01 && r[3] == 0xFF && r[4] == 0x55 && r[5] == 0xAA
+}

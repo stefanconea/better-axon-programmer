@@ -22,9 +22,25 @@ can run our own custom firmware on servos we own.
   writes the stock beep already uses. See `firmware/mods/startup_sound/`.
 - **Embedded metadata recovered**: version `ASSV32 07/07/25` at
   `0x1AF0`, serial-number slot at `0x1C21`, model `MAXMK2` at `0x1C30`.
+- **v1 servos supported too**: the older Axon v1 servos use `.sfw` files (AES key `T` x16), read and flashed by the app
+  through the v1 programmer. See "Firmware file keys" below.
 - **No additional firmware blobs in the stock exe** — the `.sfm` key is
   built at runtime from scattered `stfld` writes (why we had to
   decompile), the `.pcf` key is a literal in a resource.
+
+## Firmware file keys
+
+| Servo generation | File | Cipher | Key | Notes |
+|---|---|---|---|---|
+| v2 (MK2, programmer VID 0x0473) | `.sfm` | AES-128-CBC, zero IV, no padding | `77 0B AC D9 28 01 CE 8A 30 2D A2 10 CD 24 8D 1F` | 16-byte opaque header, then the encrypted text. Bootloader id `0822`. |
+| v1 (Axon v1, programmer VID 0x0471) | `.sfw` | AES-128, header block in ECB, body in CBC with a zero IV, no padding | `54 54 54 54 54 54 54 54 54 54 54 54 54 54 54 54` (sixteen times ASCII `T`) | Header block = `<u32 LE text length> + 12 x 'x'`, encrypted on its own, then the encrypted text padded to 16 bytes. Bootloader id `0801`. |
+| v2 program cards | `.pcf` | other key and IV | not recorded here | |
+
+Both file types decrypt to the same text layout (`@<id><model>`, `$<page>` erase lines, `:<record>` Intel HEX
+records, `:00000001FF`). The v1 key was found by hooking the key setup of the stock v1 program while it opened a
+`.sfw` file (it is a native program with a Rijndael implementation, so the key is not a constant in the file).
+The v1 models are named `SA33` (Axon Mini) and `SA81BHMW` (Axon Max) in the files. Details and the update
+protocol are in `docs/hid-protocol.md` (sections 3.2d and 9).
 
 ## What is / isn't in the firmware
 

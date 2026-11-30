@@ -1793,10 +1793,14 @@ mod tests {
 
     /// Like `connected_window`, with a settings library in a throwaway folder (so a test never touches the real one).
     fn connected_window_with(library: Option<Library>) -> (Harness<'static>, Rc<RefCell<Option<App>>>) {
+        connected_window_sized(egui::vec2(720.0, 640.0), library)
+    }
+
+    fn connected_window_sized(size: egui::Vec2, library: Option<Library>) -> (Harness<'static>, Rc<RefCell<Option<App>>>) {
         let mut library = library;
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
         let shared = app.clone();
-        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).with_max_steps(HARNESS_MAX_STEPS).build(move |ctx| {
+        let mut harness = Harness::builder().with_size(size).with_max_steps(HARNESS_MAX_STEPS).build(move |ctx| {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);
@@ -2510,5 +2514,17 @@ mod tests {
         harness.run();
         assert!(harness.query_by_label_contains("Longer than the").is_some());
         assert!(!harness.get_by_label("Save").is_disabled());
+    }
+
+    /// On a phone-sized window the two columns are stacked into one scrolling column and the logo is left out.
+    #[test]
+    fn a_phone_sized_window_stacks_the_columns() {
+        let (harness, _app) = connected_window_sized(egui::vec2(400.0, 800.0), None);
+        let x = |label: &str| harness.get_by_label(label).raw_bounds().unwrap_or_else(|| panic!("{label} has no bounds")).x0;
+        assert!((x("Sensitivity") - x("Servo")).abs() < 40.0, "settings are not at the left");
+        assert!(harness.query_by_label("Quantum Robotics logo").is_none(), "the logo must be left out on a phone");
+        // everything is in one column: the settings box spans the window, it does not stop at a side panel
+        let settings = harness.get_by_label("Sensitivity").raw_bounds().unwrap();
+        assert!(settings.x1 < 400.0 && x("Sensitivity") < 200.0);
     }
 }

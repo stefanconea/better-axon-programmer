@@ -1,0 +1,50 @@
+# Android app
+
+The same program as the desktop one, as an Android app: the Rust core (`axon-core`) and the egui window (`axon-gui`) run
+inside a `NativeActivity`; only three things are Android-specific and live outside the shared code.
+
+| What | Where |
+|---|---|
+| USB link to the programmer | `crates/axon-hid/src/android.rs` (Rust end) and `android/java/.../AxonActivity.java` (Android USB host API) |
+| File picking, saving, where files live | `crates/axon-gui/src/platform.rs` (Rust end) and `AxonActivity.java` (system document picker) |
+| Phone layout and touch sizes | `crates/axon-gui/src/lib.rs` (`is_narrow`), `theme::touch_sizes` |
+
+Everything else (settings, settings library, firmware flashing, built-in stock firmware, jingle editor, manufacturer settings,
+simulator) is the same code as on the desktop.
+
+## What is different on a phone
+
+- **Layout.** Narrower than 700 points, the two columns become one scrolling column (Servo, Settings, Over load, then Travel,
+  Position, Current). The menus, the toolbar and every window are the same. Touch targets and text are larger.
+- **USB.** Android does not give apps raw HID devices, so the Java side opens the programmer through the USB host API and
+  moves the 64-byte reports. The first time, Android asks to let the app use the programmer (tick "always"). The phone needs
+  USB host (OTG) support and a cable or adapter that fits the programmer's USB port. Plugging the programmer in offers to open
+  the app.
+- **Files.** *Choose a file...*, *Import* and *Export* use Android's document picker. A picked file is copied into the app's
+  cache and read from there. The settings library and the jingle live in the app's private files folder.
+- **Screen.** Keep the screen on while flashing; do not switch apps until it says Done.
+
+## Building
+
+Needs the Android SDK with an NDK, a JDK 17, rustup with the Android targets and `cargo-ndk`:
+
+```
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install cargo-ndk
+android/build.sh                       # -> android/build/axon-programmer.apk (64-bit ARM phones)
+ABIS="arm64-v8a x86_64" android/build.sh   # also for the x86_64 emulator
+adb install -r android/build/axon-programmer.apk
+```
+
+No Gradle: the script builds the library with `cargo ndk`, compiles the Java with `javac` and `d8`, and packs and signs
+the APK with `aapt2`, `zipalign` and `apksigner` (a local debug key, `android/debug.keystore`, created on first use).
+If `cargo` finds a Homebrew Rust instead of rustup's, the Android targets are "not installed": the script puts
+`~/.cargo/bin` first for that reason.
+
+## What has and has not been tested
+
+- The shared code is unchanged and covered by the same tests (`cargo test --workspace`).
+- The APK builds. The app was run on an Android emulator with the **simulator** ticked (the emulator has no USB programmer).
+- **The real USB path is not tested on a phone yet.** It follows the same 64-byte report exchange as the desktop link; if the
+  programmer's HID interface has no interrupt OUT endpoint the Java side falls back to a SET_REPORT control request.
+  Treat the first real flash from a phone like any first flash: use a spare servo and keep the stock firmware ready.

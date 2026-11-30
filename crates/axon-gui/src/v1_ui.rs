@@ -1,9 +1,10 @@
-//! The window for a v1 servo (the older Axon servos, their own programmer): every setting of the stock v1 window.
+//! The window for a v1 servo (the older Axon servos, their own programmer): the settings of the stock v1 window, except
+//! the input signal range (Standard / Narrow Band / SANWA SSR), which is left exactly as the servo has it.
 //! Write sends the servo's whole settings block back with only the changed settings re-encoded; every other byte keeps
 //! the value it was read with. See `axon_core::v1::V1Settings` for where each value lives and how it is encoded.
 
 use axon_core::v1::{
-    V1Block, V1Identity, V1LosePpm, V1PpmRange, V1Sensitivity, V1Settings, V1Signal, DAMPING_LIMITS, LEVEL_POWER_LIMITS,
+    V1Block, V1Identity, V1LosePpm, V1Sensitivity, V1Settings, DAMPING_LIMITS, LEVEL_POWER_LIMITS,
     LEVEL_TIME_LIMITS, MAX_POWER_LIMITS, NEUTRAL_LIMITS, RANGE_LIMITS,
 };
 use eframe::egui::{self, RichText};
@@ -12,7 +13,6 @@ use crate::field_label;
 use crate::theme::group_box;
 
 const HELP_V1: &str = "v1 servo. A * marks a setting you changed that is not written yet. Write re-encodes only the settings marked *; every other byte of the servo's settings is sent back exactly as it was read.";
-const HELP_PPM: &str = "Standard signal range. The stock v1 program keeps this slider hidden, so it is shown here but not offered for editing; Narrow Band and SANWA SSR use their own fixed ranges.";
 const HELP_OVERLOAD: &str = "Over Load protection: after each level's time under load the servo limits its power to that level's percentage.";
 
 pub struct V1State {
@@ -114,21 +114,6 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                         ui.selectable_value(&mut s.lose_ppm, v, v.label());
                     }
                 });
-                ui.end_row();
-
-                field_label(ui, "Signal", s.signal != base.signal);
-                // the standard range is not editable (hidden in the stock window): keep whatever the servo had
-                let standard = match base.signal {
-                    V1Signal::Standard(r) => V1Signal::Standard(r),
-                    _ => V1Signal::Standard(V1PpmRange::Wide),
-                };
-                egui::ComboBox::from_id_salt("v1_signal").selected_text(s.signal.label()).show_ui(ui, |ui| {
-                    for v in [standard, V1Signal::NarrowBand, V1Signal::SanwaSsr] {
-                        ui.selectable_value(&mut s.signal, v, v.label());
-                    }
-                })
-                .response
-                .on_hover_text(HELP_PPM);
                 ui.end_row();
 
                 field_label(ui, "Soft start", s.soft_start != base.soft_start);

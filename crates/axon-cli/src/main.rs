@@ -59,9 +59,9 @@ enum Cmd {
         input: PathBuf,
         /// Where to write the patched image.
         output: PathBuf,
-        /// Notes like "G6:70 C7:70 r:40 E7:200" (note, colon, ms; r = rest), or an RTTTL ringtone. Default: the built-in jingle.
+        /// An RTTTL ringtone, like "Name:b=95,o=5,d=4:c4,8c6,8d#6". Default: the built-in jingle.
         #[arg(long)]
-        notes: Option<String>,
+        rtttl: Option<String>,
         /// Pitch correction in percent (100 = as written).
         #[arg(long, default_value_t = 100)]
         scale: u16,
@@ -100,18 +100,11 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<u8, String> {
-    if let Cmd::Jingle { input, output, notes, scale } = &cli.cmd {
+    if let Cmd::Jingle { input, output, rtttl, scale } = &cli.cmd {
         let image = SfmFile::load(input).map_err(|e| e.to_string())?;
-        let jingle = match notes {
-            Some(t) => {
-                let (j, moved) = update::jingle::parse_any(t).map_err(|e| e.to_string())?;
-                if let Some(o) = moved {
-                    println!("Ringtone read; the tune was moved {o:+} octaves to fit the servo's range (notes still outside it were moved on their own).");
-                }
-                j
-            }
-            None => update::jingle::Jingle::default(),
-        };
+        let text = rtttl.clone().unwrap_or_else(|| update::jingle::DEFAULT_RTTTL.to_string());
+        let (jingle, moved) = update::jingle::parse_rtttl(&text).map_err(|e| e.to_string())?;
+        println!("Ringtone read; the tune was moved {moved:+} octaves to fit the servo's range (notes still outside it were moved on their own).");
         let (patched, plan) = update::jingle::apply(&image, &jingle, *scale).map_err(|e| e.to_string())?;
         std::fs::write(output, patched.to_bytes()).map_err(|e| e.to_string())?;
         println!("Jingle: {}", jingle.to_text());

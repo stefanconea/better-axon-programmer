@@ -74,11 +74,11 @@ is kept in `jingle.txt` next to the settings library.
 **On the command line** (no servo needed):
 
 ```
-axon-cli jingle firmware/original/Axon_MAX_MK2_Servo_Mode.sfm out.sfm --notes "G6:70 C7:70 r:40 E7:200" [--scale 95]
+axon-cli jingle firmware/original/Axon_MAX_MK2_Servo_Mode.sfm out.sfm --rtttl "Name:b=95,o=5,d=4:c4,8c6,8d#6" [--scale 95]
 ```
 
-Notes are `C`..`B` with `#` or `b` and an octave, `:` and milliseconds; `r` is a rest. `--notes` and the editor's
-*Import a ringtone* box also take an RTTTL ringtone (`Name:b=95,o=5,d=4:c4,8c6,...`).
+The jingle is written as an RTTTL ringtone (`Name:b=95,o=5,d=4:c4,8c6,...`), in the editor's one text box or with
+`--rtttl`. With no `--rtttl` the built-in jingle is used.
 
 Limits: the pitch must be about 1.5 to 8 kHz (a motor state may not be held longer than 1.3x the stock beep does), so an
 imported ringtone is moved up by whole octaves to fit, and a note still outside is moved by octaves on its own. There is

@@ -437,16 +437,6 @@ pub fn apply(image: &SfmFile, jingle: &Jingle, scale_percent: u16) -> Result<(Sf
     Ok((patched, plan))
 }
 
-/// Reads either the app's own text (`G6:70 C7:70 r:40`) or an RTTTL ringtone. The number is how many octaves an RTTTL
-/// tune was moved to fit the servo's range (None for the app's own text).
-pub fn parse_any(text: &str) -> Result<(Jingle, Option<i32>), JingleError> {
-    if text.contains('=') {
-        parse_rtttl(text).map(|(j, o)| (j, Some(o)))
-    } else {
-        Jingle::parse(text).map(|j| (j, None))
-    }
-}
-
 // ---- ringtone (RTTTL) import -------------------------------------------------------------------------------------------
 
 /// Reads an RTTTL ringtone like `Name:b=95,o=5,d=4:c4,8c6,8d#6,16p,8f6.`. The servo can only play about 1.5 to 8 kHz, so the
@@ -544,23 +534,37 @@ pub fn parse_rtttl(text: &str) -> Result<(Jingle, i32), JingleError> {
 
 // ---- the user's saved choice ---------------------------------------------------------------------------------------
 
-/// What the app remembers: whether to patch, the jingle, and the pitch correction.
+/// The default jingle as a ringtone: G6 C7 E7 and a held G7 (70, 70, 70 and 210 ms).
+pub const DEFAULT_RTTTL: &str = "Startup:b=214,o=6,d=16:g,c7,e7,8g7.";
+
+/// What the app remembers: whether to patch, the ringtone text, and the pitch correction.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
     pub enabled: bool,
-    pub jingle: Jingle,
+    pub rtttl: String,
     pub scale_percent: u16,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { enabled: false, jingle: Jingle::default(), scale_percent: 100 }
+        Prefs { enabled: false, rtttl: DEFAULT_RTTTL.to_string(), scale_percent: 100 }
     }
 }
 
 impl Prefs {
+    /// The ringtone as a jingle, and how many octaves the whole tune was moved to fit the servo's range.
+    pub fn resolve(&self) -> Result<(Jingle, i32), JingleError> {
+        parse_rtttl(&self.rtttl)
+    }
+
+    /// The ringtone's name (the text before the first colon), for messages.
+    pub fn title(&self) -> String {
+        let name = self.rtttl.split(':').next().unwrap_or("").trim();
+        if name.is_empty() { "unnamed ringtone".to_string() } else { name.to_string() }
+    }
+
     pub fn to_text(&self) -> String {
-        format!("enabled={}\nscale={}\nnotes={}\n", self.enabled as u8, self.scale_percent, self.jingle.to_text())
+        format!("enabled={}\nscale={}\nrtttl={}\n", self.enabled as u8, self.scale_percent, self.rtttl.replace('\n', " "))
     }
 
     /// Reads what [`Prefs::to_text`] wrote. Anything unreadable falls back to the default for that line.
@@ -570,11 +574,7 @@ impl Prefs {
             match line.split_once('=') {
                 Some(("enabled", v)) => p.enabled = v.trim() == "1",
                 Some(("scale", v)) => p.scale_percent = v.trim().parse().ok().filter(|s| (50..=200).contains(s)).unwrap_or(100),
-                Some(("notes", v)) => {
-                    if let Ok(j) = Jingle::parse(v) {
-                        p.jingle = j;
-                    }
-                }
+                Some(("rtttl", v)) if parse_rtttl(v).is_ok() => p.rtttl = v.trim().to_string(),
                 _ => {}
             }
         }
@@ -661,10 +661,16 @@ mod tests {
 
     #[test]
     fn prefs_round_trip_and_survive_junk() {
-        let p = Prefs { enabled: true, jingle: Jingle::parse("C6:50 r:30 E6:80").unwrap(), scale_percent: 120 };
+        let p = Prefs { enabled: true, rtttl: "Tiny:b=120,o=7,d=8:c,p,e".into(), scale_percent: 120 };
         assert_eq!(Prefs::from_text(&p.to_text()), p);
-        let junk = Prefs::from_text("enabled=1\nscale=9999\nnotes=nonsense\n???");
-        assert!(junk.enabled && junk.scale_percent == 100 && junk.jingle == Jingle::default());
+        assert_eq!(p.title(), "Tiny");
+        let junk = Prefs::from_text("enabled=1\nscale=9999\nrtttl=nonsense\n???");
+        assert!(junk.enabled && junk.scale_percent == 100 && junk.rtttl == DEFAULT_RTTTL);
+        // the default ringtone is the original jingle: same notes, no octave move
+        let (j, moved) = Prefs::default().resolve().unwrap();
+        assert_eq!(moved, 0);
+        let notes: Vec<u8> = j.steps.iter().map(|s| match s { Step::Note { midi, .. } => *midi, _ => 0 }).collect();
+        assert_eq!(notes, [91, 96, 100, 103]);
     }
 
     #[test]

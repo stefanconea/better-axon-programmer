@@ -722,7 +722,7 @@ impl App {
                 self.jingle_editor = None;
                 self.save_jingle_prefs();
                 let state = if self.jingle.enabled { "will be patched into every Servo Mode flash" } else { "is saved but patching is off" };
-                self.log(format!("Startup jingle {state}: {}", self.jingle.jingle.to_text()));
+                self.log(format!("Startup jingle '{}' {state}.", self.jingle.title()));
             }
         }
     }
@@ -743,10 +743,11 @@ impl App {
         let mut image = image;
         let mut jingle_note = String::new();
         if self.jingle.enabled && !recover {
-            match jingle::apply(&image, &self.jingle.jingle, self.jingle.scale_percent) {
+            let applied = self.jingle.resolve().and_then(|(j, _)| jingle::apply(&image, &j, self.jingle.scale_percent));
+            match applied {
                 Ok((patched, _)) => {
                     image = patched;
-                    jingle_note = format!("\nCustom startup jingle patched in: {}", self.jingle.jingle.to_text());
+                    jingle_note = format!("\nCustom startup jingle patched in: {}", self.jingle.title());
                 }
                 Err(jingle::JingleError::NotSupported(why)) => jingle_note = format!("\nNo custom jingle added: {why}."),
                 Err(e) => {
@@ -2056,7 +2057,7 @@ mod tests {
         app.confirm_flash(image.clone(), "test".into(), false);
         let c = app.confirm.take().unwrap();
         assert_ne!(c.image.to_bytes(), image.to_bytes());
-        assert!(c.message.contains("Custom startup jingle patched in: G6:70 C7:70 E7:70 G7:200"), "{}", c.message);
+        assert!(c.message.contains("Custom startup jingle patched in: Startup"), "{}", c.message);
 
         // CR Mode is not supported: flashed as it is, and the window says so
         let cr = stock_image("Axon_MAX_MK2_CR_Mode.sfm");
@@ -2077,7 +2078,7 @@ mod tests {
         let mut slot = app.borrow_mut();
         let app = slot.as_mut().unwrap();
         app.jingle.enabled = true;
-        app.jingle.jingle = jingle::Jingle::parse("C3:100").unwrap();
+        app.jingle.rtttl = "nonsense".into();
         app.confirm_flash(stock_image("Axon_MAX_MK2_Servo_Mode.sfm"), "test".into(), false);
         assert!(app.confirm.is_none());
         assert!(app.status.contains("nothing was changed"), "{}", app.status);
@@ -2096,13 +2097,11 @@ mod tests {
         }
         harness.run();
         assert!(harness.query_by_label("Startup jingle").is_some());
-        assert!(harness.query_by_label_contains("The motor is driven for").is_some());
-        harness.get_by_label("Add rest").click();
-        harness.run();
+        assert!(harness.query_by_label_contains("motor driven").is_some());
         harness.get_by_label("Save").click();
         harness.run();
         let text = std::fs::read_to_string(dir.join("jingle.txt")).expect("the jingle file was not written");
-        assert!(text.contains("enabled=1") && text.contains("notes=G6:70 C7:70 E7:70 G7:200 r:50"), "{text}");
+        assert!(text.contains("enabled=1") && text.contains("rtttl=Startup:b=214,o=6,d=16:g,c7,e7,8g7."), "{text}");
         assert!(app.borrow().as_ref().unwrap().jingle_editor.is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -2123,10 +2122,10 @@ mod tests {
     #[test]
     fn a_very_long_jingle_is_allowed_but_flagged() {
         let (mut harness, app) = connected_window();
-        let long = JinglePrefs { enabled: true, jingle: jingle::parse_rtttl("Amongus:b=95,o=5,d=4:c4,8c6,8d#6,8f6,8f#6,8f6,8d#6,c6,8c6,16a#,16d6,c6").unwrap().0, scale_percent: 100 };
+        let long = JinglePrefs { enabled: true, rtttl: "Amongus:b=95,o=5,d=4:c4,8c6,8d#6,8f6,8f#6,8f6,8d#6,c6,8c6,16a#,16d6,c6".into(), scale_percent: 100 };
         app.borrow_mut().as_mut().unwrap().jingle_editor = Some(jingle_ui::Editor::new(long));
         harness.run();
-        assert!(harness.query_by_label_contains("longer than the").is_some());
+        assert!(harness.query_by_label_contains("Longer than the").is_some());
         assert!(!harness.get_by_label("Save").is_disabled());
     }
 }

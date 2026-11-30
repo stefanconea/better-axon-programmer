@@ -53,6 +53,19 @@ enum Cmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Write a copy of a Servo Mode .sfm with its startup beep replaced by a custom jingle (no servo needed).
+    Jingle {
+        /// The stock or other Servo Mode image to start from.
+        input: PathBuf,
+        /// Where to write the patched image.
+        output: PathBuf,
+        /// Notes like "G6:70 C7:70 r:40 E7:200" (note, colon, ms; r = rest). Default: the built-in rising jingle.
+        #[arg(long)]
+        notes: Option<String>,
+        /// Pitch correction in percent (100 = as written).
+        #[arg(long, default_value_t = 100)]
+        scale: u16,
+    },
 }
 
 fn open(sim: bool) -> Result<Client<Box<dyn ProgrammerLink>>, String> {
@@ -87,11 +100,31 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<u8, String> {
+    if let Cmd::Jingle { input, output, notes, scale } = &cli.cmd {
+        let image = SfmFile::load(input).map_err(|e| e.to_string())?;
+        let jingle = match notes {
+            Some(t) => update::jingle::Jingle::parse(t),
+            None => Ok(update::jingle::Jingle::default()),
+        }
+        .map_err(|e| e.to_string())?;
+        let (patched, plan) = update::jingle::apply(&image, &jingle, *scale).map_err(|e| e.to_string())?;
+        std::fs::write(output, patched.to_bytes()).map_err(|e| e.to_string())?;
+        println!("Jingle: {}", jingle.to_text());
+        for e in &plan.entries {
+            match e {
+                update::jingle::Entry::Tone { n, bursts } => println!("  tone N={n} x{bursts}"),
+                update::jingle::Entry::Rest { units } => println!("  rest {units} units"),
+            }
+        }
+        println!("Sound about {:.0} ms (motor driven {:.0} ms of at most {:.0}). Wrote {}", plan.total_ms, plan.driven_ms, update::jingle::max_driven_ms(), output.display());
+        return Ok(0);
+    }
     let mut c = open(cli.sim)?;
     println!("Connected: {}", c.description());
     c.handshake().map_err(|e| e.to_string())?;
 
     match cli.cmd {
+        Cmd::Jingle { .. } => unreachable!("handled before connecting"),
         Cmd::Bootprobe => {
             let id = update::probe_bootloader(&mut c.link, &FlashOptions::default()).map_err(|e| e.to_string())?;
             println!("Bootloader id: {id}");

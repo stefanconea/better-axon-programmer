@@ -3,7 +3,9 @@
 beep already does to the motor: the same drive states, the same register patterns, no state held much longer, no other
 register touched, the same state left behind. Exits with an error if any check fails.
 
-    python3 tools/verify_startup_sound.py <stock plaintext .hex> <patched plaintext .hex>
+    python3 tools/verify_startup_sound.py <stock plaintext .hex> <patched plaintext .hex> ["notes" [scale %]]
+
+With no notes the original G6 C7 E7 G7 melody is expected.
 
 Timing is in classic 8051 machine cycles (see emu8051.py); Hz are a model that assumes 16 MHz. Ratios are exact.
 """
@@ -14,7 +16,24 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from emu8051 import ACC, B, DPH, DPL, PSW, SP, Cpu, load_hex  # noqa: E402
-from startup_sound import BEEP_DONE, FSYS_HZ, HOOK, MAX_DWELL_RATIO, NOTES  # noqa: E402
+from startup_sound import BEEP_DONE, FSYS_HZ, HOOK, MAX_DWELL_RATIO, NOTES as DEFAULT_NOTES  # noqa: E402
+
+SEMITONES = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
+
+
+def parse_notes(text: str, scale: float = 1.0) -> list[tuple[str, float, int]]:
+    """'G6:70 C7:70 r:40' -> [(name, Hz, ms)] (rests are left out: they make no sound)."""
+    out = []
+    for tok in text.replace(',', ' ').split():
+        name, ms = tok.split(':')
+        if name.lower() == 'r':
+            continue
+        midi = 12 * (int(name.lstrip('ABCDEFGabcdefg#b')) + 1) + SEMITONES[name[0].upper()] + (1 if '#' in name else -1 if name[1:2] == 'b' else 0)
+        out.append((name, 440.0 * 2 ** ((midi - 69) / 12) * scale, int(ms)))
+    return out
+
+
+NOTES = DEFAULT_NOTES
 
 P1, PWM3H, PMEN, PMD, STROBE = 0x90, 0xD5, 0xFB, 0xFC, 0xDE
 BOOKKEEPING = {ACC, B, PSW, SP, DPL, DPH}  # registers of the CPU itself, not outputs
@@ -60,9 +79,12 @@ class Report:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
+    global NOTES
+    if len(sys.argv) not in (3, 4, 5):
         print(__doc__)
         return 2
+    if len(sys.argv) >= 4:
+        NOTES = parse_notes(sys.argv[3], float(sys.argv[4]) / 100 if len(sys.argv) == 5 else 1.0)
     stock, patched = Report(run(sys.argv[1])), Report(run(sys.argv[2]))
     problems: list[str] = []
 

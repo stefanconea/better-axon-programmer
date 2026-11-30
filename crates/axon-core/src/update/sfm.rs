@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use aes::cipher::{block_padding::NoPadding, BlockDecryptMut, KeyIvInit};
+use aes::cipher::{block_padding::NoPadding, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 
 use crate::error::{Error, Result};
 
@@ -26,6 +26,7 @@ pub const PAGE_SIZE: u16 = 0x0200;
 const KEY: [u8; 16] = [0x77, 0x0B, 0xAC, 0xD9, 0x28, 0x01, 0xCE, 0x8A, 0x30, 0x2D, 0xA2, 0x10, 0xCD, 0x24, 0x8D, 0x1F];
 
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
+type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
 
 /// One Intel-HEX data record, e.g. `:10199A00...`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,6 +160,39 @@ impl SfmFile {
         }
 
         Ok(SfmFile { header, bootloader_id: boot_id, model, erase_pages: pages, records })
+    }
+
+    /// The plaintext of the file: the header line, the erase lines, the data records and the end-of-file record, with CRLF
+    /// line ends and zero padding to a whole number of AES blocks, exactly as the vendor's files are laid out.
+    pub fn to_plaintext(&self) -> Vec<u8> {
+        let mut text = format!("@{}{}\r\n", self.bootloader_id, self.model);
+        for page in &self.erase_pages {
+            text += &format!("${page:04X}\r\n");
+        }
+        for r in &self.records {
+            text.push(':');
+            for b in &r.raw {
+                text += &format!("{b:02X}");
+            }
+            text += "\r\n";
+        }
+        text += ":00000001FF\r\n";
+        let mut bytes = text.into_bytes();
+        while bytes.len() % 16 != 0 {
+            bytes.push(0);
+        }
+        bytes
+    }
+
+    /// The `.sfm` file: the 16-byte header, then the plaintext encrypted. For a file read with [`SfmFile::parse`] and not
+    /// changed, this gives back the original bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut buf = self.to_plaintext();
+        let len = buf.len();
+        Aes128CbcEnc::new(&KEY.into(), &[0u8; 16].into()).encrypt_padded_mut::<NoPadding>(&mut buf, len).expect("the plaintext is a whole number of blocks");
+        let mut out = self.header.to_vec();
+        out.extend_from_slice(&buf);
+        out
     }
 
     /// The safety rule: every erase page and every data byte must lie inside the application area

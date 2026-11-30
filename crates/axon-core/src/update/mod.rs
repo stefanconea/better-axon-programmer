@@ -2,6 +2,7 @@
 
 pub mod flasher;
 pub mod frames;
+pub mod jingle;
 pub mod sfm;
 pub mod stock;
 

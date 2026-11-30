@@ -200,7 +200,7 @@ Recorded in `docs/captures/servo-wire-v1.txt` (edges decoded offline at 9600 bau
   the checksum and the command codes (`8A`, `CD`, `CB`) are the same. The v1 programmer's HID layer adds the chunking (59 + 36 bytes).
 - Capturing note: the ESP32's hardware UART drops the long low pulse of a `00` byte at this speed (zero bytes went missing from
   long frames); recording edges and decoding them offline does not.
-- Not seen: a v1 firmware update (`.sfw`), and how the v1 bootloader is entered.
+- A v1 firmware update and the bootloader entry are in section 3.2d. Not seen: the USB (HID) side of a v1 update.
 
 ### 3.2d A firmware update on the v1 servo wire (watched with the ESP32-S2)
 

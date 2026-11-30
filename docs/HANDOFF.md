@@ -9,7 +9,8 @@ the code and fix this file.
 A pure-Rust, cross-platform replacement for the stock Windows-only "Axon Software MK2" (`Axon_Software_MK2_v1.1.2.exe`,
 kept in the repo root for reference/testing) — the USB programmer tool for AGF "MAX MK2" servos. Cargo workspace in
 `crates/`: `axon-core` (protocol, settings, telemetry, firmware update, simulated device), `axon-hid` (hidapi link),
-`axon-cli`, `axon-gui` (egui). Everything is on `main`. Two people work in this repo: the user (owner) and Andrei Banu
+`axon-cli`, `axon-gui` (egui). It also supports the older **v1 servos** and **AGFRC servos** through their own v1
+programmer (see "v1 programmer: Axon v1 and AGFRC servos" below). Everything is on `main`. Two people work in this repo: the user (owner) and Andrei Banu
 (firmware reverse engineering, `startup-jingle` work). Must stay portable — only Windows has real USB hardware tested
 so far; GitHub Actions CI (`.github/workflows/ci.yml`) builds and runs the test suite (simulator only) on Windows,
 Linux and macOS on every push.
@@ -92,20 +93,13 @@ decoded encoding: 1–10 stored as-is, 11 as `0xFF`), special signal type (Stand
 toggle buttons, not a dropdown, per explicit user request), on-signal-loss behaviour (Release/Keep Position/Go
 Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
 
+Also implemented: the **Mode dropdown** (Manual / Auto Level 1-8), the programmer's automatic sweep, command `0xA9`
+(read from the stock exe and captured on hardware; `docs/hid-protocol.md` command table).
+
 **Not yet implemented, each independently addable:**
-- **Test sweep button** (`togLowReturn` in the stock app; command `0xAD`) — **the task in progress when this file was
-  written.** Fully documented in `docs/hid-protocol.md` §5 command table and §5.1: frame is
-  `04 AD 0F 32 64 96 <upper hi lo> <center hi lo> <lower hi lo>`, where upper/center/lower come from the chosen signal
-  type's row in the table in §5.1 (NORMAL = 1650/1500/1350 us). While it runs, status reply byte 24 is 1. **This
-  command has never been sent to real hardware** — it was only read from the stock program's decompiled click
-  handler. Treat the first real-hardware test as a careful, ask-first step like any other new write-capable command;
-  the existing pattern in `crates/axon-core/src/link.rs` / `pulse.rs` (`take_control`, `set_pulse`, `setup_frame`) is
-  the template to follow — add a `cmd::SWEEP_TEST` (or similar) constant in `frame.rs`, a frame builder (probably in
-  `pulse.rs` next to the other pulse frames, or a new small module), a `Client` method, wiring in `worker.rs`
-  (`Cmd` enum) and a button in `main.rs` next to the existing position-control group. Needs a stop/toggle-off path too
-  — check whether the stock program sends anything to cancel the sweep or whether it's time-limited; that wasn't
-  traced yet.
-- **Mode dropdown** (Manual / Auto Level 1–8) — only matters once the Test button exists; controls sweep speed.
+- **Test toggle** (`togLowReturn`, the "Signal Test" panel; command `0xAD`): **not the sweep** (that is `0xA9`, above).
+  Frame `04 ad 0f 32 64 96 <upper> <centre> <lower>`; the stock program sends no cancel and watches status byte 24.
+  Purpose unconfirmed, never sent; documented in the protocol doc.
 - **Type dropdown** — the *programmer's own* output signal timing (table in §5.1), not a servo setting; changes what
   pulse range position control should use. Not wired up; app currently always behaves like "NORMAL" (500–2500 us).
 - **Stepping +/− buttons** — client-side pulse nudge, cosmetic.
@@ -114,8 +108,49 @@ Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
 - Intentionally not planned: `0x5A` default-reset, ProPTL slider (duplicate of Over Load L1
   time byte).
 
+## v1 programmer: Axon v1 and AGFRC servos
+
+A second USB programmer, **VID 0x0471** (PID 0x13AA, product `USBBootloader V1.3`), serves the older Axon v1 servos and
+AGFRC servos. Same 64-byte report-4 frames as v2, different details; everything is in `crates/axon-core/src/v1.rs` and
+the "v1 servos" / "AGFRC servos" sections of `docs/hid-protocol.md`. `HidLink` opens either programmer (v2 first if
+both are plugged in) and reports `Generation::V1` / `V2`; the GUI switches to the v1 panel (`crates/axon-gui/src/v1_ui.rs`)
+for a v1 programmer. The CLI refuses a v1 programmer.
+
+- **Sources:** the stock v1 program (`Axon_Servo_Programming_Software_v1.0.5 (3).exe`) and the AGF programmer software
+  (`agfproggramer.exe`), both in the repo root, untracked, both native **C++Builder** exes (not .NET: ilspycmd does not
+  work). Read them like this: parse the form resource (`TPF0`, control names / captions / Min / Max), parse the
+  published field table (`<u32 offset><u16 class><shortstring name>`) to get each control's offset in the form object,
+  then find code that loads `[reg + offset]` and disassemble it (Python `capstone` + `pefile`, in a venv). Ghidra 12.2
+  is installed at `C:\Users\Stefan\tools\ghidra` but was not needed. **Wire captures beat static reading**: a Frida
+  hook on `WriteFile` / `ReadFile` (`capture_v1.py`-style, passive) settled the AGFRC write after the static reading had
+  followed the wrong routine (the file save).
+- **Rules learned on the real hardware:**
+  - The v1 programmer finds a servo only when it is **plugged in after the software has connected** (identity answers
+    `fa` until then).
+  - It needs a **pause between a reply and the next request**: a request ~1 ms after a reply was refused (status 0x02)
+    and from then on every settings request failed until the servo was re-plugged. `v1::REQUEST_GAP` = 50 ms (40 ms
+    worked; the stock programs use 25..80 ms). A refused request (status 0x02) has the same after-effect.
+  - Identity polls in the app: every 1.2 s (the stock v1 program polls every 0.31 s).
+- **Which servo:** the identity reply's first byte: `0x03` = Axon v1 (95-byte block, read and written as 59 + 36 bytes),
+  `0x33` = AGFRC (43-byte block read with `04 cd 00 00 2b`, **written as 24 bytes** `04 cb 00 00 18`; byte 0x19 counts
+  writes). Other values: "not supported", nothing read or written.
+- **What works (confirmed on the user's servos):** Axon v1 read / write of every stock-window setting except the signal
+  range (removed on the user's request), Max power shown as a percentage; AGFRC read / write (Soft Start change written
+  and read back). Writes re-encode only changed fields; every other byte goes back as read.
+- **Probes:** `cargo run -p axon-hid --example v1probe` / `v2probe`: read-only, print raw replies. The v2 (MK2)
+  programmer does not reach an AGFRC servo (identity stays "no servo").
+- **Captures:** `docs/captures/v1-read-write.txt` (stock v1 program, Axon v1 servo), `docs/captures/agfrc-read-write.txt`
+  (AGF program, AGFRC servo).
+- **Not done:** v1 / AGFRC settings files (`.svo`), firmware update for v1 (`.sfw`, AES), the AGF window's OCP / OTP
+  fields (bytes 0x00 / 0x18 / 0x19 of the AGFRC block are never touched), other servo types behind the v1 programmer.
+- An ESP32-S3 signal-wire sniffer (Arduino sketch + decoder) for a home-made programmer lives outside the repo, in
+  `C:\Users\Stefan\Documents\axon\esp32-sniffer`; not used on hardware yet.
+
 ## Code map (axon-core)
 
+- `v1.rs` — the v1 programmer: frames, `V1Client` (keeps `REQUEST_GAP`), Axon v1 `V1Block` / `V1Settings`, AGFRC
+  `AgfBlock` / `AgfSettings` (v2 encoders + raw Sensitivity), `SimulatedV1Device` (Axon v1 or, with `agfrc()`, AGFRC;
+  refuses too-fast requests and too-long AGFRC writes like the real hardware). Tests: `tests/v1.rs`.
 - `frame.rs` — frame build/parse, `cmd` module with all known command bytes + doc comments on what's confirmed vs
   guessed.
 - `pulse.rs` — position-control constants/frames (`PRESETS`, `setup_frame`, `pulse_off_frame`).

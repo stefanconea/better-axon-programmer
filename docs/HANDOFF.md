@@ -141,10 +141,16 @@ for a v1 programmer. The CLI refuses a v1 programmer.
   programmer does not reach an AGFRC servo (identity stays "no servo").
 - **Captures:** `docs/captures/v1-read-write.txt` (stock v1 program, Axon v1 servo), `docs/captures/agfrc-read-write.txt`
   (AGF program, AGFRC servo).
-- **Not done:** v1 / AGFRC settings files (`.svo`), firmware update for v1 (`.sfw`, AES), the AGF window's OCP / OTP
-  fields (bytes 0x00 / 0x18 / 0x19 of the AGFRC block are never touched), other servo types behind the v1 programmer.
-- An ESP32-S3 signal-wire sniffer (Arduino sketch + decoder) for a home-made programmer lives outside the repo, in
-  `C:\Users\Stefan\Documents\axon\esp32-sniffer`; not used on hardware yet.
+- **v1 firmware update:** `.sfw` files are read (`SfmFile::parse`, AES-128 key `T` x16, see `docs/hid-protocol.md` section 3.2d). The flasher
+  is generation aware (`update/flasher.rs`): on a v1 programmer it skips the pulse-off frame, uses the v1 enter/finish frames and zero
+  padding, as captured from the stock v1 software (`docs/captures/v1-firmware-update-hid.txt`). Tested against `SimulatedV1Device` only;
+  **never run on a real v1 servo from our app yet** (the stock v1 software flashed the test servo several times with the same file for
+  the captures). `axon-cli flash <file.sfw> --yes` and `axon-cli bootprobe` work with a v1 programmer and check the servo model (a Mini and
+  a Max share bootloader id 0801); the app has no v1 flash button yet. Plug the v1 servo in after the software connects.
+- **Not done:** v1 / AGFRC settings files (`.svo`), the AGF window's OCP / OTP fields (bytes 0x00 / 0x18 / 0x19 of the AGFRC block are
+  never touched), other servo types behind the v1 programmer, a v1 flash button in the app.
+- ESP32 signal-wire sniffer and drive-test sketches live in `tools/esp32-sniffer/` (what worked on a v2 servo: `docs/hid-protocol.md`
+  section 3.2e).
 
 ## Code map (axon-core)
 

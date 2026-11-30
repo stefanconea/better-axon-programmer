@@ -382,10 +382,18 @@ impl Worker {
                 match id.kind() {
                     V1Kind::Axon => c.read_block().map(|b| Read::Axon(id, b)),
                     V1Kind::Agfrc => c.read_agf_block().map(|b| Read::Agf(id, b)),
-                    V1Kind::Other(k) => Err(axon_core::Error::Protocol(format!(
-                        "This servo (identity {}, type 0x{k:02X}) is not supported yet. Nothing was read or written.",
-                        id.version()
-                    ))),
+                    V1Kind::Other(k) => {
+                        // Not shown or edited, but the settings block is read (a read changes nothing) and put into the message,
+                        // so a new servo type can be added from a log.
+                        let raw = match c.read_block() {
+                            Ok(b) => format!(" Raw settings block: {}", axon_core::frame::hex(b.bytes())),
+                            Err(e) => format!(" The settings could not be read either: {e}"),
+                        };
+                        Err(axon_core::Error::Protocol(format!(
+                            "This servo (identity {}, type 0x{k:02X}) is not supported yet. Nothing was written.{raw}",
+                            id.version()
+                        )))
+                    }
                 }
             })
         };

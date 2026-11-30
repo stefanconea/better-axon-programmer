@@ -11,7 +11,7 @@ pub struct Session {
     pub enter_reply: Vec<u8>,
     pub challenge: Vec<u8>,
     pub challenge_reply: Vec<u8>,
-    /// (frame, ack) for every 0x82 data frame, in order.
+
     pub data: Vec<(Vec<u8>, Vec<u8>)>,
     pub finish: Vec<u8>,
 }
@@ -61,7 +61,6 @@ pub fn decrypt(frame: &[u8], key: &[u8; REGION_LEN]) -> [u8; REGION_LEN] {
     p
 }
 
-/// Rebuilds the firmware image (as the text the stock program sent) by decrypting the captured frames.
 pub fn image_from_capture(s: &Session) -> SfmFile {
     use axon_core::update::frames::derive_key;
     let key = derive_key(&s.challenge, &s.challenge_reply).unwrap();

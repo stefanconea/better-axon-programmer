@@ -10,8 +10,6 @@ fn pad(hexs: &str) -> Vec<u8> {
     v
 }
 
-// ---- frames ------------------------------------------------------------------------------------------
-
 #[test]
 fn read_block_matches_the_captured_request() {
     let f = build(cmd::READ_BLOCK, 0, 0x3B, &[]).unwrap();
@@ -46,8 +44,8 @@ fn block_reply_header_is_matched_by_count() {
 
 #[test]
 fn identity_replies_are_classified_by_status_byte() {
-    let ok = pad("04 01 22 22 8a 34 11 22 08"); // servo answered (captured)
-    let none = pad("04 fa 00 22 8a 00 00 00 00"); // no servo attached (captured)
+    let ok = pad("04 01 22 22 8a 34 11 22 08");
+    let none = pad("04 fa 00 22 8a 00 00 00 00");
     assert!(frame::is_identity_response(&ok) && frame::is_identity_reply(&ok));
     assert!(frame::is_identity_response(&none) && !frame::is_identity_reply(&none));
 }
@@ -62,8 +60,6 @@ fn hello_and_init_frames_and_replies_match_the_stock_program() {
     assert!(frame::is_init_reply(&init) && !frame::is_init_reply(&hello));
 }
 
-// ---- pulse -------------------------------------------------------------------------------------------
-
 #[test]
 fn pulse_frames_match_the_frames_captured_from_the_stock_program() {
     for (us, head) in [
@@ -72,7 +68,7 @@ fn pulse_frames_match_the_frames_captured_from_the_stock_program() {
         (1500, "04ab00000005dc"),
         (2100, "04ab0000000834"),
         (2500, "04ab00000009c4"),
-        (2313, "04ab0000000909"), // seen while dragging the stock slider
+        (2313, "04ab0000000909"),
     ] {
         let f = build(cmd::SET_PULSE, 0, 0, &pulse::to_payload(us)).unwrap();
         assert_eq!(hex(&f[..7]), head, "pulse {us}");
@@ -104,11 +100,8 @@ fn setup_and_pulse_off_frames_match_the_stock_frames() {
     assert!(pulse::is_pulse_off_reply(&pad("04 01 00 00 00 00 00 09 c4 01 f4")));
 }
 
-// ---- telemetry ---------------------------------------------------------------------------------------
-
 #[test]
 fn captured_frames_decode_pulse_and_control_source() {
-    // idle joystick, laptop after the setup frame, laptop after a 2464 us position frame
     for (h, pulse, source) in [
         ("04 01 00 00 af 05 cc 04 1f 03 e4 01 e4 00 21 02 03 07 a0", 1484, ControlSource::Joystick),
         ("04 01 00 00 af 05 dc 04 1f 03 e8 01 ba 00 0f 01 03 07 a0", 1500, ControlSource::Laptop),
@@ -123,8 +116,6 @@ fn captured_frames_decode_pulse_and_control_source() {
 fn non_telemetry_frames_are_rejected() {
     assert!(Telemetry::parse(&pad("04 01 22 22 8a 34 11 22 08")).is_none());
 }
-
-// ---- client against the simulated device -------------------------------------------------------------
 
 fn client() -> Client<SimulatedDevice> {
     Client::new(SimulatedDevice::new())
@@ -150,7 +141,7 @@ fn read_modify_write_read_round_trips_and_counts_flash_writes() {
     let again = c.read_block().unwrap();
     assert_eq!(again.sensitivity(), Some(Sensitivity::Low));
     assert_eq!(c.link.write_count, 1);
-    assert_eq!(again.model(), "MAXMK2"); // read-only area untouched
+    assert_eq!(again.model(), "MAXMK2");
 }
 
 #[test]
@@ -173,7 +164,7 @@ fn joystick_takeover_flow() {
     assert_eq!((t.source, t.output_pulse_us), (ControlSource::Laptop, 1500));
     assert_eq!(c.set_pulse(2000).unwrap(), 2000);
     assert_eq!(c.read_telemetry().unwrap().unwrap().output_pulse_us, 2000);
-    c.link.press_joystick(); // the user presses the programmer's joystick
+    c.link.press_joystick();
     assert_eq!(c.read_telemetry().unwrap().unwrap().source, ControlSource::Joystick);
 }
 
@@ -188,25 +179,21 @@ fn set_pulse_retakes_control_and_clamps() {
     assert_eq!(c.link.current_pulse, 1200);
 }
 
-// ---- voltage, current, power (formulas from the stock program's own code) ----------------------------------
-
 fn tele(h: &str) -> Telemetry {
     Telemetry::parse(&pad(h)).unwrap()
 }
 
 #[test]
 fn idle_frames_decode_to_about_4_8_volts_and_no_current() {
-    // recorded while the stock window showed 4.8 V: bytes 9..10 = 0x03e4 = 996
     let t = tele("04 01 00 00 af 05 cc 04 1f 03 e4 01 e4 00 21 02 03 07 a0");
     assert!((t.voltage_v - 4.807).abs() < 0.01, "{}", t.voltage_v);
-    assert_eq!(t.current_a, 0.0); // raw 33 = 0.044 A, under the 0.08 A dead zone
-    assert!(t.power_good); // byte 16 == 3
+    assert_eq!(t.current_a, 0.0);
+    assert!(t.power_good);
     assert_eq!(t.power_w(), 0.0);
 }
 
 #[test]
 fn a_loaded_frame_decodes_current_voltage_and_power() {
-    // the most loaded frame in 44,551 recorded frames: current raw 644, voltage raw 927
     let t = tele("04 01 00 00 af 05 ff 03 ea 03 9f 01 ff 02 84 02 03 08 1a");
     assert!((t.current_a - 0.8648).abs() < 0.001, "{}", t.current_a);
     assert!((t.voltage_v - 4.4744).abs() < 0.001, "{}", t.voltage_v);
@@ -215,10 +202,9 @@ fn a_loaded_frame_decodes_current_voltage_and_power() {
 
 #[test]
 fn current_has_a_dead_zone_and_a_cap_like_the_stock_window() {
-    // raw 100 = 0.134 A (kept); raw 90 = 0.121 A (kept); raw 60 = 0.08 A is the edge; raw 40 = 0.054 A -> 0
     assert!(tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 64 01 03").current_a > 0.13);
     assert_eq!(tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 28 01 03").current_a, 0.0);
-    // a huge reading is capped at 5 A
+
     assert_eq!(tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 0f ff 01 03").current_a, 5.0);
 }
 
@@ -232,16 +218,16 @@ fn power_flag_is_byte_16() {
 fn ammeter_needle_goes_from_minus_53_to_plus_53_degrees() {
     assert_eq!(ammeter_angle_deg(0.0), -53.0);
     assert!((ammeter_angle_deg(5.0) - 53.0).abs() < 0.001);
-    assert!((ammeter_angle_deg(2.5) - 0.0).abs() < 0.001); // the middle of the dial
-    assert_eq!(ammeter_angle_deg(9.0), ammeter_angle_deg(5.0)); // beyond the scale it stays at the end
+    assert!((ammeter_angle_deg(2.5) - 0.0).abs() < 0.001);
+    assert_eq!(ammeter_angle_deg(9.0), ammeter_angle_deg(5.0));
 }
 
 #[test]
 fn peaks_keep_the_largest_values_and_can_be_reset() {
     let mut p = PeakTracker::default();
-    p.update(&tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 c8 01 03")); // 200 raw = 0.268 A
-    p.update(&tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 02 84 01 03")); // 644 raw = 0.865 A
-    p.update(&tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 64 01 03")); // lower again: peak unchanged
+    p.update(&tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 c8 01 03"));
+    p.update(&tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 02 84 01 03"));
+    p.update(&tele("04 01 00 00 af 05 dc 00 00 03 e8 00 00 00 64 01 03"));
     assert!((p.peak_current_a - 0.8648).abs() < 0.001);
     assert!(p.peak_power_w > 4.0 && p.peak_power_w < 4.3);
     p.reset();
@@ -259,15 +245,13 @@ fn the_simulator_reports_a_realistic_voltage_and_a_load_that_grows_with_movement
     assert!(moving.current_a > idle.current_a);
 }
 
-// ---- Mode dropdown / automatic sweep (0xA9): read from the stock program, not yet confirmed on hardware ----------
-
 #[test]
 fn auto_mode_frames_match_the_stock_handler() {
     use axon_core::pulse::auto_mode_frame;
     assert_eq!(&auto_mode_frame(0)[..5], &[0x04, 0xA9, 0x00, 0x00, 0x00]);
-    assert_eq!(&auto_mode_frame(1)[..5], &[0x04, 0xA9, 0x81, 0x13, 0x88]); // 5000
-    assert_eq!(&auto_mode_frame(6)[..5], &[0x04, 0xA9, 0x81, 0x02, 0x58]); // 600
-    assert_eq!(&auto_mode_frame(8)[..5], &[0x04, 0xA9, 0x81, 0x00, 0x64]); // 100
+    assert_eq!(&auto_mode_frame(1)[..5], &[0x04, 0xA9, 0x81, 0x13, 0x88]);
+    assert_eq!(&auto_mode_frame(6)[..5], &[0x04, 0xA9, 0x81, 0x02, 0x58]);
+    assert_eq!(&auto_mode_frame(8)[..5], &[0x04, 0xA9, 0x81, 0x00, 0x64]);
     assert_eq!(auto_mode_frame(9), auto_mode_frame(8));
     assert!(auto_mode_frame(3)[5..].iter().all(|&b| b == 0));
 }
@@ -284,7 +268,6 @@ fn auto_mode_sweeps_in_the_simulator_and_manual_ends_it() {
 
 #[test]
 fn control_byte_0x83_is_the_programmers_zero_set_state() {
-    // seen on the real v2 programmer after its hidden joystick zero mode stored a new zero in the servo
     let t = tele("04 01 00 00 af 05 dc 03 9b 03 64 01 bc 00 cd 83 03 07 78");
     assert_eq!(t.source, ControlSource::ZeroSet);
     assert_eq!(t.output_pulse_us, 1500);
@@ -303,6 +286,6 @@ fn the_simulated_zero_mode_changes_only_the_neutral() {
     for addr in (1..=axon_core::config::BLOCK_SIZE).filter(|&a| a != 0x17 && a != 0x18) {
         assert_eq!(after.at(addr), before.at(addr), "address 0x{addr:02X} changed");
     }
-    c.link.press_joystick(); // pressing the joystick leaves the zero state
+    c.link.press_joystick();
     assert_eq!(c.read_telemetry().unwrap().unwrap().source, ControlSource::Joystick);
 }

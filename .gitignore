@@ -10,3 +10,6 @@ __pycache__/
 
 android/build/
 android/debug.keystore
+
+# Notes written for AI coding sessions: kept locally, not in the repo
+docs/HANDOFF.md

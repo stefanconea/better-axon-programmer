@@ -1,14 +1,13 @@
 //! Read-only probe for the v2 (MK2) programmer, to see whether it can reach a servo that is not an MK2 (for example an
 //! AGFRC servo): the v2 start-up (hello, init), identity polls until a servo answers, then a 43-byte and a 59-byte
 //! settings read, printing every raw reply. Never writes, never moves the servo.
-//! `cargo run -p axon-hid --example v2probe`
+
 use std::time::Duration;
 
 use axon_core::frame::{build, cmd, hex, REPORT_ID};
 use axon_core::link::{Generation, ProgrammerLink};
 use axon_hid::HidLink;
 
-/// Any reply except the programmer's telemetry stream.
 fn not_telemetry(r: &[u8]) -> bool {
     r.len() >= 5 && r[0] == REPORT_ID && r[4] != cmd::TELEMETRY
 }
@@ -40,7 +39,6 @@ fn main() {
     std::thread::sleep(Duration::from_millis(40));
     show(&mut link, "init", &build(cmd::INIT, 1, 0, &[]).unwrap());
 
-    // identity every 1.2 s (the v2 programmer's safe pace) for up to 60 s, printing only changes
     let identity = build(cmd::IDENTITY, 0, 4, &[]).unwrap();
     let mut last = String::new();
     for i in 0..50 {

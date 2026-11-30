@@ -27,7 +27,7 @@ const HELP_PITCH: &str = "Moves every note up or down by the same percentage. Th
 
 pub fn show(ctx: &egui::Context, editor: &mut Editor) -> Outcome {
     let mut outcome = Outcome::Open;
-    // 480 points on a desktop, but never wider than a phone screen.
+
     let width = (ctx.screen_rect().width() - 48.0).clamp(240.0, 480.0);
     egui::Window::new("Startup jingle").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         ui.set_width(width);
@@ -58,7 +58,6 @@ pub fn show(ctx: &egui::Context, editor: &mut Editor) -> Outcome {
             });
         });
 
-        // What the ringtone turns into.
         let result = prefs.resolve().and_then(|(j, moved)| jingle::plan(&j, prefs.scale_percent).map(|p| (j.steps.len(), moved, p)));
         let ok = result.is_ok();
         match &result {

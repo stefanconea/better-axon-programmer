@@ -5,7 +5,6 @@ use axon_core::frame::from_hex;
 use axon_core::v1::*;
 use axon_core::{Generation, ProgrammerLink};
 
-/// (time, 'W' or 'R', 64-byte frame) for every report-4 frame in the capture.
 fn capture() -> Vec<(f64, char, Vec<u8>)> {
     let text = include_str!("../../../docs/captures/v1-read-write.txt");
     text.lines()
@@ -32,8 +31,6 @@ fn captured_block() -> V1Block {
     V1Block::new(&from_hex(CAPTURED_BLOCK_HEX).unwrap()).unwrap()
 }
 
-// ---- frames against the capture -------------------------------------------------------------------------------
-
 #[test]
 fn request_frames_match_the_stock_v1_program() {
     assert_eq!(hello_frame().to_vec(), first_write(0x91, 0x00));
@@ -45,9 +42,9 @@ fn request_frames_match_the_stock_v1_program() {
 #[test]
 fn write_frames_match_the_stock_v1_program() {
     let b = captured_block();
-    // the first Write in the capture sends the block unchanged
+
     assert_eq!(write_frame(0x00, &b.bytes()[..0x3B]).unwrap().to_vec(), first_write(0xCB, 0x00));
-    // the second chunk: the stock program leaves old buffer bytes after the 36 data bytes, so compare header + data
+
     assert_eq!(write_frame(0x3B, &b.bytes()[0x3B..]).unwrap()[..5 + 0x24], first_write(0xCB, 0x3B)[..5 + 0x24]);
 }
 
@@ -64,13 +61,12 @@ fn captured_replies_are_recognised_and_decoded() {
     let mut data = c1[5..5 + 0x3B].to_vec();
     data.extend_from_slice(&c2[5..5 + 0x24]);
     assert_eq!(V1Block::new(&data).unwrap(), captured_block());
-    // a chunk reply is never taken for an identity reply, or the other way round
+
     assert!(!is_identity_response(&c1) && !is_chunk_reply(&present, 0x00, 0x3B));
 }
 
 #[test]
 fn the_capture_shows_inversion_in_byte_0x25() {
-    // Write with Inversion on: byte 0x25 0x81 -> 0x82, the byte and bit the stock program's code uses for Inversion
     let w = capture()
         .into_iter()
         .find(|(_, d, f)| *d == 'W' && f[1] == 0xCB && f[3] == 0 && f[5 + 0x25] == 0x82)
@@ -80,8 +76,6 @@ fn the_capture_shows_inversion_in_byte_0x25() {
     assert!(b.inversion() && !captured_block().inversion());
 }
 
-// ---- encodings read from the stock v1 program's code ------------------------------------------------------------
-
 #[test]
 fn sensitivity_is_the_high_nibble_of_byte_0x0c() {
     let expect = [(V1Sensitivity::UltraHigh, 0x10), (V1Sensitivity::High, 0x20), (V1Sensitivity::Medium, 0x30), (V1Sensitivity::Low, 0x40)];
@@ -89,7 +83,7 @@ fn sensitivity_is_the_high_nibble_of_byte_0x0c() {
         assert_eq!(s.to_raw(), raw);
         assert_eq!(V1Sensitivity::from_raw(raw), s);
     }
-    // the stock reading: n = byte >> 4, position = n - 1 when n > 1, else 0; the slider stops at Low
+
     assert_eq!(V1Sensitivity::from_raw(0x00), V1Sensitivity::UltraHigh);
     assert_eq!(V1Sensitivity::from_raw(0x2F), V1Sensitivity::High);
     assert_eq!(V1Sensitivity::from_raw(0x90), V1Sensitivity::Low);
@@ -113,7 +107,6 @@ fn soft_start_is_bit_0x10_of_byte_0x25_and_nothing_else_changes() {
 
 #[test]
 fn untouched_fields_keep_their_exact_bytes() {
-    // a sensitivity byte the stock program would normalise (0x15 -> 0x10) must survive a Soft Start-only change
     let mut data = from_hex(CAPTURED_BLOCK_HEX).unwrap();
     data[0x0C] = 0x15;
     let b = V1Block::new(&data).unwrap();
@@ -126,8 +119,6 @@ fn untouched_fields_keep_their_exact_bytes() {
     assert!(out.soft_start());
     assert_eq!(base.apply(&b, &base), b, "nothing changed: the block goes back as read");
 }
-
-// ---- client on the simulated v1 servo -----------------------------------------------------------------------------
 
 #[test]
 fn read_edit_write_on_the_simulated_v1_servo() {
@@ -167,7 +158,7 @@ fn without_a_servo_identity_is_none_and_read_fails() {
 #[test]
 fn requests_keep_a_gap_and_a_too_fast_request_breaks_the_link_like_on_real_hardware() {
     use std::time::Duration;
-    // our client waits REQUEST_GAP before every request, so reads keep working round after round
+
     let mut c = V1Client::new(SimulatedV1Device::new());
     for _ in 0..3 {
         c.try_read_identity().unwrap().unwrap();
@@ -176,7 +167,6 @@ fn requests_keep_a_gap_and_a_too_fast_request_breaks_the_link_like_on_real_hardw
     assert!(!c.link.link_broken);
     assert!(REQUEST_GAP >= Duration::from_millis(40), "40 ms worked on real hardware; keep at least that");
 
-    // a request straight after a reply (as the first app version did) breaks it until the servo is re-plugged
     let mut dev = SimulatedV1Device::new();
     let t = Duration::from_secs(1);
     dev.exchange(&read_frame(0x00, 0x3B), &|r| is_chunk_response(r, 0x00, 0x3B), t).unwrap();
@@ -191,15 +181,11 @@ fn requests_keep_a_gap_and_a_too_fast_request_breaks_the_link_like_on_real_hardw
 
 #[test]
 fn the_refusal_seen_on_hardware_is_recognised() {
-    // probe on the real v1 programmer: the second read sent about 1 ms after the first reply
     let mut f = from_hex("0401023b2400000000000080ff003c00b9100000eb0affffff241c181419003c003c003c000000000000000000000000").unwrap();
     f.resize(64, 0);
     assert!(is_chunk_response(&f, 0x3B, 0x24) && !is_chunk_reply(&f, 0x3B, 0x24));
 }
 
-// ---- every v1 setting (decoding / encoding read from the stock v1 program's code) --------------------------------
-
-/// The block the stock program wrote in the capture whose first chunk has `byte(at) == value` (second chunk as read).
 fn captured_write_with(at: usize, value: u8) -> V1Block {
     let w = capture()
         .into_iter()
@@ -233,10 +219,10 @@ fn inversion_encodes_exactly_like_the_stock_programs_captured_write() {
     let base = V1Settings::from_block(&b);
     let mut s = base;
     s.inversion = true;
-    // the stock program sets bit 0x02 and flips bit 0x01: 0x81 -> 0x82
+
     assert_eq!(s.apply(&b, &base), captured_write_with(0x25, 0x82));
     assert_eq!(s.changed(&base), 1);
-    // and back
+
     let on = s.apply(&b, &base);
     let back = { let mut x = V1Settings::from_block(&on); x.inversion = false; x };
     assert_eq!(back.apply(&on, &V1Settings::from_block(&on)), b);
@@ -247,7 +233,7 @@ fn damping_encodes_exactly_like_the_stock_programs_captured_write() {
     let b = captured_block();
     let base = V1Settings::from_block(&b);
     let mut s = base;
-    s.damping = 185; // 0x00B9: bytes 0x0B, 0x28, 0x2A, 0x2C went 0x50 -> 0xB9 in the capture
+    s.damping = 185;
     assert_eq!(s.apply(&b, &base), captured_write_with(0x0B, 0xB9));
     assert_eq!(V1Settings::from_block(&s.apply(&b, &base)).damping, 185);
 }
@@ -302,7 +288,6 @@ fn lose_ppm_and_signal_mode_bits() {
 
 #[test]
 fn overload_levels_round_trip_every_byte_and_only_changed_levels_are_written() {
-    // decoding then re-encoding gives the same byte, for every possible byte of a level (power and time)
     for v in 0..=255u8 {
         let mut data = from_hex(CAPTURED_BLOCK_HEX).unwrap();
         data[0x35] = v;
@@ -310,7 +295,7 @@ fn overload_levels_round_trip_every_byte_and_only_changed_levels_are_written() {
         let blk = V1Block::new(&data).unwrap();
         let read = V1Settings::from_block(&blk);
         let mut forced = read;
-        forced.levels[0].power_pct += 0.0001; // differs from baseline, so it is re-encoded
+        forced.levels[0].power_pct += 0.0001;
         forced.levels[0].time_s += 0.0001;
         let out = forced.apply(&blk, &read);
         let p_expected = if (v as f32 * 100.0 / 255.0) < 29.0 { (29.0f64 * 255.0 / 100.0).round_ties_even() as u8 } else { v };
@@ -323,18 +308,16 @@ fn overload_levels_round_trip_every_byte_and_only_changed_levels_are_written() {
     let mut s = base;
     s.levels[1] = V1OverloadLevel { power_pct: 50.0, time_s: 4.0 };
     let out = s.apply(&b, &base);
-    assert_eq!((out.bytes()[0x37], out.bytes()[0x38]), (128, 39)); // round(127.5) = 128 (ties to even), round(39.2) = 39
+    assert_eq!((out.bytes()[0x37], out.bytes()[0x38]), (128, 39));
     assert_eq!(out.bytes()[0x35..0x37], b.bytes()[0x35..0x37]);
     assert_eq!(out.bytes()[0x39..0x3B], b.bytes()[0x39..0x3B]);
-    // turning protection off clears bit 0x80 only; the levels stay as they were
+
     let mut off = base;
     off.overload = false;
     let o = off.apply(&b, &base);
     assert_eq!(o.bytes()[0x25], 0x01);
     assert_eq!(o.bytes()[0x35..0x3B], b.bytes()[0x35..0x3B]);
 }
-
-// ---- AGFRC servos through the v1 programmer (layout read from the AGF program's code, data from a real servo) ------
 
 #[test]
 fn identities_pick_the_servo_kind() {
@@ -371,7 +354,7 @@ fn an_agfrc_servo_is_read_in_one_43_byte_request() {
     let b = c.read_agf_block().unwrap();
     assert_eq!(b.bytes()[..], from_hex(PROBED_AGF_BLOCK_HEX).unwrap()[..]);
     assert_eq!(c.link.frames_seen.last().unwrap()[..5], [0x04, 0xCD, 0x00, 0x00, 0x2B]);
-    // the Axon v1 read asks for 59 bytes: refused with status 0x04, as on the real servo
+
     let err = c.read_block().unwrap_err().to_string();
     assert!(err.contains("0x04"), "{err}");
 }
@@ -394,7 +377,6 @@ fn agfrc_edits_change_only_their_bytes() {
     }
     assert_eq!(s.changed(&base), 2);
 
-    // the encodings the AGF program's write routine uses (0x40ad80)
     let mut s = base.clone();
     s.common.soft_start = Some(11);
     s.common.left_range = 120.0;
@@ -421,7 +403,6 @@ fn agfrc_edits_change_only_their_bytes() {
     assert_eq!(over.apply(&b, &base).bytes()[0x02], 100, "clamped to the AGF window's 5..=100");
 }
 
-/// (time, 'W' or 'R', frame) from the AGF program's capture.
 fn agf_capture() -> Vec<(f64, char, Vec<u8>)> {
     include_str!("../../../docs/captures/agfrc-read-write.txt")
         .lines()
@@ -442,14 +423,14 @@ fn agfrc_writes_match_the_agf_programs_captured_frames() {
     assert_eq!(writes.len(), 2);
     let b = AgfBlock::new(&from_hex(PROBED_AGF_BLOCK_HEX).unwrap()).unwrap();
     let base = AgfSettings::from_block(&b);
-    // Write without changes, then Write with Soft Start Level 1 (byte 0x0A 0x08 -> 0x01)
+
     let mut level1 = base.clone();
     level1.common.soft_start = Some(1);
     for (w, s) in [(writes[0], &base), (writes[1], &level1)] {
         let ours = write_frame(0x00, &s.apply(&b, &base).bytes()[..AGF_WRITE_SIZE]).unwrap();
         assert_eq!(ours[..5 + AGF_WRITE_SIZE], w[..5 + AGF_WRITE_SIZE]);
     }
-    // its echo: status 0 and the same 24 bytes
+
     let echo = cap.iter().find(|(_, d, f)| *d == 'R' && f[1] == 0x01 && f[4] == 0x18).map(|(_, _, f)| f).unwrap();
     assert!(is_chunk_reply(echo, 0x00, 0x18));
 }
@@ -497,8 +478,6 @@ fn every_agfrc_setting_lives_in_the_24_written_bytes() {
     assert_eq!(out.bytes()[AGF_WRITE_SIZE..], b.bytes()[AGF_WRITE_SIZE..], "nothing past byte 0x17 changes");
 }
 
-// ---- the v1 servo wire (docs/captures/servo-wire-v1.txt: edges decoded at 9600 baud) -----------------------------
-
 fn wire_frames() -> Vec<Vec<u8>> {
     include_str!("../../../docs/captures/servo-wire-v1.txt")
         .lines()
@@ -508,7 +487,6 @@ fn wire_frames() -> Vec<Vec<u8>> {
 }
 
 fn checksum_ok(f: &[u8]) -> bool {
-    // FF FF <id> <len> <body...> <chk>: chk = NOT(id + len + body), len counts the body and the checksum
     let (id, len) = (f[2], f[3] as usize);
     f.len() == 4 + len && !(id.wrapping_add(f[3]).wrapping_add(f[4..f.len() - 1].iter().fold(0u8, |a, &b| a.wrapping_add(b)))) == f[f.len() - 1]
 }
@@ -518,13 +496,11 @@ fn the_v1_wire_capture_is_well_formed_and_the_write_changes_only_sensitivity() {
     let frames = wire_frames();
     assert!(frames.iter().all(|f| f[..2] == [0xFF, 0xFF] && f[2] == 0x01 && checksum_ok(f)), "every frame has a valid checksum");
 
-    // a read: chunk 1 (len 0x3D, 59 bytes after the status) + chunk 2 (len 0x26, 36 bytes)
     let r1 = frames.iter().find(|f| f[3] == 0x3D && f[4] == 0x00).unwrap();
     let r2 = frames.iter().find(|f| f[3] == 0x26 && f[4] == 0x00).unwrap();
     let read = V1Block::new(&[&r1[5..5 + 0x3B], &r2[5..5 + 0x24]].concat()).unwrap();
     assert_eq!(read.sensitivity(), V1Sensitivity::Low, "the servo read Low (0x40) before the write");
 
-    // the write: chunk 1 (cmd CB, offset 00, 59 bytes) + chunk 2 (cmd CB, offset 3B, 36 bytes), no reply frame
     let w1 = frames.iter().find(|f| f[4] == 0xCB && f[5] == 0x00).unwrap();
     let w2 = frames.iter().find(|f| f[4] == 0xCB && f[5] == 0x3B).unwrap();
     assert_eq!((w1[3], w2[3]), (0x3E, 0x27), "length = cmd + offset + data + checksum");
@@ -533,7 +509,6 @@ fn the_v1_wire_capture_is_well_formed_and_the_write_changes_only_sensitivity() {
     let changed: Vec<usize> = (0..BLOCK_SIZE).filter(|&i| written.bytes()[i] != read.bytes()[i]).collect();
     assert_eq!(changed, vec![SENSITIVITY_ADDR], "only the Sensitivity byte differs from what was read");
 
-    // and our own write frames carry the same data and the same layout, apart from the HID header
     let ours = write_frame(0x00, &written.bytes()[..0x3B]).unwrap();
     assert_eq!(ours[5..5 + 0x3B], w1[6..6 + 0x3B]);
 }

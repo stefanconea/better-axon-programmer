@@ -15,38 +15,40 @@ use crate::pulse;
 use crate::telemetry::ControlSource;
 use crate::update::frames as uf;
 
-/// Block read from a real MAX MK2 (model MAXMK2, firmware AISV112208, date 2025/08/20).
 pub const REAL_MAXMK2_HEX: &str = "3e 78 19 48 f0 2f f8 78 fa fa ff dc ca 73 52 34 68 88 dc 0a 23 90 00 00 12 00 01 00 14 00 14 00 \
 30 30 30 30 2a 2a 2a 2a 2a 2a 2a 2a 14 08 19 4d 41 58 4d 4b 32 2a 2a 2a 2a 2a 2a";
 
 pub struct SimulatedDevice {
     block: [u8; BLOCK_SIZE],
-    /// Set to false to simulate unplugging the servo from the programmer.
+
     pub servo_present: bool,
-    /// Who is driving the (simulated) signal. Starts with the joystick, as the real programmer does.
+
     pub source: ControlSource,
+
     pub current_pulse: u16,
-    /// Raw 12-bit current reading reported in telemetry (about 0.03 A when idle). Tests and the simulator UI can change it.
+
     pub load_adc: u16,
-    /// Number of settings writes (each is a flash erase/program cycle on a real servo).
+
     pub write_count: u32,
-    /// Auto Level of the (simulated) sweep, 0 = Manual.
+
     pub auto_level: u8,
     sweep_started: std::time::Instant,
 
-    // ---- bootloader side ----
     pub bootloader_version: String,
+
     pub bootloader_id: String,
-    /// True after the "pulse off" frame. Data frames are garbled without it, like the real programmer was.
+
     pub pulse_off: bool,
     device_stream: [u8; uf::REGION_LEN],
     key: Option<[u8; uf::REGION_LEN]>,
     erased_pages: HashSet<u16>,
-    /// Virtual flash content (address to byte).
+
     pub flash: BTreeMap<u16, u8>,
+
     pub finished: bool,
+
     pub frames_seen: usize,
-    /// Fault injection: number of data acks to corrupt (the host should retry and recover).
+
     pub corrupt_next_acks: u32,
 }
 
@@ -88,9 +90,6 @@ impl SimulatedDevice {
         &self.block
     }
 
-    /// Simulates pressing the joystick on the programmer. Like the real one (seen by the user on hardware), a press
-    /// toggles who drives the servo: from the laptop it takes control back; from the joystick it hands control to the
-    /// laptop by itself (no command from the software), output at 1500 us.
     pub fn press_joystick(&mut self) {
         self.auto_level = 0;
         if self.source == ControlSource::Laptop || self.source == ControlSource::ZeroSet {
@@ -101,8 +100,6 @@ impl SimulatedDevice {
         }
     }
 
-    /// Simulates the programmer's hidden zero mode: the servo's neutral (bytes 0x17..0x18) is changed by the programmer
-    /// itself, the output goes back to 1500 us and telemetry byte 15 becomes 0x83.
     pub fn joystick_set_zero(&mut self, neutral: i16) {
         let b = neutral.to_le_bytes();
         self.block[0x16] = b[0];
@@ -149,7 +146,6 @@ impl SimulatedDevice {
                 }
             }
             cmd::WRITE_BLOCK => {
-                // Same limit as the firmware: only addresses 0x01..=0x2C are writable.
                 let count = (f[4] as usize).min(44);
                 if self.servo_present {
                     self.block[..count].copy_from_slice(&f[5..5 + count]);
@@ -161,7 +157,6 @@ impl SimulatedDevice {
             cmd::TELEMETRY => {
                 r[4] = cmd::TELEMETRY;
                 let pulse = if self.auto_level > 0 {
-                    // triangle wave between 1000 and 2000 us; higher levels run faster (the real range is unknown)
                     let period = 8.0 / self.auto_level as f32;
                     let phase = (self.sweep_started.elapsed().as_secs_f32() / period).fract();
                     let tri = if phase < 0.5 { phase * 4.0 - 1.0 } else { 3.0 - phase * 4.0 };
@@ -172,7 +167,7 @@ impl SimulatedDevice {
                     self.current_pulse
                 };
                 r[5..7].copy_from_slice(&pulse.to_be_bytes());
-                // voltage reading 0x03E4 = 4.81 V; current grows as the output moves away from centre (visible in the app)
+
                 let swing = (pulse as i32 - pulse::NEUTRAL_US as i32).unsigned_abs() as u16;
                 let adc = self.load_adc + swing / 2;
                 r[9..11].copy_from_slice(&0x03E4u16.to_be_bytes());
@@ -206,7 +201,7 @@ impl SimulatedDevice {
             }
             cmd::PULSE_SETUP => {
                 if f[3] == 0 && f[4] == 0 && f[5] == 0 && f[6] == 0 {
-                    self.pulse_off = true; // first two values zero: "pulse off", frees the signal wire
+                    self.pulse_off = true;
                 } else {
                     self.pulse_off = false;
                     self.auto_level = 0;
@@ -226,7 +221,6 @@ impl SimulatedDevice {
                 self.erased_pages.clear();
             }
             uf::CHALLENGE => {
-                // The real device answers with a stream of its own; the key is challenge XOR that stream.
                 r[3] = f[3];
                 r[4] = f[4];
                 let mut key = [0u8; uf::REGION_LEN];
@@ -253,7 +247,7 @@ impl SimulatedDevice {
         let key = match (self.key, self.pulse_off) {
             (Some(k), true) => k,
             _ => {
-                ack[5] = 0x9C; // signal wire busy: garbage ack, like the real programmer without the pulse-off step
+                ack[5] = 0x9C;
                 return ack;
             }
         };

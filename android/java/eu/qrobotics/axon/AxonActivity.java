@@ -21,23 +21,17 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.CountDownLatch;
 
-/**
- * The Java side of the Rust app. The program itself is native (loaded as libaxon_gui.so); this class only does what Android
- * lets Java do: talk to the USB programmer and show the system file pickers. The Rust code calls these methods through JNI
- * from its own thread, so the ones that wait for the user (pickFile, saveFile) block that thread, never Android's UI thread.
- */
 public class AxonActivity extends NativeActivity {
     private static final String ACTION_USB_PERMISSION = "eu.qrobotics.axon.USB_PERMISSION";
     private static final int REQUEST_PICK = 4101;
     private static final int REQUEST_SAVE = 4102;
     private static final int PROGRAMMER_PID = 0x13AA;
 
-    /** The running activity. The Rust code finds it here (the context it is given is the Application, not this activity). */
     public static volatile AxonActivity instance;
 
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
-        instance = this; // before the native code starts
+        instance = this;
         super.onCreate(savedInstanceState);
     }
 
@@ -56,15 +50,11 @@ public class AxonActivity extends NativeActivity {
     private boolean permissionAsked;
     private String usbError = "";
 
-    // ---- USB ------------------------------------------------------------------------------------------------------
-
-    /** "vid:product" (vid in hex) of the programmer that is plugged in, or "" if none. */
     public synchronized String usbFind() {
         if (usb == null) usb = (UsbManager) getSystemService(USB_SERVICE);
         UsbDevice found = null;
         for (UsbDevice d : usb.getDeviceList().values()) {
             if (d.getProductId() == PROGRAMMER_PID && (d.getVendorId() == 0x0473 || d.getVendorId() == 0x0471)) {
-                // the v2 programmer first if both are plugged in
                 if (found == null || d.getVendorId() == 0x0473) found = d;
             }
         }
@@ -78,7 +68,6 @@ public class AxonActivity extends NativeActivity {
         return String.format("%04x:%s", found.getVendorId(), name == null ? "programmer" : name);
     }
 
-    /** 0 = open, 1 = no device, 2 = waiting for the user's permission, 3 = failed (see usbError). */
     public synchronized int usbOpen() {
         if (connection != null) return 0;
         if (device == null && usbFind().isEmpty()) return 1;
@@ -96,7 +85,7 @@ public class AxonActivity extends NativeActivity {
             usbError = "Android refused to open the device.";
             return 3;
         }
-        // The HID interface (class 3); fall back to the first one.
+
         UsbInterface chosen = null;
         for (int i = 0; i < device.getInterfaceCount(); i++) {
             UsbInterface candidate = device.getInterface(i);
@@ -134,19 +123,17 @@ public class AxonActivity extends NativeActivity {
         return usbError;
     }
 
-    /** Sends one report (report ID first). Returns the number of bytes sent, or -1. */
     public synchronized int usbWrite(byte[] frame) {
         UsbDeviceConnection c = connection;
         if (c == null || frame.length == 0) return -1;
         if (endpointOut != null) {
             return c.bulkTransfer(endpointOut, frame, frame.length, 1000);
         }
-        // No OUT endpoint: send it as a SET_REPORT (output) control request, without the report ID byte.
+
         int n = c.controlTransfer(0x21, 0x09, (2 << 8) | (frame[0] & 0xFF), iface.getId(), frame, 1, frame.length - 1, 1000);
         return n < 0 ? -1 : n + 1;
     }
 
-    /** Reads one report into buf. Returns the byte count, 0 on timeout, -1 if the device is gone. */
     public int usbRead(byte[] buf, int timeoutMs) {
         UsbDeviceConnection c = connection;
         UsbEndpoint in = endpointIn;
@@ -154,7 +141,7 @@ public class AxonActivity extends NativeActivity {
         int n = c.bulkTransfer(in, buf, buf.length, timeoutMs);
         if (n >= 0) return n;
         UsbDevice d = device;
-        if (d != null && usb.getDeviceList().containsValue(d)) return 0; // just a timeout
+        if (d != null && usb.getDeviceList().containsValue(d)) return 0;
         return -1;
     }
 
@@ -169,8 +156,6 @@ public class AxonActivity extends NativeActivity {
         endpointOut = null;
     }
 
-    // ---- system bars ---------------------------------------------------------------------------------------------
-
     private int bar(boolean top) {
         android.view.WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
         int value = 0;
@@ -183,29 +168,22 @@ public class AxonActivity extends NativeActivity {
             }
         }
         if (value == 0 && top) {
-            // The window is not attached yet, or reports nothing: fall back to the status bar's size from the resources.
             int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
             if (id > 0) value = getResources().getDimensionPixelSize(id);
         }
         return value;
     }
 
-    /** Height in pixels of the status bar (or cutout) that covers the top of the window. */
     public int insetTop() {
         return bar(true);
     }
 
-    /** Height in pixels of the navigation / gesture bar that covers the bottom of the window. */
     public int insetBottom() {
         return bar(false);
     }
 
-    // ---- typing ---------------------------------------------------------------------------------------------------
-    // egui cannot open Android's keyboard, so a text box or number the user taps is edited in a system dialog instead.
-
     private volatile String typed;
 
-    /** Shows a dialog with a text box (and the keyboard) and waits. Returns the new text, or null if cancelled. */
     public String promptText(String title, String initial, boolean multiline, boolean numeric) {
         typed = null;
         final CountDownLatch done = new CountDownLatch(1);
@@ -242,8 +220,6 @@ public class AxonActivity extends NativeActivity {
         return typed;
     }
 
-    // ---- files ----------------------------------------------------------------------------------------------------
-
     public String dataDir() {
         return getFilesDir().getAbsolutePath();
     }
@@ -258,7 +234,6 @@ public class AxonActivity extends NativeActivity {
     private volatile String stagedToSave;
     private volatile String suggestedName;
 
-    /** Shows the system file picker and waits. Returns the path of a copy of the chosen file in the cache folder, or null. */
     public String pickFile() {
         pickedPath = null;
         waiting = new CountDownLatch(1);
@@ -270,7 +245,6 @@ public class AxonActivity extends NativeActivity {
         return pickedPath;
     }
 
-    /** Shows the system "save as" picker and copies the staged file to the chosen place. Returns its name, or null. */
     public String saveFile(String stagedPath, String displayName) {
         savedName = null;
         stagedToSave = stagedPath;

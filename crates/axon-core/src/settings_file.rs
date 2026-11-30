@@ -1,28 +1,19 @@
 //! A small text file for saving and opening a servo's settings (our own format; the stock program's is not known).
-//!
-//! ```text
-//! # Axon Programmer settings file.
-//! format: axon-settings-1
-//! model: MAXMK2
-//! firmware: AISV112208
-//! block: 3e781948f02f...      (the 59-byte settings block, hex)
-//! ```
-//!
-//! Opening a file only loads the *editable* settings into the window (see [`crate::settings`]). The serial and date bytes
-//! and everything else in the block are never taken from a file.
 
 use crate::config::{ConfigBlock, BLOCK_SIZE};
 use crate::error::{Error, Result};
 use crate::frame::hex;
 
 pub const FORMAT: &str = "axon-settings-1";
-/// Suggested file extension.
+
 pub const EXTENSION: &str = "axoncfg";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettingsFile {
     pub model: String,
+
     pub firmware: String,
+
     pub block: ConfigBlock,
 }
 
@@ -56,7 +47,7 @@ impl SettingsFile {
                 "model" => model = Some(value),
                 "firmware" => firmware = Some(value),
                 "block" => block = Some(value),
-                _ => {} // unknown keys are ignored so newer files still open
+                _ => {}
             }
         }
         if format.as_deref() != Some(FORMAT) {

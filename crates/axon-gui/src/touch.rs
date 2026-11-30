@@ -3,7 +3,6 @@
 
 use eframe::egui::{self, emath::Numeric};
 
-/// Call right after adding a text box. `title` names it in the dialog.
 #[allow(unused_variables)]
 pub fn tap_text(response: &egui::Response, text: &mut String, title: &str, multiline: bool) {
     #[cfg(target_os = "android")]
@@ -15,7 +14,6 @@ pub fn tap_text(response: &egui::Response, text: &mut String, title: &str, multi
     }
 }
 
-/// Call right after adding a `DragValue`: tapping it asks for the number in a dialog (the value is kept inside `min..=max`).
 #[allow(unused_variables)]
 pub fn tap_number<N: Numeric>(response: &egui::Response, value: &mut N, min: f64, max: f64, title: &str) {
     #[cfg(target_os = "android")]
@@ -30,8 +28,6 @@ pub fn tap_number<N: Numeric>(response: &egui::Response, value: &mut N, min: f64
     }
 }
 
-/// The drag speed of a `DragValue`. On a phone dragging is turned off (speed 0): a finger that starts a scroll on a number
-/// must not change it. Tapping the number types it instead (see [`tap_number`]).
 pub fn drag_speed(desktop: f64) -> f64 {
     if cfg!(target_os = "android") {
         0.0

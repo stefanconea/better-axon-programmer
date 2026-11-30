@@ -1,34 +1,35 @@
 //! The settings a user can edit, as plain numbers, and how they are applied to a settings block.
-//!
-//! The important rule: **only fields the user changed are written.** Turning the stored bytes into display values and back
-//! can change a byte even when nothing was touched (for example Over Load percent `0xCA` is 79.2%, shown as 79%, which
-//! would be written back as `0xC9`). So [`EditableSettings::apply`] compares every field with a baseline (what the servo
-//! held when it was read) and leaves unchanged fields' bytes exactly as they were.
 
 use crate::config::{ConfigBlock, LoseSignal, Sensitivity, SignalType};
 
-/// The centre offset slider limit (the real limit of the servo is not known; the stock gauge shows about +-90).
 pub const NEUTRAL_LIMIT: f32 = 100.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditableSettings {
-    /// `None` when the stored byte is not one of the four known values (custom firmware).
     pub sensitivity: Option<Sensitivity>,
+
     pub damping: f32,
-    /// Percent.
+
     pub pwm_power: f32,
+
     pub inversion: bool,
-    /// Soft Start level 1..=11; `None` when the stored byte is not a value the stock window can produce.
+
     pub soft_start: Option<u8>,
-    /// `None` when the bits are a combination the stock window cannot produce.
+
     pub signal_type: Option<SignalType>,
+
     pub lose_signal: Option<LoseSignal>,
+
     pub startup_beep: bool,
+
     pub left_range: f32,
+
     pub right_range: f32,
+
     pub neutral: f32,
-    /// Over Load protection, levels 1..=3.
+
     pub over_load_seconds: [f32; 3],
+
     pub over_load_percent: [f32; 3],
 }
 
@@ -57,7 +58,6 @@ impl EditableSettings {
         }
     }
 
-    /// Writes into `block` every field that differs from `baseline`. Everything else keeps its exact bytes.
     pub fn apply(&self, block: &mut ConfigBlock, baseline: &EditableSettings) {
         if self.sensitivity != baseline.sensitivity {
             if let Some(s) = self.sensitivity {

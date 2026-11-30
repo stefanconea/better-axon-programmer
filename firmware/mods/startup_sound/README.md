@@ -35,27 +35,12 @@ for the length).
 - The setting still controls it: with **Startup beep** off in the settings, nothing plays, as before.
 - The image still ends at `0x1C5F`, like every vendor image.
 
-## Why it should be safe (and the checks that say so)
+## Limits
 
-No hardware can tell us it is safe, so `tools/verify_startup_sound.py` runs the stock beep and the patched one through
-an 8051 emulator (`tools/emu8051.py`) running the real firmware bytes, and fails unless the patched one stays inside what
-the stock beep already does:
-
-- it touches only the registers the stock beep touches (`P1`, `PWM3H`, `0xFB`, `0xFC`, the strobe);
-- `P1` and `PWM3H` only take values the stock beep gives them, and every `0xFB`/`0xFC` pattern is one the stock beep
-  writes (300 of 300);
-- no state is held more than 1.3x as long as in the stock beep (it is 1.22x: 158 us against 129 us in the model);
-- the motor is driven at most 3x as long in total (it is 1.31x: 203 ms against 155 ms);
-- it leaves the stack and the two counters exactly as the stock beep leaves them;
-- each note's pitch matches what was asked, within 2%.
-
-```
-python3 tools/emu8051.py --selftest
-python3 tools/startup_sound.py firmware/plaintext/Axon_MAX_MK2_Servo_Mode.hex out.hex
-python3 tools/verify_startup_sound.py firmware/plaintext/Axon_MAX_MK2_Servo_Mode.hex out.hex
-python3 tools/sfm_encrypt.py out.hex out.sfm --header firmware/plaintext/Axon_MAX_MK2_Servo_Mode.header.bin
-axon-cli flash --sim --yes out.sfm        # flash to the simulated servo first
-```
+The patch keeps the stock tone routine, the stock register writes and the stock patterns, and changes only the pitch value
+and the number of bursts. The app and `axon-cli jingle` refuse a pitch outside about 1.5 to 8 kHz (a motor state may not be
+held longer than 1.3x the stock beep does). Motor drive time is not capped, but past 3x the stock beep (about 460 ms) the app
+warns that the motor and its driver can warm up.
 
 ## Flashing and undoing it
 
@@ -82,18 +67,8 @@ The jingle is written as an RTTTL ringtone (`Name:b=95,o=5,d=4:c4,8c6,...`), in 
 
 Limits: the pitch must be about 1.5 to 8 kHz (a motor state may not be held longer than 1.3x the stock beep does), so an
 imported ringtone is moved up by whole octaves to fit, and a note still outside is moved by octaves on its own. There is
-**no limit on length** (the player table holds about 27 notes/rests). The emulator checks covered motor drive up to 3x the
-stock beep (about 460 ms); past that the app and CLI say so, and the motor and its driver may warm up. Set
-`ALLOW_LONG=1` for the verifier to accept a longer jingle.
-To check a result against the stock beep in the emulator:
-
-```
-python3 tools/sfm_decrypt.py out.sfm out.hex
-python3 tools/verify_startup_sound.py firmware/plaintext/Axon_MAX_MK2_Servo_Mode.hex out.hex "G6:70 C7:70 r:40 E7:200"
-```
-
-`tools/startup_sound.py` is the older Python builder (fixed melody); the Rust code in
-`crates/axon-core/src/update/jingle.rs` is what the app uses.
+**no limit on length** (the player table holds about 27 notes/rests); past 3x the stock beep (about 460 ms of motor drive)
+the app and CLI say so, and the motor and its driver may warm up.
 
 ## What is not known
 

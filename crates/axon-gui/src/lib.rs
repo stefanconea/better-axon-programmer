@@ -1,3 +1,5 @@
+//! Axon MK2 servo programmer: the egui window, shared by the desktop program and the Android app.
+
 mod gauge;
 mod jingle_ui;
 mod platform;
@@ -21,13 +23,12 @@ use gauge::{current_bar, range_gauge, GaugeState};
 use theme::{changed_color, danger_text, group_box, DANGER};
 use worker::{Cmd, Event, WorkerHandle};
 
-/// Height of the log box at the top of the left column (about seven lines; it scrolls).
 const LOG_HEIGHT: f32 = 110.0;
 
 const HELP_SETTINGS: &str = "A * marks a setting you changed that is not written yet. Write to servo sends only the settings marked *; every other byte on the servo stays exactly as it was read.";
 const HELP_OVERLOAD: &str = "Drag a number to change it, or double-click it to type one.";
 const HELP_TRAVEL: &str = "Drag the round handles, or type the values. The needle shows the pulse the programmer is driving now. The scale is a visual aid only.";
-/// Used for success messages; readable on both the light and the dark theme.
+
 const SUCCESS_GREEN: egui::Color32 = egui::Color32::from_rgb(34, 160, 70);
 
 const HELP_POSITION: &str = "Take control hands the servo to this program; press the joystick on the programmer to take control back. Pulse and Presets set the pulse the programmer sends. Auto Level 1 to 8 makes the programmer sweep the servo by itself.";
@@ -39,22 +40,17 @@ const WARNING_3: &str = "FINAL WARNING. Your servo has been informed of your dec
 
 const HELP_CURRENT: &str = "The bar shows the current from 0 to 5 A, orange above 4 A. Peaks are the highest readings since this servo was connected, or since you clicked Reset peaks.";
 
-/// The settings the manufacturer restricts: MinPower (0x08) and SysAmp (0x01), raw bytes of unknown meaning. They are kept
-/// apart from `EditableSettings` on purpose, so nothing that handles ordinary settings (Write, opening a settings file)
-/// can change them. Locked at every start; only three warnings unlock them.
 #[derive(Default)]
 struct Manufacturer {
-    /// Which of the three warnings is on screen (1..=3).
     warning: Option<u8>,
     unlocked: bool,
     min_power: u8,
     sys_amp: u8,
-    /// What the servo held when it was read.
+
     base: Option<(u8, u8)>,
 }
 
 impl Manufacturer {
-    /// `(MinPower changed, SysAmp changed)`. Nothing counts as changed while locked.
     fn changed(&self) -> (bool, bool) {
         match (self.unlocked, self.base) {
             (true, Some((min_power, sys_amp))) => (self.min_power != min_power, self.sys_amp != sys_amp),
@@ -79,51 +75,45 @@ impl Manufacturer {
             self.sys_amp = sys_amp;
         }
     }
-    /// Locking discards manufacturer edits that were not written, so none stays pending out of sight.
+
     fn lock(&mut self) {
         self.unlocked = false;
         self.revert();
     }
 }
 
-/// The extra question before a Write that carries manufacturer values.
 struct MfgWrite {
     block: ConfigBlock,
     message: String,
 }
 
-/// What the library window is doing besides listing the entries.
 enum LibraryAction {
     None,
-    /// Typing a new name for the selected entry.
+
     Rename(String),
     ConfirmDelete,
 }
 
-/// The settings library window: the saved entries, which one is selected, and what is going on.
 struct LibraryWindow {
     entries: Vec<LibraryEntry>,
     selected: Option<usize>,
     action: LibraryAction,
-    /// The last result (or error), shown under the list.
+
     notice: String,
 }
 
-/// The small window that asks for a name when saving the current settings to the library.
 struct SaveToLibrary {
     name: String,
     error: String,
 }
 
-/// The library folder inside the program's own data folder (None only if the system has no such folder).
 fn default_library() -> Option<Library> {
     platform::data_dir().map(|dir| Library::new(dir.join("library")))
 }
 
-/// The "which firmware?" window shown by Flash firmware... and Recover servo...
 struct Picker {
     recover: bool,
-    /// Index into `STOCK_FIRMWARE`.
+
     selected: Option<usize>,
 }
 
@@ -135,7 +125,6 @@ struct Confirm {
     recover: bool,
 }
 
-/// A toggle button that is filled red while enabled (used for the special, non-default flags).
 fn red_toggle(ui: &mut egui::Ui, on: bool, text: &str) -> egui::Response {
     let mut label = egui::RichText::new(text);
     let mut button = egui::Button::new(label.clone());
@@ -168,51 +157,44 @@ struct App {
     worker: WorkerHandle,
     started: Instant,
 
-    // connection
     simulator: bool,
-    /// With the simulator: simulate a v1 programmer and servo instead of a v2 one.
+
     sim_v1: bool,
-    /// Which servo generation the connected programmer serves (v2 until a programmer says otherwise).
+
     generation: Generation,
     v1: v1_ui::V1State,
     sim_servo: bool,
     connected: bool,
     servo_present: bool,
     status: String,
-    /// The status text that reports a success (shown in green while it is still the current status).
+
     status_ok: String,
     log: Vec<String>,
 
-    // what the servo reports
     model: String,
     firmware: String,
     serial: String,
     manufactured: String,
-    /// The settings block as last read from the servo.
+
     block: Option<ConfigBlock>,
 
-    // editable settings (only fields verified in docs/hid-protocol.md). `base` is what the servo held when it was read:
-    // only fields that differ from it are written, so untouched fields keep their exact bytes.
     s: EditableSettings,
     base: Option<EditableSettings>,
     gauge: GaugeState,
 
-    // position control (moves the servo; off until the user ticks the box)
     position_enabled: bool,
-    /// Mode dropdown: 0 = Manual, 1..=8 = Auto Level (automatic sweep).
+
     mode: u8,
     pulse: f32,
     live_pulse: f32,
     control_text: String,
     last_source: ControlSource,
-    /// The programmer's joystick set a new zero: the servo is re-read (its neutral changed) and the new centre shown.
+
     zero_refresh: Option<ZeroRefresh>,
 
-    // current indication (voltage, current, power: read from the programmer's telemetry)
     tele: Option<Telemetry>,
     peaks: PeakTracker,
 
-    // firmware
     flashing: bool,
     flash_fraction: f32,
     flash_phase: String,
@@ -222,17 +204,16 @@ struct App {
     mfg_write: Option<MfgWrite>,
     library: Option<Library>,
     library_window: Option<LibraryWindow>,
-    /// The custom startup jingle: what is saved, where it is saved, and the editor window while it is open.
+
     jingle: JinglePrefs,
     jingle_path: Option<std::path::PathBuf>,
     jingle_editor: Option<jingle_ui::Editor>,
-    /// True while the window is phone-sized (set every frame): the log goes to the end of the column.
+
     stacked: bool,
     save_to_library: Option<SaveToLibrary>,
-    /// The vendor's version tag of each built-in firmware (same order as `STOCK_FIRMWARE`).
+
     stock_tags: Vec<Option<String>>,
 
-    /// Quantum Robotics logo for the end of the menu bar (None if it could not be decoded).
     logo: Option<egui::TextureHandle>,
 }
 
@@ -255,7 +236,6 @@ impl App {
         }
     }
 
-    /// `library` is where saved settings live; tests pass a temporary folder so they never touch the real one.
     fn with_library(ctx: &egui::Context, library: Option<Library>) -> Self {
         Self {
             worker: worker::spawn(ctx.clone()),
@@ -354,7 +334,7 @@ impl App {
                 Event::ServoPresent(on) => {
                     self.servo_present = on;
                     if on {
-                        self.peaks.reset(); // a new servo: start the peak readings again
+                        self.peaks.reset();
                     }
                     if !on {
                         self.clear_servo_state();
@@ -404,22 +384,20 @@ impl App {
                         ControlSource::Unknown => "Unknown",
                     }
                     .into();
-                    // The user pressed the joystick on the programmer to take control back: show it.
+
                     if self.position_enabled && t.source == ControlSource::Joystick && self.last_source == ControlSource::Laptop {
                         self.position_enabled = false;
                         self.log("Programmer joystick took control back.");
                         self.status = "Joystick has control. Tick the box to take it back.".into();
                     }
-                    // The user pressed the joystick and the programmer handed control to the laptop by itself (this
-                    // app sent nothing): unlock position control. Nothing is sent; the slider starts where the output
-                    // is, so the next move does not jump.
+
                     if !self.position_enabled && self.servo_present && t.source == ControlSource::Laptop && self.last_source == ControlSource::Joystick {
                         self.position_enabled = true;
                         self.pulse = self.live_pulse;
                         self.log("Programmer joystick handed control to the laptop.");
                         self.status = "Laptop has control (handed over with the programmer's joystick).".into();
                     }
-                    // The joystick's zero mode stored a new zero in the servo (its neutral changed): read it again.
+
                     if t.source == ControlSource::ZeroSet && self.last_source != ControlSource::ZeroSet && self.servo_present && self.zero_refresh.is_none() {
                         self.zero_refresh = Some(ZeroRefresh { due: Some(Instant::now() + std::time::Duration::from_millis(400)), retries: 2 });
                         self.log("Programmer joystick set a new zero: reading the servo.");
@@ -441,8 +419,6 @@ impl App {
                         self.log(self.status.clone());
                     }
                     Err(e) => {
-                        // No answer: still offer to try. The update stops before erasing anything if the bootloader
-                        // really does not answer, so trying is harmless; a wrong id is different and stays refused.
                         self.status = format!("{e}. Nothing was changed yet. You can still try anyway.");
                         self.log(self.status.clone());
                         let note = format!(
@@ -482,10 +458,6 @@ You can still try: the update stops before erasing anything if the bootloader do
         }
     }
 
-    /// Anything edited since the servo was read.
-    /// The servo was re-read after the joystick set a new zero. Only the centre is taken over into the window: the
-    /// joystick wins over an unwritten edit of the centre, every other unwritten edit stays. The block and the baseline
-    /// become what the servo holds now, so a later Write still changes only what the user edited.
     fn merge_zero_refresh(&mut self, block: ConfigBlock) {
         let old = self.base.as_ref().map(|b| b.neutral);
         let new = EditableSettings::from_block(&block);
@@ -510,7 +482,6 @@ You can still try: the update stops before erasing anything if the bootloader do
         }
     }
 
-    /// A v1 programmer is connected: the window shows the v1 panel and v2-only actions are off.
     fn is_v1(&self) -> bool {
         self.connected && self.generation == Generation::V1
     }
@@ -536,7 +507,6 @@ You can still try: the update stops before erasing anything if the bootloader do
         self.base.as_ref().is_some_and(|b| *b != self.s) || self.mfg.count() > 0
     }
 
-    /// The servo's block with the user's edits applied: exactly what Write would send. Unedited fields keep their bytes.
     fn edited_block(&self) -> Option<ConfigBlock> {
         let (orig, base) = (self.block.as_ref()?, self.base.as_ref()?);
         let mut b = orig.clone();
@@ -544,8 +514,6 @@ You can still try: the update stops before erasing anything if the bootloader do
         Some(b)
     }
 
-    /// What Write sends: the ordinary edits, plus MinPower / SysAmp only if they are unlocked and changed. (Saving a
-    /// settings file uses `edited_block`, which never carries them.)
     fn block_to_write(&self) -> Option<ConfigBlock> {
         let mut b = self.edited_block()?;
         if let (true, Some((base_min_power, base_sys_amp))) = (self.mfg.unlocked, self.mfg.base) {
@@ -561,7 +529,6 @@ You can still try: the update stops before erasing anything if the bootloader do
 
     fn write_clicked(&mut self) {
         if self.is_v1() {
-            // v1 programmer: the block as read, with only the edited settings changed
             if let Some(b) = self.v1.agf_block_to_write() {
                 self.send(Cmd::AgfWrite(b));
             } else if let Some(b) = self.v1.block_to_write() {
@@ -574,7 +541,7 @@ You can still try: the update stops before erasing anything if the bootloader do
             self.send(Cmd::Write(b));
             return;
         }
-        // Manufacturer values are part of this write: ask once more, and name every value.
+
         let (base_min_power, base_sys_amp) = self.mfg.base.unwrap_or_default();
         let (min_power_changed, sys_amp_changed) = self.mfg.changed();
         let mut lines = String::new();
@@ -594,8 +561,6 @@ You can still try: the update stops before erasing anything if the bootloader do
         });
     }
 
-    /// Loads settings into the window. Only the editable settings are taken: nothing is sent to the servo until Write, the
-    /// serial, date and every other byte (including the manufacturer values) are never taken from the settings.
     fn apply_loaded_settings(&mut self, file: SettingsFile, source: &str) {
         if !file.model.eq_ignore_ascii_case(&self.model) {
             self.status = format!("These settings are for {}, but the servo is {}. Nothing was loaded.", file.model, self.model);
@@ -607,7 +572,7 @@ You can still try: the update stops before erasing anything if the bootloader do
         let keep_sensitivity = loaded.sensitivity.is_none();
         self.s = loaded;
         if keep_sensitivity {
-            self.s.sensitivity = before.sensitivity; // an unknown value in the settings is never applied
+            self.s.sensitivity = before.sensitivity;
         }
         self.status = if self.has_changes() {
             format!("Loaded {source}. The values are in the window; click Write to send them to the servo.")
@@ -617,9 +582,6 @@ You can still try: the update stops before erasing anything if the bootloader do
         self.log(self.status.clone());
     }
 
-    // ---- the settings library ---------------------------------------------------------------------------
-
-    /// File > Save settings to library...: asks for a name (suggesting the model's name, made unique).
     fn open_save_to_library(&mut self) {
         let Some(library) = &self.library else { return };
         let suggestion = if self.model.is_empty() || self.model == "-" { "Settings" } else { self.model.as_str() };
@@ -674,7 +636,6 @@ You can still try: the update stops before erasing anything if the bootloader do
         }
     }
 
-    /// File > Settings library...
     fn open_library(&mut self) {
         let Some(library) = &self.library else { return };
         self.library_window = Some(LibraryWindow { entries: library.list(), selected: None, action: LibraryAction::None, notice: String::new() });
@@ -870,12 +831,8 @@ You can still try: the update stops before erasing anything if the bootloader do
         }
     }
 
-    /// Checks the image against the servo and asks the user to confirm. `source` names where it came from (a file name
-    /// or the built-in firmware). Used for picked files and built-in firmware alike.
     fn confirm_flash(&mut self, image: SfmFile, source: String, recover: bool) {
         if recover {
-            // Recover first checks that the bootloader answers (nothing is written); the confirmation box follows
-            // only if it does, see `Event::BootloaderChecked`.
             self.status = "Checking the bootloader...".into();
             self.log(self.status.clone());
             self.send(Cmd::CheckBootloader { image: Box::new(image), source });
@@ -884,7 +841,6 @@ You can still try: the update stops before erasing anything if the bootloader do
         self.build_confirm(image, source, recover, String::new());
     }
 
-    /// Builds the confirmation box. `bootloader_note` is the result of the Recover pre-check (empty for a normal flash).
     fn build_confirm(&mut self, image: SfmFile, source: String, recover: bool, bootloader_note: String) {
         let servo_model = self.servo_model();
         if !recover && !servo_model.eq_ignore_ascii_case(&image.model) {
@@ -946,15 +902,11 @@ You can still try: the update stops before erasing anything if the bootloader do
     }
 }
 
-/// A re-read of the servo after the programmer's joystick set a new zero. The programmer may still be writing when its
-/// telemetry flips to the zero-set state, so the first read comes a moment later and is retried while the neutral
-/// still reads as before.
 struct ZeroRefresh {
     due: Option<Instant>,
     retries: u8,
 }
 
-/// Which fields differ from what the servo held when it was read. These are exactly the fields Write will send.
 #[derive(Default, Clone, Copy)]
 struct Dirty {
     sensitivity: bool,
@@ -979,7 +931,6 @@ impl Dirty {
     }
 }
 
-/// A row label. A changed setting is bold, orange and ends in "*" (the colour is never the only sign).
 fn field_label(ui: &mut egui::Ui, text: &str, changed: bool) {
     if changed {
         ui.label(RichText::new(format!("{text} *")).strong().color(changed_color(ui.visuals().dark_mode)));
@@ -1009,7 +960,6 @@ impl App {
         }
     }
 
-    /// Why the settings cannot be used right now, if they cannot.
     fn disabled_reason(&self) -> Option<&'static str> {
         if self.flashing {
             Some("A firmware update is running.")
@@ -1039,18 +989,15 @@ impl App {
         }
     }
 
-    /// A question or warning is on screen: the rest of the window waits for the answer.
     fn modal_open(&self) -> bool {
         self.confirm.is_some() || self.picker.is_some() || self.mfg.warning.is_some() || self.mfg_write.is_some() || self.library_window.is_some() || self.save_to_library.is_some() || self.jingle_editor.is_some()
     }
 
-    // ---- menu bar ---------------------------------------------------------------------------------------
     fn menu_bar(&mut self, ctx: &egui::Context, idle: bool) {
         let can_use = self.servo_present && idle && self.block.is_some();
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 if is_narrow(ctx) {
-                    // a phone: pack the menus so the logo still fits at the right
                     ui.spacing_mut().button_padding.x = 5.0;
                     ui.spacing_mut().item_spacing.x = 2.0;
                 }
@@ -1141,7 +1088,6 @@ impl App {
         });
     }
 
-    // ---- toolbar ----------------------------------------------------------------------------------------
     fn toolbar(&mut self, ctx: &egui::Context, idle: bool) {
         let dirty = if self.is_v1() { self.v1.changes() } else { self.dirty().count() + self.mfg.count() };
         let has_block = self.block.is_some() || (self.is_v1() && (self.v1.block.is_some() || self.v1.agf.is_some()));
@@ -1154,7 +1100,7 @@ impl App {
                 if ui.add_enabled(self.connected && idle, Button::new("Disconnect")).clicked() {
                     self.send(Cmd::Disconnect);
                 }
-                // The simulator is for trying the program without hardware; the Android app is only for the real programmer.
+
                 #[cfg(any(not(target_os = "android"), feature = "sim-ui"))]
                 ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.simulator, "Use simulator"));
                 if self.simulator {
@@ -1191,7 +1137,6 @@ impl App {
         });
     }
 
-    // ---- status bar -------------------------------------------------------------------------------------
     fn status_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.add_space(2.0);
@@ -1224,7 +1169,6 @@ impl App {
         });
     }
 
-    /// The log, as a box at the top of the left column: as wide as the Servo box under it.
     fn log_box(&mut self, ui: &mut egui::Ui) {
         group_box(ui, "Log", None, |ui| {
             egui::ScrollArea::vertical().id_salt("log").auto_shrink([false, false]).max_height(LOG_HEIGHT).stick_to_bottom(true).show(ui, |ui| {
@@ -1239,7 +1183,6 @@ impl App {
         });
     }
 
-    // ---- left column: the servo and its settings ----------------------------------------------------------
     fn settings_column(&mut self, ui: &mut egui::Ui, editable: bool, dirty: Dirty) {
         if !self.stacked {
             self.log_box(ui);
@@ -1297,7 +1240,6 @@ impl App {
                     });
                     ui.end_row();
 
-                    // Special signal modes: off by default, red when enabled; at most one at a time.
                     field_label(ui, "Special signal", dirty.signal_type);
                     let stacked = self.stacked;
                     let mut buttons = |ui: &mut egui::Ui| {
@@ -1311,7 +1253,7 @@ impl App {
                             ui.label("unknown (custom value)");
                         }
                     };
-                    // On a phone the three buttons do not fit in a row: stack them.
+
                     if stacked {
                         ui.vertical(|ui| buttons(ui));
                     } else {
@@ -1356,7 +1298,6 @@ impl App {
             });
         });
 
-
         if self.mfg.unlocked {
             let (min_power_changed, sys_amp_changed) = self.mfg.changed();
             group_box(ui, "Manufacturer settings", Some(HELP_MANUFACTURER), |ui| {
@@ -1381,7 +1322,6 @@ impl App {
         }
     }
 
-    // ---- right column: travel, position, current ------------------------------------------------------------
     fn monitor_column(&mut self, ui: &mut egui::Ui, editable: bool, dirty: Dirty) {
         group_box(ui, "Travel", Some(HELP_TRAVEL), |ui| {
             ui.vertical_centered(|ui| {
@@ -1389,7 +1329,6 @@ impl App {
             });
             ui.add_enabled_ui(editable, |ui| {
                 if self.stacked {
-                    // A phone: one value per row, so nothing runs past the edge.
                     ui.horizontal(|ui| {
                         field_label(ui, "Left range", dirty.left);
                         step_value(ui, &mut self.s.left_range, 10.0, 255.0, false);
@@ -1460,7 +1399,7 @@ impl App {
                             }
                         });
                         ui.end_row();
-                        // Mode (0xA9): Manual, or Auto Level 1..8 = the programmer sweeps the servo by itself.
+
                         ui.label("Mode");
                         if stacked {
                             ui.end_row();
@@ -1518,7 +1457,6 @@ impl App {
         });
     }
 
-    /// Opens the "which firmware?" window.
     fn open_picker(&mut self, recover: bool) {
         self.picker = Some(Picker { recover, selected: None });
     }
@@ -1532,8 +1470,6 @@ impl App {
         let Some((recover, mut selected)) = self.picker.as_ref().map(|p| (p.recover, p.selected)) else { return };
         let servo_model = self.servo_model();
         let v1 = self.is_v1();
-        // A normal flash only offers the firmware for the connected servo. Recover cannot read the servo's model, so it
-        // offers all of them and says so.
         let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| STOCK_FIRMWARE[i].is_v1() == v1 && (recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model))).collect();
         let mut choice = None;
         egui::Window::new(if recover { "Recover servo" } else { "Flash firmware" }).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
@@ -1594,7 +1530,6 @@ impl App {
         }
     }
 
-    /// The three warnings (professional, then increasingly silly) and the extra question before a manufacturer write.
     fn manufacturer_windows(&mut self, ctx: &egui::Context) {
         if let Some(stage) = self.mfg.warning {
             let (title, body, back, go) = match stage {
@@ -1663,7 +1598,7 @@ impl App {
             let mut decision: Option<bool> = None;
             egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
                 ui.set_max_width(window_width(ctx, 480.0));
-                // One label per line so the Recover bootloader result can be green; blank lines keep their spacing.
+
                 for line in message.split('\n') {
                     if line.is_empty() {
                         ui.add_space(ui.text_style_height(&egui::TextStyle::Body));
@@ -1712,7 +1647,6 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// One frame of the whole window. (A plain method, so tests can drive the real layout.)
     fn ui(&mut self, ctx: &egui::Context) {
         self.handle_events();
         let read_now = match self.zero_refresh.as_mut() {
@@ -1725,7 +1659,7 @@ impl App {
         if read_now {
             self.send(Cmd::Read);
         }
-        // The picker belongs to a state (servo present / programmer connected): close it if that went away.
+
         if self.picker.as_ref().is_some_and(|p| (p.recover && !self.connected) || (!p.recover && !self.servo_present)) {
             self.picker = None;
         }
@@ -1736,7 +1670,6 @@ impl App {
         let editable = self.servo_present && idle;
         let dirty = self.dirty();
 
-        // On a phone the window runs under the status bar and the gesture bar: keep clear of both.
         #[cfg(target_os = "android")]
         {
             let (top, bottom) = platform::insets_points(ctx.pixels_per_point());
@@ -1749,7 +1682,6 @@ impl App {
 
         self.stacked = is_narrow(ctx);
         if self.stacked {
-            // A phone: the two columns are stacked into one that scrolls.
             egui::CentralPanel::default().show(ctx, |ui| {
                 egui::ScrollArea::vertical().id_salt("stack").auto_shrink([false, false]).show(ui, |ui| {
                     if self.is_v1() {
@@ -1794,23 +1726,18 @@ impl App {
     }
 }
 
-/// The widest a pop-up window may be: `max` on a desktop, never wider than a phone screen.
 fn window_width(ctx: &egui::Context, max: f32) -> f32 {
     (ctx.screen_rect().width() - 32.0).clamp(220.0, max)
 }
 
-/// "PC" on the desktop, "phone" on Android, for the warnings that say not to let it sleep.
 const THIS_DEVICE: &str = if cfg!(target_os = "android") { "phone" } else { "PC" };
 
-/// Below this width (a phone) the two columns are stacked into one.
 const NARROW_WIDTH: f32 = 700.0;
 
 fn is_narrow(ctx: &egui::Context) -> bool {
     ctx.screen_rect().width() < NARROW_WIDTH
 }
 
-/// A slider with its value. On the desktop the slider's own value box is used; on a phone the value is a separate box that
-/// opens the keyboard dialog when tapped (the slider's own box cannot be typed into there).
 fn slider_with_value(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, decimals: usize, suffix: &str, title: &str) -> bool {
     #[cfg(not(target_os = "android"))]
     {
@@ -1830,7 +1757,6 @@ fn slider_with_value(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeI
     }
 }
 
-/// `[ value ] [-] [+]`: a number you can drag or type, with single-step buttons.
 fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bool) {
     ui.horizontal(|ui| {
         let mut drag = egui::DragValue::new(value).range(min..=max).speed(touch::drag_speed(1.0)).fixed_decimals(0);
@@ -1848,7 +1774,6 @@ fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bo
     });
 }
 
-/// The app icon for the window and the taskbar (the same picture as the Android and macOS app icons).
 #[cfg(not(target_os = "android"))]
 fn window_icon() -> egui::IconData {
     let png = include_bytes!("../../../assets/icon/icon-256.png");
@@ -1861,7 +1786,6 @@ fn window_icon() -> egui::IconData {
     }
 }
 
-/// The desktop program (Windows, Linux, macOS).
 #[cfg(not(target_os = "android"))]
 pub fn run_desktop() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
@@ -1879,7 +1803,6 @@ pub fn run_desktop() -> eframe::Result<()> {
     )
 }
 
-/// The Android entry point: `AxonActivity` (a NativeActivity) loads this library and calls it.
 #[cfg(target_os = "android")]
 #[no_mangle]
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
@@ -1906,17 +1829,12 @@ mod tests {
     use egui_kittest::Harness;
     use std::{cell::RefCell, rc::Rc, time::Duration};
 
-    /// `Harness::run` stops once a frame asks for no repaint, and fails after this many frames. The default is 4, which is
-    /// too few here: egui needs about 3 frames to settle after a click, and the simulated worker thread also asks for a
-    /// repaint whenever it sends an event (every ~120 ms), so a busy machine pushed the count over the limit now and then.
     const HARNESS_MAX_STEPS: u64 = 30;
 
-    /// Runs the whole real window against the simulated programmer until the servo's settings have been read.
     fn connected_window() -> (Harness<'static>, Rc<RefCell<Option<App>>>) {
         connected_window_with(None)
     }
 
-    /// Like `connected_window`, with a settings library in a throwaway folder (so a test never touches the real one).
     fn connected_window_with(library: Option<Library>) -> (Harness<'static>, Rc<RefCell<Option<App>>>) {
         connected_window_sized(egui::vec2(720.0, 640.0), library)
     }
@@ -1930,7 +1848,7 @@ mod tests {
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);
                 let mut a = App::with_library(ctx, library.take());
-                a.simulator = true; // the user ticks Simulator: it is off when the app opens
+                a.simulator = true;
                 a.send(Cmd::Connect { simulator: true, sim_v1: false });
                 a
             });
@@ -1947,8 +1865,6 @@ mod tests {
         (harness, app)
     }
 
-    /// A v1 programmer: the window shows the v1 panel, Write sends only Sensitivity and Soft Start, and reading back
-    /// shows them; v2-only actions are off.
     #[test]
     fn a_v1_servo_is_read_edited_and_written() {
         use axon_core::v1::V1Sensitivity;
@@ -2007,8 +1923,6 @@ mod tests {
         assert_eq!(a.v1.changes(), 0, "after the write the window shows what the servo holds");
     }
 
-    /// Pressing the programmer's joystick while it has control hands control to the laptop by itself; the window sees
-    /// it in the telemetry and unlocks position control without sending anything. A second press takes it back.
     #[test]
     fn a_joystick_press_that_hands_control_to_the_laptop_unlocks_position_control() {
         let (mut harness, app) = connected_window();
@@ -2035,8 +1949,6 @@ mod tests {
         wait(&mut harness, false);
     }
 
-    /// The programmer's joystick set a new zero: the window reads the servo again, shows the new center, and keeps
-    /// other edits the user has not written yet.
     #[test]
     fn a_zero_set_with_the_joystick_is_read_and_shown() {
         let (mut harness, app) = connected_window();
@@ -2044,7 +1956,7 @@ mod tests {
         let damping = {
             let mut guard = app.borrow_mut();
             let a = guard.as_mut().unwrap();
-            a.s.damping += 1.0; // an unwritten edit that must survive
+            a.s.damping += 1.0;
             a.s.damping
         };
         app.borrow().as_ref().unwrap().send(Cmd::SimSetZero(23));
@@ -2067,7 +1979,6 @@ mod tests {
         assert!(a.zero_refresh.is_none());
     }
 
-    /// At the default window width the toolbar must not wrap onto a second row.
     #[test]
     fn toolbar_fits_on_one_row_at_the_default_width() {
         let (harness, _app) = connected_window();
@@ -2078,7 +1989,6 @@ mod tests {
         }
     }
 
-    /// The appearance choice lives in the menu bar, on the same row as File, not in the toolbar below it.
     #[test]
     fn the_ui_menu_sits_in_the_menu_bar_next_to_file() {
         let (harness, _app) = connected_window();
@@ -2087,7 +1997,6 @@ mod tests {
         assert!(top("UI") + 10.0 < top("Disconnect"), "UI should be above the toolbar buttons");
     }
 
-    /// The logo is on the menu row, at the right-hand end, and does not overlap any menu.
     #[test]
     fn the_logo_sits_at_the_end_of_the_menu_bar_out_of_the_way() {
         let (harness, _app) = connected_window();
@@ -2101,7 +2010,6 @@ mod tests {
         assert!(logo.y1 - logo.y0 <= 22.0, "logo is too tall for the menu bar");
     }
 
-    /// A normal flash offers only the built-in firmware that fits the connected servo (the simulated one is a MAXMK2).
     #[test]
     fn flash_offers_only_the_firmware_for_the_connected_servo() {
         let (mut harness, app) = connected_window();
@@ -2115,8 +2023,6 @@ mod tests {
         assert!(harness.get_by_label("Continue").is_disabled(), "nothing is chosen yet, so Continue must be disabled");
     }
 
-    /// A v1 servo gets the same picker as a v2 one: the built-in Servo Mode / CR Mode firmware for its model (here the
-    /// simulated Max, `SA81BHMW`), never the Mini or an MK2 image; the whole flash runs to Done.
     #[test]
     fn a_v1_servo_is_offered_its_built_in_firmware_and_flashes_it() {
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
@@ -2167,7 +2073,6 @@ mod tests {
         assert_eq!(phase, "Done", "status: {status}");
     }
 
-    /// Recover cannot read the servo's model, so it offers every built-in firmware and says so.
     #[test]
     fn recover_offers_all_built_in_firmware() {
         let (mut harness, _app) = connected_window();
@@ -2179,7 +2084,6 @@ mod tests {
         }
     }
 
-    /// Cancel closes the picker and changes nothing.
     #[test]
     fn cancelling_the_picker_changes_nothing() {
         let (mut harness, app) = connected_window();
@@ -2192,7 +2096,6 @@ mod tests {
         assert!(app.picker.is_none() && app.confirm.is_none() && !app.flashing);
     }
 
-    /// The whole path: pick a built-in firmware, read the confirmation, flash it to the simulated servo until Done.
     #[test]
     fn a_built_in_firmware_flashes_to_the_simulated_servo() {
         let (mut harness, app) = connected_window();
@@ -2231,7 +2134,6 @@ mod tests {
         harness.query_by_label("Help: Manufacturer settings").is_some()
     }
 
-    /// Steps until `done` is true (the simulated servo answers from a background thread).
     fn wait_until(harness: &mut Harness<'static>, app: &Rc<RefCell<Option<App>>>, what: &str, done: impl Fn(&App) -> bool) {
         for _ in 0..3000 {
             harness.step();
@@ -2243,7 +2145,6 @@ mod tests {
         panic!("timed out waiting for: {what}");
     }
 
-    /// The simulator is off when the app opens: the box is unticked, there is no Simulator menu, nothing is connected.
     #[test]
     fn the_simulator_is_off_when_the_app_opens() {
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
@@ -2262,7 +2163,6 @@ mod tests {
         assert!(harness.query_by_label_contains("Programmer: not connected").is_some());
     }
 
-    /// File, Servo, Manufacturer, Simulator, UI, left to right.
     #[test]
     fn the_manufacturer_menu_sits_between_servo_and_simulator() {
         let (harness, _app) = connected_window();
@@ -2270,8 +2170,6 @@ mod tests {
         assert!(x("File") < x("Servo") && x("Servo") < x("Manufacturer") && x("Manufacturer") < x("Simulator") && x("Simulator") < x("UI"));
     }
 
-    /// Locked at the start. The first warning is professional and says what matters (untested, unknown, can fry the
-    /// servo); cancelling at any warning leaves it locked; only the third warning's button unlocks it.
     #[test]
     fn manufacturer_settings_need_all_three_warnings() {
         let (mut harness, app) = connected_window();
@@ -2306,7 +2204,6 @@ mod tests {
         assert!(manufacturer_box_visible(&harness), "the Manufacturer settings box should appear once unlocked");
     }
 
-    /// Manufacturer values are only written after one more question, only the changed one is sent, and cancelling sends nothing.
     #[test]
     fn manufacturer_values_need_one_more_confirmation_before_they_are_written() {
         let (mut harness, app) = connected_window();
@@ -2318,7 +2215,7 @@ mod tests {
             let a = guard.as_mut().unwrap();
             a.mfg.unlocked = true;
             a.mfg.min_power = new_min;
-            // saving a settings file never carries the unwritten manufacturer edit; Write does
+
             assert_eq!(a.edited_block().unwrap().min_power(), old_min);
             assert_eq!(a.block_to_write().unwrap().min_power(), new_min);
         }
@@ -2329,7 +2226,6 @@ mod tests {
         assert!(harness.query_by_label_contains(&format!("MinPower: {old_min} -> {new_min}")).is_some(), "the question must name the value");
         assert!(harness.query_by_label_contains("They are untested here and their meaning is unknown").is_some(), "the question must repeat the warning");
 
-        // Cancel: nothing is sent, the edit stays
         harness.get_by_label("Cancel").click();
         harness.run();
         for _ in 0..30 {
@@ -2344,7 +2240,6 @@ mod tests {
             assert_eq!(a.mfg.min_power, new_min, "the edit stays in the window");
         }
 
-        // Confirm: written, and only that byte changed
         harness.get_by_label("Write (1)").click();
         harness.run();
         harness.get_by_label("Write").click();
@@ -2355,7 +2250,6 @@ mod tests {
         assert_eq!(a.mfg.count(), 0, "after the write nothing is pending");
     }
 
-    /// An ordinary Write does not ask the manufacturer question and leaves both manufacturer bytes alone, even when unlocked.
     #[test]
     fn an_ordinary_write_leaves_the_manufacturer_values_alone() {
         let (mut harness, app) = connected_window();
@@ -2364,7 +2258,7 @@ mod tests {
         {
             let mut guard = app.borrow_mut();
             let a = guard.as_mut().unwrap();
-            a.mfg.unlocked = true; // unlocked, but no manufacturer value was edited
+            a.mfg.unlocked = true;
             a.s.damping = new_damping as f32;
         }
         harness.run();
@@ -2377,7 +2271,6 @@ mod tests {
         assert_eq!((b.min_power(), b.sys_amp()), (before.min_power(), before.sys_amp()));
     }
 
-    /// Locking again throws away manufacturer edits that were not written, so nothing stays pending out of sight.
     #[test]
     fn locking_again_discards_unwritten_manufacturer_edits() {
         let (mut harness, app) = connected_window();
@@ -2398,7 +2291,6 @@ mod tests {
         assert!(harness.get_by_label("Write").is_disabled(), "nothing to write after locking");
     }
 
-    /// A folder in the system temp dir for one test's library, removed when the test ends.
     struct TempDir(std::path::PathBuf);
     impl Drop for TempDir {
         fn drop(&mut self) {
@@ -2416,12 +2308,10 @@ mod tests {
         app.borrow().as_ref().unwrap().library.as_ref().unwrap().list().into_iter().map(|e| e.name).collect()
     }
 
-    /// The servo's current settings as a settings file (what Save settings to library stores).
     fn current_settings(a: &App) -> SettingsFile {
         SettingsFile { model: a.model.clone(), firmware: a.firmware.clone(), block: a.edited_block().unwrap() }
     }
 
-    /// Saving settings needs no file dialog: pick a name (suggested), Save, and it is in the library.
     #[test]
     fn saving_to_the_library_needs_no_file_dialog() {
         let (library, _dir) = temp_library("save");
@@ -2435,7 +2325,6 @@ mod tests {
         assert!(app.borrow().as_ref().unwrap().status.contains("Saved the settings to the library as \"MAXMK2\""));
     }
 
-    /// A taken name is refused with a clear message and the dialog stays open; the next suggestion is unique.
     #[test]
     fn a_name_already_in_the_library_is_refused() {
         let (library, _dir) = temp_library("duplicate");
@@ -2458,7 +2347,6 @@ mod tests {
         assert!(app.borrow().as_ref().unwrap().save_to_library.is_none());
     }
 
-    /// Open the library, select an entry, then Load, Rename and Delete it.
     #[test]
     fn the_library_lists_loads_renames_and_deletes() {
         let (library, _dir) = temp_library("window");
@@ -2469,16 +2357,14 @@ mod tests {
             a.library.as_ref().unwrap().save("Racing", &current_settings(a)).unwrap();
             (a.s.damping, a.block.clone().unwrap())
         };
-        app.borrow_mut().as_mut().unwrap().s.damping = saved_damping + 9.0; // change a setting after saving
+        app.borrow_mut().as_mut().unwrap().s.damping = saved_damping + 9.0;
 
-        // list, and nothing happens without a selection
         click_menu(&mut harness, "File", "Settings library...");
         assert!(harness.query_by_label_contains("Racing   (MAXMK2, firmware").is_some(), "the entry is not listed");
         for button in ["Load", "Rename...", "Export...", "Delete..."] {
             assert!(harness.get_by_label(button).is_disabled(), "{button} needs a selected entry");
         }
 
-        // Load puts the saved values in the window and sends nothing
         harness.get_by_label_contains("Racing   (MAXMK2").click();
         harness.run();
         harness.get_by_label("Load").click();
@@ -2492,7 +2378,6 @@ mod tests {
             assert_eq!(a.block.as_ref().unwrap(), &servo_block, "loading must not write to the servo");
         }
 
-        // Rename: a bad name is refused and keeps the field open, a good one renames
         click_menu(&mut harness, "File", "Settings library...");
         harness.get_by_label_contains("Racing   (MAXMK2").click();
         harness.run();
@@ -2519,7 +2404,6 @@ mod tests {
         assert_eq!(entry_names(&app), ["Fast"]);
         assert!(harness.query_by_label_contains("Renamed to \"Fast\"").is_some());
 
-        // Delete: asks first; Cancel keeps it; Delete removes it
         harness.get_by_label("Delete...").click();
         harness.run();
         assert!(harness.query_by_label_contains("This cannot be undone").is_some());
@@ -2537,7 +2421,6 @@ mod tests {
         assert!(app.borrow().as_ref().unwrap().library_window.is_none());
     }
 
-    /// Settings from the library never carry MinPower / SysAmp into the window, even when those were unlocked.
     #[test]
     fn loading_from_the_library_never_changes_the_manufacturer_values() {
         let (library, _dir) = temp_library("mfg");
@@ -2583,13 +2466,11 @@ mod tests {
             assert!(harness.query_by_label_contains(words).is_some(), "{title}: the ? did not show its text on hover");
         }
     }
-    // ---- the custom startup jingle ----------------------------------------------------------------------
 
     fn stock_image(file: &str) -> SfmFile {
         STOCK_FIRMWARE.iter().find(|f| f.file_name == file).unwrap().load().unwrap()
     }
 
-    /// With patching off the image is exactly the one chosen; with it on, a Servo Mode image carries the jingle.
     #[test]
     fn the_jingle_is_patched_into_a_flash_only_when_enabled() {
         let (_harness, app) = connected_window();
@@ -2606,20 +2487,16 @@ mod tests {
         assert_ne!(c.image.to_bytes(), image.to_bytes());
         assert!(c.message.contains("Custom startup jingle patched in: Startup"), "{}", c.message);
 
-        // CR Mode is not supported: flashed as it is, and the window says so
         let cr = stock_image("Axon_MAX_MK2_CR_Mode.sfm");
         app.confirm_flash(cr.clone(), "test".into(), false);
         let c = app.confirm.take().unwrap();
         assert_eq!(c.image.to_bytes(), cr.to_bytes());
         assert!(c.message.contains("No custom jingle added"), "{}", c.message);
 
-        // Recover is never patched (the box comes after the bootloader check, so build it directly)
         app.build_confirm(image.clone(), "test".into(), true, String::new());
         assert_eq!(app.confirm.take().unwrap().image.to_bytes(), image.to_bytes());
     }
 
-    /// Recover checks the bootloader first: no confirmation box until the check has answered, and the result is named
-    /// in the box.
     #[test]
     fn recover_checks_the_bootloader_before_the_confirmation_box() {
         let (_harness, app) = connected_window();
@@ -2635,7 +2512,6 @@ mod tests {
         assert_eq!(c.button, "Recover");
     }
 
-    /// A jingle that breaks the limits is refused rather than silently dropped.
     #[test]
     fn an_invalid_jingle_stops_the_flash() {
         let (_harness, app) = connected_window();
@@ -2648,7 +2524,6 @@ mod tests {
         assert!(app.status.contains("nothing was changed"), "{}", app.status);
     }
 
-    /// The editor opens, shows the steps, and Save stores the choice in the jingle file.
     #[test]
     fn the_jingle_editor_saves_to_the_jingle_file() {
         let dir = std::env::temp_dir().join(format!("axon-jingle-test-{}", std::process::id()));
@@ -2682,7 +2557,6 @@ mod tests {
         assert!(a.jingle_editor.is_none() && !a.jingle.enabled);
     }
 
-    /// There is no length limit, but a jingle past what the safety checks covered says so, and can still be saved.
     #[test]
     fn a_very_long_jingle_is_allowed_but_flagged() {
         let (mut harness, app) = connected_window();
@@ -2693,7 +2567,6 @@ mod tests {
         assert!(!harness.get_by_label("Save").is_disabled());
     }
 
-    /// On a phone-sized window the two columns are stacked into one scrolling column; the logo stays in the menu bar.
     #[test]
     fn a_phone_sized_window_stacks_the_columns() {
         let (harness, _app) = connected_window_sized(egui::vec2(400.0, 800.0), None);
@@ -2703,7 +2576,7 @@ mod tests {
         let ui_menu = harness.get_by_label("UI").raw_bounds().expect("UI menu");
         assert!(logo.x1 <= 400.0 && logo.x0 >= ui_menu.x1, "the logo is cut off or overlaps the menus: {logo:?} vs {ui_menu:?}");
         assert!((logo.y0 - ui_menu.y0).abs() < 12.0, "the logo is not on the menu row");
-        // everything is in one column: the settings box spans the window, it does not stop at a side panel
+
         let settings = harness.get_by_label("Sensitivity").raw_bounds().unwrap();
         assert!(settings.x1 < 400.0 && x("Sensitivity") < 200.0);
     }

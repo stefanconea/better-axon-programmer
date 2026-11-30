@@ -45,8 +45,8 @@ What the code does is still readable, and the startup-sound mod only reuses code
 performs, so it did not need the chip's name. **Confirm the part before writing any custom firmware that does something
 the stock firmware does not already do** (anything that changes flash, clocks or new outputs).
 
-Timing in this repository (`tools/emu8051.py`) counts classic 8051 machine cycles and assumes 16 MHz. The chip's real
-clock and instruction timing are unknown, so absolute times and pitches are a model; counts and ratios are exact.
+Timing figures in this repository count classic 8051 machine cycles and assume 16 MHz. The chip's real clock and
+instruction timing are unknown, so absolute times and pitches are a model; counts and ratios are exact.
 
 ## Shared boilerplate (common to all four MK2 .sfm files)
 

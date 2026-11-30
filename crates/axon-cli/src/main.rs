@@ -1,14 +1,4 @@
 //! Command line for the Axon MK2 servo programmer.
-//!
-//! ```text
-//! axon-cli info  [--sim]                read identity and settings (read only)
-//! axon-cli dump  [--sim]                print the raw 59-byte settings block as hex
-//! axon-cli pulse <500..2500> --yes      MOVE the servo to that pulse width (us), clamped
-//! axon-cli set [--damping N ...] --yes  WRITE the named settings (only those), then read back and check
-//! axon-cli restore <hex> --yes          WRITE a saved 59-byte settings block back (its 44 writable bytes), read back, check
-//! axon-cli bootprobe [--sim]            ask the programmer for its bootloader id (writes nothing)
-//! axon-cli flash <file.sfm> --yes       ERASE and flash the servo with a firmware file
-//! ```
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -26,7 +16,6 @@ use rand::Rng;
 #[derive(Parser)]
 #[command(name = "axon-cli", about = "Axon MK2 servo programmer", version)]
 struct Cli {
-    /// Use a simulated programmer and servo (no hardware).
     #[arg(long, global = true)]
     sim: bool,
     #[command(subcommand)]
@@ -35,76 +24,70 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Read the servo's identity and settings (read only).
     Info,
-    /// Print the raw 59-byte settings block as hex (read only).
+
     Dump,
-    /// Move the servo to a pulse width in microseconds (clamped to 500..2500).
+
     Pulse {
         us: i32,
-        /// Confirm: this physically moves the servo.
+
         #[arg(long)]
         yes: bool,
     },
-    /// Ask the programmer for its bootloader id (writes nothing).
+
     Bootprobe,
-    /// Write a saved settings block back (the output of `dump`): only its 44 writable bytes can be written; reads back
-    /// and checks. For after a firmware update, which resets the settings to the image's defaults.
+
     Restore {
-        /// The 59 bytes as hex (spaces allowed), as printed by `dump`.
         block: String,
-        /// Confirm: this writes the servo's settings.
+
         #[arg(long)]
         yes: bool,
     },
-    /// Change the named settings and write them (only those; every other byte goes back as read), then read the servo
-    /// back and check. Prints the raw block first, as a backup. Every write reprograms a flash page on the servo.
+
     Set {
-        /// Damping factor, 0..=255.
         #[arg(long)]
         damping: Option<u8>,
-        /// Sensitivity: low, medium, high or ultra.
+
         #[arg(long)]
         sensitivity: Option<String>,
-        /// PWM power in percent.
+
         #[arg(long)]
         pwm_power: Option<f32>,
-        /// Soft start level, 1..=11.
+
         #[arg(long)]
         soft_start: Option<u8>,
-        /// Centre offset, -100..=100.
+
         #[arg(long, allow_hyphen_values = true)]
         neutral: Option<f32>,
-        /// Left range, 10..=255.
+
         #[arg(long)]
         left_range: Option<f32>,
-        /// Right range, 10..=255.
+
         #[arg(long)]
         right_range: Option<f32>,
-        /// Inversion: on or off.
+
         #[arg(long)]
         inversion: Option<String>,
-        /// Confirm: this writes the servo's settings.
+
         #[arg(long)]
         yes: bool,
     },
-    /// Erase the servo's firmware and flash a .sfm file.
+
     Flash {
         file: PathBuf,
-        /// Confirm: this erases the servo's firmware and settings.
+
         #[arg(long)]
         yes: bool,
     },
-    /// Write a copy of a Servo Mode .sfm with its startup beep replaced by a custom jingle (no servo needed).
+
     Jingle {
-        /// The stock or other Servo Mode image to start from.
         input: PathBuf,
-        /// Where to write the patched image.
+
         output: PathBuf,
-        /// An RTTTL ringtone, like "Name:b=95,o=5,d=4:c4,8c6,8d#6". Default: the built-in jingle.
+
         #[arg(long)]
         rtttl: Option<String>,
-        /// Pitch correction in percent (100 = as written).
+
         #[arg(long, default_value_t = 100)]
         scale: u16,
     },
@@ -192,7 +175,6 @@ fn run_v1(link: Box<dyn ProgrammerLink>, cmd: Cmd) -> Result<u8, String> {
     }
 }
 
-/// After the handshake the programmer needs a moment to find the servo (the app's monitor just keeps asking).
 fn wait_for_servo(c: &mut Client<Box<dyn ProgrammerLink>>) -> Result<Option<ServoIdentity>, String> {
     for _ in 0..20 {
         if let Some(id) = c.try_read_identity().map_err(|e| e.to_string())? {
@@ -203,7 +185,6 @@ fn wait_for_servo(c: &mut Client<Box<dyn ProgrammerLink>>) -> Result<Option<Serv
     Ok(None)
 }
 
-/// The settings with the named fields changed (everything else as read).
 #[allow(clippy::too_many_arguments)]
 fn edited(
     base: &EditableSettings,
@@ -258,13 +239,11 @@ fn edited(
     Ok(s)
 }
 
-/// A settings block from the hex text `dump` prints (spaces allowed).
 fn parse_block(text: &str) -> Result<ConfigBlock, String> {
     let bytes = axon_core::frame::from_hex(text).map_err(|e| e.to_string())?;
     ConfigBlock::new(&bytes).map_err(|e| e.to_string())
 }
 
-/// Addresses (1-based, as in the protocol doc) whose bytes differ.
 fn differing(a: &ConfigBlock, b: &ConfigBlock) -> Vec<usize> {
     (1..=axon_core::config::BLOCK_SIZE).filter(|&addr| a.at(addr) != b.at(addr)).collect()
 }
@@ -312,9 +291,6 @@ fn run(cli: Cli) -> Result<u8, String> {
     match cli.cmd {
         Cmd::Jingle { .. } => unreachable!("handled before connecting"),
         Cmd::Bootprobe => {
-            // The same safe sequence as the app's Recover check: free the wire, ask, then leave update mode again. (The
-            // bare `probe_bootloader` asks without freeing the wire and without leaving: on real hardware that left the
-            // programmer unresponsive until it was re-plugged.)
             let info = update::check_bootloader(&mut c.link, &FlashOptions::default())?;
             println!("Bootloader: {} / id {}", info.version, info.id);
             Ok(0)

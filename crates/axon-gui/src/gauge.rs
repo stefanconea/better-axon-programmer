@@ -1,7 +1,6 @@
 //! Half-circle gauge for the servo's travel. The green arc is the allowed range, the two round handles are the left and
 //! right limits (drag them), the small triangle is the centre offset and the needle is the pulse the programmer is driving
 //! right now (live telemetry). Angles are measured from straight up: left is negative, right is positive. A range value of
-//! 255 (the largest value) is drawn at 90 degrees; the drawing scale is a visual aid only, the real unit of the range value is not known.
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Sense, Shape, Stroke};
 
@@ -38,10 +37,9 @@ fn arc_points(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
     (0..=steps).map(|i| on_circle(c, r, a0 + (a1 - a0) * i as f32 / steps as f32)).collect()
 }
 
-/// Draws the gauge. Returns true if the user changed `left` or `right` by dragging.
 pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, right: &mut f32, neutral: f32, live_pulse: f32, enabled: bool) -> bool {
     let width = ui.available_width().clamp(240.0, 340.0);
-    // Room for the scale numbers above the arc and for the captions below the pivot, so nothing is clipped or overlaps.
+
     let r = (width / 2.0 - 40.0).clamp(54.0, 84.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, r + 82.0), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
@@ -55,11 +53,9 @@ pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, ri
 
     let (a_l, a_r) = (to_angle(*left), to_angle(*right));
 
-    // track: muted orange outside the allowed range; green inside
     painter.add(Shape::line(arc_points(c, r, -90.0, 90.0), Stroke::new(thick, orange)));
     painter.add(Shape::line(arc_points(c, r, -a_l, a_r), Stroke::new(thick, green)));
 
-    // ticks and labels every 10 degrees
     for d in (-90..=90).step_by(10) {
         let major = d % 30 == 0;
         let d = d as f32;
@@ -72,7 +68,6 @@ pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, ri
         }
     }
 
-    // centre marker (neutral offset): a small triangle, 0.2 degrees per unit (visual only)
     let n_angle = (neutral * 0.2).clamp(-25.0, 25.0);
     painter.add(Shape::convex_polygon(
         vec![on_circle(c, r - thick / 2.0 - 4.0, n_angle), on_circle(c, r - thick / 2.0 - 18.0, n_angle - 3.2), on_circle(c, r - thick / 2.0 - 18.0, n_angle + 3.2)],
@@ -80,12 +75,10 @@ pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, ri
         Stroke::NONE,
     ));
 
-    // live needle: output pulse, 1500 = straight up, +-1000 us = +-90 degrees
     let p_angle = ((live_pulse - 1500.0) / 1000.0 * 90.0).clamp(-90.0, 90.0);
     painter.line_segment([c, on_circle(c, r - thick / 2.0 - 22.0, p_angle)], Stroke::new(2.4_f32, fg));
     painter.circle_filled(c, 6.0, fg);
 
-    // handles
     let handle_pos = |h: Handle, l: f32, rr: f32| match h {
         Handle::Left => on_circle(c, r, -to_angle(l)),
         Handle::Right => on_circle(c, r, to_angle(rr)),
@@ -100,12 +93,10 @@ pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, ri
         }
     }
 
-    // captions
     painter.text(pos2(c.x - r, c.y + 26.0), Align2::CENTER_CENTER, format!("L {:.0}", *left), FontId::proportional(13.0), fg);
     painter.text(pos2(c.x + r, c.y + 26.0), Align2::CENTER_CENTER, format!("R {:.0}", *right), FontId::proportional(13.0), fg);
     painter.text(pos2(c.x, c.y + 26.0), Align2::CENTER_CENTER, format!("Center {:+.0}", neutral), FontId::proportional(12.0), fg);
 
-    // mouse: drag the handles
     let mut changed = false;
     if enabled {
         if hover.is_some() || state.drag.is_some() {
@@ -118,7 +109,6 @@ pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, ri
         }
         if response.dragged() {
             if let (Some(h), Some(p)) = (state.drag, response.interact_pointer_pos()) {
-                // angle of the pointer around the centre, 0 = straight up
                 let angle = (p.x - c.x).atan2(c.y - p.y).to_degrees();
                 let v = to_value(if h == Handle::Left { -angle } else { angle }).round().clamp(MIN_VALUE, MAX_VALUE);
                 match h {
@@ -147,7 +137,6 @@ fn hit(p: Pos2, left: Pos2, right: Pos2) -> Option<Handle> {
     }
 }
 
-/// Output current as a flat bar: 0 to 5 A, green up to 4 A and orange above it, with a tick and a number at every amp.
 pub fn current_bar(ui: &mut egui::Ui, current_a: f32) {
     use axon_core::telemetry::MAX_CURRENT_A;
     let width = ui.available_width().clamp(160.0, 330.0);

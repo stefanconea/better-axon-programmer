@@ -1,24 +1,4 @@
 //! A custom startup jingle for the Servo Mode firmware.
-//!
-//! The firmware already makes a startup beep (`firmware/mods/startup_sound/README.md` explains how it was read): if the
-//! "Startup beep" setting is on, the code at `0x087E` plays two groups of 300 bursts of its tone routine at `0x1829`.
-//! The routine is a four-phase motor burst whose pitch is set by one number, N, in R6:R7.
-//!
-//! This module replaces that beep with a list of notes and rests. It **reuses the stock routine and the stock register
-//! writes** and changes only N (the pitch) and how many bursts are played (the length). Only the first six bytes of the
-//! beep are changed, to call a small player stored in the empty flash gap `0x1A08..0x1AEF`.
-//!
-//! Safety limits (every jingle is held to them, because they are what the 8051 emulator check in
-//! `tools/verify_startup_sound.py` verified against the stock beep):
-//!
-//! * no motor state is held longer than [`MAX_DWELL_RATIO`] times as long as the stock beep holds it, which sets the
-//!   lowest pitch;
-//! * the total time the motor is driven is **not** capped (by the user's choice). [`MAX_DRIVEN_RATIO`] is the length the
-//!   emulator check covered; [`Plan::beyond_checked_length`] tells the UI when a jingle goes past it;
-//! * the player never touches a register the stock beep does not touch.
-//!
-//! Pitches assume one machine cycle per 1/16 MHz ([`FSYS_HZ`]). The chip's real clock is not known, so the absolute pitch
-//! can be off by a constant factor; the intervals between notes are exact. [`apply`] takes a pitch scale to correct it.
 
 use std::collections::HashMap;
 
@@ -28,46 +8,42 @@ use super::sfm::{HexRecord, SfmFile};
 
 pub const FSYS_HZ: f64 = 16_000_000.0;
 
-// ---- where things are in the Servo Mode images (MAX and MINI share the code) ---------------------------------------
 const HOOK: u16 = 0x087E;
-const HOOK_ORIGINAL: [u8; 6] = [0x75, 0x14, 0x02, 0x75, 0x15, 0x58]; // mov 14h,#2 / mov 15h,#58h
+const HOOK_ORIGINAL: [u8; 6] = [0x75, 0x14, 0x02, 0x75, 0x15, 0x58];
 const BEEP_DONE: u16 = 0x0BB2;
-const BEEP_DONE_BYTES: [u8; 5] = [0xC2, 0xDE, 0x75, 0xFB, 0xFF]; // clr 0DEh / mov 0FBh,#0FFh
+const BEEP_DONE_BYTES: [u8; 5] = [0xC2, 0xDE, 0x75, 0xFB, 0xFF];
 const TONE: u16 = 0x1829;
 const TONE_BYTES: [u8; 10] = [0x90, 0x19, 0x9B, 0xE4, 0x93, 0xF5, 0xD5, 0x90, 0x19, 0xA2];
 const DELAY: u16 = 0x195E;
 const DELAY_BYTES: [u8; 6] = [0xE4, 0xFE, 0xEE, 0xC3, 0x9F, 0x50];
 const PLAYER: u16 = 0x1A08;
-const FREE_END: u16 = 0x1AEF; // the vendor's version string starts at 0x1AF0
+const FREE_END: u16 = 0x1AEF;
 const STROBE: u8 = 0xDE;
 
-// ---- the timing model, measured on the real routines in the emulator (tools/emu8051.py) --------------------------------
-/// One tone burst with half-period N costs `48 N + 74` machine cycles (valid for N below 256), and the player adds 27.
 const BURST_BASE_CYCLES: f64 = 74.0 + 27.0;
 const BURST_CYCLES_PER_N: f64 = 48.0;
-/// One motor state is held for `12 N + 12` cycles.
+
 const STATE_BASE_CYCLES: f64 = 12.0;
 const STATE_CYCLES_PER_N: f64 = 12.0;
-/// The stock beep calls the routine with N = 0xAB and does 2 x 300 bursts.
+
 pub const STOCK_N: u16 = 171;
 const STOCK_BURSTS: f64 = 600.0;
-/// The delay routine costs 13803 cycles per unit of R7.
+
 const DELAY_CYCLES_PER_UNIT: f64 = 13803.0;
 
-/// No state may be held longer than this times as long as in the stock beep.
 pub const MAX_DWELL_RATIO: f64 = 1.3;
-/// The motor may be driven for at most this times as long as in the stock beep.
+
 pub const MAX_DRIVEN_RATIO: f64 = 3.0;
-/// Highest pitch offered (the player works above it, but it is shrill and the motor barely follows).
+
 pub const MAX_HZ: f64 = 8000.0;
-const MAX_N: u16 = (STOCK_N as f64 * MAX_DWELL_RATIO) as u16; // 222: about 1.49 kHz is the lowest pitch
-/// Silence between two notes, in units of the delay routine (about 5 ms).
+const MAX_N: u16 = (STOCK_N as f64 * MAX_DWELL_RATIO) as u16;
+
 const GAP_UNITS: u8 = 6;
-/// Longest single note or rest.
+
 pub const MAX_STEP_MS: u16 = 10_000;
+
 pub const MIN_STEP_MS: u16 = 10;
 
-/// The longest total sound this limit allows, in milliseconds of motor drive.
 pub fn max_driven_ms() -> f64 {
     MAX_DRIVEN_RATIO * stock_driven_ms()
 }
@@ -87,29 +63,48 @@ fn state_cycles(n: u16) -> f64 {
 #[derive(Debug, Error, Clone, PartialEq)]
 pub enum JingleError {
     #[error("Step {index}: {hz:.0} Hz is too low. The lowest pitch allowed is {min_hz:.0} Hz (the motor would hold each state longer than the stock beep does).")]
-    TooLow { index: usize, hz: f64, min_hz: f64 },
+    TooLow {
+        index: usize,
+
+        hz: f64,
+
+        min_hz: f64,
+    },
+
     #[error("Step {index}: {hz:.0} Hz is too high. The highest pitch allowed is {max_hz:.0} Hz.")]
-    TooHigh { index: usize, hz: f64, max_hz: f64 },
+    TooHigh {
+        index: usize,
+
+        hz: f64,
+
+        max_hz: f64,
+    },
+
     #[error("Step {index}: a length of {ms} ms is not allowed. Use {MIN_STEP_MS} to {MAX_STEP_MS} ms.")]
-    BadLength { index: usize, ms: u16 },
+    BadLength {
+        index: usize,
+
+        ms: u16,
+    },
+
     #[error("This jingle has too many steps. At most {max} fit in the firmware.")]
-    TooManySteps { max: usize },
+    TooManySteps {
+        max: usize,
+    },
+
     #[error("{0}")]
     Parse(String),
+
     #[error("This firmware has no startup beep this tool knows how to replace: {0}")]
     NotSupported(String),
 }
 
-// ---- notes -----------------------------------------------------------------------------------------------------------
-
 const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
-/// Frequency of a MIDI note number (A4 = 69 = 440 Hz).
 pub fn midi_hz(midi: u8) -> f64 {
     440.0 * 2f64.powf((midi as f64 - 69.0) / 12.0)
 }
 
-/// "G6" for MIDI 91 (sharps are written with '#').
 pub fn note_name(midi: u8) -> String {
     format!("{}{}", NAMES[(midi % 12) as usize], (midi / 12) as i32 - 1)
 }
@@ -138,8 +133,15 @@ pub fn parse_note(s: &str) -> Option<u8> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    Note { midi: u8, ms: u16 },
-    Rest { ms: u16 },
+    Note {
+        midi: u8,
+
+        ms: u16,
+    },
+
+    Rest {
+        ms: u16,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,14 +150,12 @@ pub struct Jingle {
 }
 
 impl Default for Jingle {
-    /// A rising arpeggio that lands and holds: G6 C7 E7 G7.
     fn default() -> Self {
         Jingle::parse("G6:70 C7:70 E7:70 G7:200").expect("the default jingle is valid")
     }
 }
 
 impl Jingle {
-    /// `G6:70 C7:70 r:40 E7:200`: a note name (C, C#, Db ... octave) or `r` for a rest, a colon, a length in ms.
     pub fn parse(text: &str) -> Result<Jingle, JingleError> {
         let mut steps = Vec::new();
         for token in text.split(|c: char| c.is_whitespace() || c == ',').filter(|t| !t.is_empty()) {
@@ -182,39 +182,39 @@ impl Jingle {
             .join(" ")
     }
 
-    /// Total length the notes and rests ask for, in milliseconds (the short gaps the player adds are extra).
     pub fn requested_ms(&self) -> u32 {
         self.steps.iter().map(|s| match s { Step::Note { ms, .. } | Step::Rest { ms } => *ms as u32 }).sum()
     }
 }
 
-// ---- turning a jingle into what the firmware needs ------------------------------------------------------------------
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
-    /// `bursts` bursts of the tone routine with half-period `n`.
-    Tone { n: u16, bursts: u16 },
-    /// A wait of `units` units of the delay routine.
-    Rest { units: u8 },
+    Tone {
+        n: u16,
+
+        bursts: u16,
+    },
+
+    Rest {
+        units: u8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub entries: Vec<Entry>,
-    /// True when the motor is driven for longer than [`MAX_DRIVEN_RATIO`] times the stock beep.
+
     pub beyond_checked_length: bool,
-    /// Sound and silence the jingle plays, in milliseconds (model).
+
     pub total_ms: f64,
-    /// How long the motor is driven, in milliseconds (model); limited by [`max_driven_ms`].
+
     pub driven_ms: f64,
 }
 
-/// How many table entries fit in the free gap next to the player.
 pub fn max_entries() -> usize {
     (FREE_END as usize + 1 - PLAYER as usize - assemble_player(0).len()) / 4 - 1
 }
 
-/// Checks a jingle against the limits and works out what to store. `scale_percent` corrects the pitch (100 = as written).
 pub fn plan(jingle: &Jingle, scale_percent: u16) -> Result<Plan, JingleError> {
     let scale = scale_percent as f64 / 100.0;
     let (mut entries, mut total_ms, mut driven_cycles) = (Vec::new(), 0.0, 0.0);
@@ -269,14 +269,13 @@ fn table_bytes(plan: &Plan) -> Vec<u8> {
     for e in &plan.entries {
         match *e {
             Entry::Tone { n, bursts } => t.extend_from_slice(&[n as u8, (n >> 8) as u8, bursts as u8, (bursts >> 8) as u8]),
-            Entry::Rest { units } => t.extend_from_slice(&[0x00, 0xFF, units, 0x00]), // N = 0xFF00 marks a rest
+            Entry::Rest { units } => t.extend_from_slice(&[0x00, 0xFF, units, 0x00]),
         }
     }
-    t.extend_from_slice(&[0, 0, 0, 0]); // N = 0 ends the table
+    t.extend_from_slice(&[0, 0, 0, 0]);
     t
 }
 
-/// Just enough assembler for the player: bytes, labels and short relative jumps.
 struct Asm {
     code: Vec<u8>,
     labels: HashMap<&'static str, usize>,
@@ -311,55 +310,54 @@ impl Asm {
     }
 }
 
-/// The player, as machine code for the address [`PLAYER`], reading its table from `table_addr`.
 fn assemble_player(table_addr: u16) -> Vec<u8> {
     let mut a = Asm::new();
-    a.raw(&[0x78, table_addr as u8]); //                    mov r0,#low(table)
-    a.raw(&[0x79, (table_addr >> 8) as u8]); //             mov r1,#high(table)
-    a.raw(&[0x75, 0x14, 0x02, 0x75, 0x15, 0x58]); //        mov 14h,#2 / mov 15h,#58h   the stock beep's pattern counter
+    a.raw(&[0x78, table_addr as u8]);
+    a.raw(&[0x79, (table_addr >> 8) as u8]);
+    a.raw(&[0x75, 0x14, 0x02, 0x75, 0x15, 0x58]);
     a.label("next");
-    a.raw(&[0x89, 0x83, 0x88, 0x82]); //                    mov dph,r1 / mov dpl,r0
-    a.raw(&[0xE4, 0x93, 0xFF]); //                          clr a / movc a,@a+dptr / mov r7,a     N low
-    a.raw(&[0x74, 0x01, 0x93, 0xFE]); //                    mov a,#1 / movc / mov r6,a            N high
-    a.raw(&[0x4F]); //                                      orl a,r7
-    a.rel(0x60, "done"); //                                 jz done       N = 0 ends the table
-    a.raw(&[0x74, 0x02, 0x93, 0xFB]); //                    mov a,#2 / movc / mov r3,a            bursts low (or rest units)
-    a.raw(&[0x74, 0x03, 0x93, 0xFA]); //                    mov a,#3 / movc / mov r2,a            bursts high
-    a.raw(&[0xE8, 0x24, 0x04, 0xF8]); //                    mov a,r0 / add a,#4 / mov r0,a        next entry
-    a.raw(&[0xE4, 0x39, 0xF9]); //                          clr a / addc a,r1 / mov r1,a
-    a.raw(&[0xEE]); //                                      mov a,r6
-    a.rel(0xB4, "cycle"); //                                cjne a,#0FFh,cycle    N high 0xFF marks a rest ...
-    a.code.insert(a.code.len() - 1, 0xFF); //               (the immediate sits between the opcode and the offset)
+    a.raw(&[0x89, 0x83, 0x88, 0x82]);
+    a.raw(&[0xE4, 0x93, 0xFF]);
+    a.raw(&[0x74, 0x01, 0x93, 0xFE]);
+    a.raw(&[0x4F]);
+    a.rel(0x60, "done");
+    a.raw(&[0x74, 0x02, 0x93, 0xFB]);
+    a.raw(&[0x74, 0x03, 0x93, 0xFA]);
+    a.raw(&[0xE8, 0x24, 0x04, 0xF8]);
+    a.raw(&[0xE4, 0x39, 0xF9]);
+    a.raw(&[0xEE]);
+    a.rel(0xB4, "cycle");
+    a.code.insert(a.code.len() - 1, 0xFF);
     a.fixups.last_mut().expect("just added").0 += 1;
-    a.raw(&[0xEB, 0xFF]); //                                ... mov r7,a   (a = r3 = rest units; see below)
-    a.call(DELAY); //                                       lcall delay
-    a.rel(0x80, "next"); //                                 sjmp next
+    a.raw(&[0xEB, 0xFF]);
+    a.call(DELAY);
+    a.rel(0x80, "next");
     a.label("cycle");
-    a.call(TONE); //                                        one burst at this pitch (R6:R7 are left alone)
-    a.raw(&[0xC2, STROBE]); //                              clr strobe     the stock loop's own register writes
-    a.raw(&[0xE5, 0x15, 0xF4, 0xF5, 0xFB]); //              mov a,15h / cpl a / mov 0FBh,a
-    a.raw(&[0xE5, 0x14, 0xF4, 0xF5, 0xFC]); //              mov a,14h / cpl a / mov 0FCh,a
-    a.raw(&[0xD2, STROBE]); //                              setb strobe
-    a.raw(&[0xE5, 0x15, 0x15, 0x15]); //                    mov a,15h / dec 15h
-    a.rel(0x70, "s1"); //                                   jnz s1
-    a.raw(&[0x15, 0x14]); //                                dec 14h
+    a.call(TONE);
+    a.raw(&[0xC2, STROBE]);
+    a.raw(&[0xE5, 0x15, 0xF4, 0xF5, 0xFB]);
+    a.raw(&[0xE5, 0x14, 0xF4, 0xF5, 0xFC]);
+    a.raw(&[0xD2, STROBE]);
+    a.raw(&[0xE5, 0x15, 0x15, 0x15]);
+    a.rel(0x70, "s1");
+    a.raw(&[0x15, 0x14]);
     a.label("s1");
-    a.raw(&[0xD3, 0xE5, 0x15, 0x94, 0x2C, 0xE5, 0x14, 0x94, 0x01]); // the stock test: counter >= 0x012D ?
-    a.rel(0x50, "s2"); //                                   jnc s2
-    a.raw(&[0x75, 0x14, 0x02, 0x75, 0x15, 0x58]); //        no: start the same pattern sequence again
+    a.raw(&[0xD3, 0xE5, 0x15, 0x94, 0x2C, 0xE5, 0x14, 0x94, 0x01]);
+    a.rel(0x50, "s2");
+    a.raw(&[0x75, 0x14, 0x02, 0x75, 0x15, 0x58]);
     a.label("s2");
-    a.raw(&[0xEB]); //                                      mov a,r3
-    a.rel(0x70, "s3"); //                                   jnz s3
-    a.raw(&[0x1A]); //                                      dec r2
+    a.raw(&[0xEB]);
+    a.rel(0x70, "s3");
+    a.raw(&[0x1A]);
     a.label("s3");
-    a.raw(&[0x1B, 0xEA, 0x4B]); //                          dec r3 / mov a,r2 / orl a,r3
-    a.rel(0x70, "cycle"); //                                jnz cycle     more bursts at this pitch
-    a.raw(&[0x7F, GAP_UNITS]); //                           mov r7,#gap
-    a.call(DELAY); //                                       silence between notes
-    a.rel(0x80, "next"); //                                 sjmp next
+    a.raw(&[0x1B, 0xEA, 0x4B]);
+    a.rel(0x70, "cycle");
+    a.raw(&[0x7F, GAP_UNITS]);
+    a.call(DELAY);
+    a.rel(0x80, "next");
     a.label("done");
-    a.raw(&[0x75, 0x14, 0x01, 0x75, 0x15, 0x2C]); //        leave 14h/15h as the stock beep leaves them
-    a.raw(&[0x22]); //                                      ret
+    a.raw(&[0x75, 0x14, 0x01, 0x75, 0x15, 0x2C]);
+    a.raw(&[0x22]);
     a.finish()
 }
 
@@ -377,7 +375,6 @@ fn holds(mem: &HashMap<u16, u8>, at: u16, bytes: &[u8]) -> bool {
     bytes.iter().enumerate().all(|(i, b)| mem.get(&(at + i as u16)) == Some(b))
 }
 
-/// Is this a Servo Mode image whose startup beep can be replaced? The error says why not.
 pub fn check_supported(image: &SfmFile) -> Result<(), JingleError> {
     let mem = memory(image);
     let no = |why: &str| Err(JingleError::NotSupported(why.to_string()));
@@ -404,8 +401,6 @@ fn record(address: u16, data: &[u8]) -> HexRecord {
     HexRecord { address, data: data.to_vec(), raw }
 }
 
-/// Returns a copy of `image` with its startup beep replaced by `jingle`, and the plan that was used. The image must pass
-/// [`check_supported`]. Nothing is written anywhere: flash the returned image (or [`SfmFile::to_bytes`] it into a file).
 pub fn apply(image: &SfmFile, jingle: &Jingle, scale_percent: u16) -> Result<(SfmFile, Plan), JingleError> {
     check_supported(image)?;
     let plan = plan(jingle, scale_percent)?;
@@ -414,7 +409,7 @@ pub fn apply(image: &SfmFile, jingle: &Jingle, scale_percent: u16) -> Result<(Sf
     block.extend_from_slice(&table_bytes(&plan));
     assert!(PLAYER as usize + block.len() - 1 <= FREE_END as usize, "plan() keeps the table inside the gap");
 
-    let hook = [0x12, (PLAYER >> 8) as u8, PLAYER as u8, 0x02, (BEEP_DONE >> 8) as u8, BEEP_DONE as u8]; // lcall player / ljmp done
+    let hook = [0x12, (PLAYER >> 8) as u8, PLAYER as u8, 0x02, (BEEP_DONE >> 8) as u8, BEEP_DONE as u8];
     let mut records = image.records.clone();
     for r in &mut records {
         let mut touched = false;
@@ -437,12 +432,6 @@ pub fn apply(image: &SfmFile, jingle: &Jingle, scale_percent: u16) -> Result<(Sf
     Ok((patched, plan))
 }
 
-// ---- ringtone (RTTTL) import -------------------------------------------------------------------------------------------
-
-/// Reads an RTTTL ringtone like `Name:b=95,o=5,d=4:c4,8c6,8d#6,16p,8f6.`. The servo can only play about 1.5 to 8 kHz, so the
-/// whole tune is moved by whole octaves to where the fewest notes fall outside that range, and any note still outside is
-/// moved by octaves on its own (it keeps its letter, only the octave changes). Returns the jingle and how many octaves the
-/// whole tune was moved.
 pub fn parse_rtttl(text: &str) -> Result<(Jingle, i32), JingleError> {
     let err = |m: String| JingleError::Parse(m);
     let mut parts = text.trim().splitn(3, ':');
@@ -463,7 +452,7 @@ pub fn parse_rtttl(text: &str) -> Result<(Jingle, i32), JingleError> {
         return Err(err("The ringtone's tempo (b) and default length (d) must be above zero.".into()));
     }
     let whole_ms = 240_000.0 / bpm;
-    let mut steps: Vec<(Option<i32>, u16)> = Vec::new(); // (midi, ms)
+    let mut steps: Vec<(Option<i32>, u16)> = Vec::new();
     for token in notes.split(',').map(str::trim).filter(|t| !t.is_empty()) {
         let mut c = token.chars().peekable();
         let mut digits = String::new();
@@ -511,7 +500,7 @@ pub fn parse_rtttl(text: &str) -> Result<(Jingle, i32), JingleError> {
     let hz = |m: i32| midi_hz(m.clamp(0, 127) as u8);
     let (low_hz, high_hz) = (FSYS_HZ / burst_cycles(MAX_N), MAX_HZ);
     let outside = |o: i32| midis.iter().filter(|&&m| m + 12 * o < 0 || m + 12 * o > 127 || hz(m + 12 * o) < low_hz || hz(m + 12 * o) > high_hz).count();
-    // the move (fewest octaves on a tie) that leaves the fewest notes outside the range
+
     let moved = (-6..=6).min_by_key(|&o| (outside(o), o.abs())).unwrap_or(0);
     let steps = steps
         .into_iter()
@@ -532,16 +521,14 @@ pub fn parse_rtttl(text: &str) -> Result<(Jingle, i32), JingleError> {
     Ok((Jingle { steps }, moved))
 }
 
-// ---- the user's saved choice ---------------------------------------------------------------------------------------
-
-/// The default jingle as a ringtone: G6 C7 E7 and a held G7 (70, 70, 70 and 210 ms).
 pub const DEFAULT_RTTTL: &str = "Startup:b=214,o=6,d=16:g,c7,e7,8g7.";
 
-/// What the app remembers: whether to patch, the ringtone text, and the pitch correction.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
     pub enabled: bool,
+
     pub rtttl: String,
+
     pub scale_percent: u16,
 }
 
@@ -552,12 +539,10 @@ impl Default for Prefs {
 }
 
 impl Prefs {
-    /// The ringtone as a jingle, and how many octaves the whole tune was moved to fit the servo's range.
     pub fn resolve(&self) -> Result<(Jingle, i32), JingleError> {
         parse_rtttl(&self.rtttl)
     }
 
-    /// The ringtone's name (the text before the first colon), for messages.
     pub fn title(&self) -> String {
         let name = self.rtttl.split(':').next().unwrap_or("").trim();
         if name.is_empty() { "unnamed ringtone".to_string() } else { name.to_string() }
@@ -567,7 +552,6 @@ impl Prefs {
         format!("enabled={}\nscale={}\nrtttl={}\n", self.enabled as u8, self.scale_percent, self.rtttl.replace('\n', " "))
     }
 
-    /// Reads what [`Prefs::to_text`] wrote. Anything unreadable falls back to the default for that line.
     pub fn from_text(text: &str) -> Prefs {
         let mut p = Prefs::default();
         for line in text.lines() {
@@ -654,7 +638,7 @@ mod tests {
             patched.check_flash_range().unwrap();
             let reparsed = SfmFile::parse(&patched.to_bytes()).unwrap();
             assert_eq!(reparsed.records.len(), patched.records.len());
-            // a jingle cannot be patched twice
+
             assert!(matches!(apply(&patched, &Jingle::default(), 100), Err(JingleError::NotSupported(_))));
         }
     }
@@ -666,7 +650,7 @@ mod tests {
         assert_eq!(p.title(), "Tiny");
         let junk = Prefs::from_text("enabled=1\nscale=9999\nrtttl=nonsense\n???");
         assert!(junk.enabled && junk.scale_percent == 100 && junk.rtttl == DEFAULT_RTTTL);
-        // the default ringtone is the original jingle: same notes, no octave move
+
         let (j, moved) = Prefs::default().resolve().unwrap();
         assert_eq!(moved, 0);
         let notes: Vec<u8> = j.steps.iter().map(|s| match s { Step::Note { midi, .. } => *midi, _ => 0 }).collect();
@@ -678,10 +662,9 @@ mod tests {
         let (j, octaves) = parse_rtttl("Amongus:b=95,o=5,d=4:c4,8c6,8d#6,8f6,8f#6,8f6,8d#6,c6,8c6,16a#,16d6,c6").unwrap();
         assert_eq!(j.steps.len(), 12);
         assert_eq!(octaves, 1);
-        // "c4" is the note C in octave 4 (a quarter note at 95 bpm). The tune moves up one octave; that note is still too low
-        // and moves up two more on its own, to C7
+
         assert_eq!(j.steps[0], Step::Note { midi: 96, ms: 632 });
-        assert_eq!(j.steps[1], Step::Note { midi: 96, ms: 316 }); // 8c6 -> C7
+        assert_eq!(j.steps[1], Step::Note { midi: 96, ms: 316 });
         assert!(plan(&j, 100).is_ok());
         let (p, _) = parse_rtttl("x:d=4,o=6,b=120:8c,p,4e.").unwrap();
         assert!(matches!(p.steps[1], Step::Rest { ms: 500 }) && matches!(p.steps[2], Step::Note { ms: 750, .. }));

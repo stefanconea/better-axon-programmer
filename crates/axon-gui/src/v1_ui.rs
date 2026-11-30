@@ -1,7 +1,6 @@
 //! The window for a v1 servo (the older Axon servos, their own programmer): the settings of the stock v1 window, except
 //! the input signal range (Standard / Narrow Band / SANWA SSR), which is left exactly as the servo has it.
 //! Write sends the servo's whole settings block back with only the changed settings re-encoded; every other byte keeps
-//! the value it was read with. See `axon_core::v1::V1Settings` for where each value lives and how it is encoded.
 
 use axon_core::config::{ConfigBlock, RANGE_MAX, RANGE_MIN};
 use axon_core::settings::NEUTRAL_LIMIT;
@@ -22,7 +21,7 @@ pub struct V1State {
     pub base: Option<V1Settings>,
     pub edits: Option<V1Settings>,
     pub version: String,
-    /// An AGFRC servo: then `block`, `base` and `edits` are `None` and these three are used.
+
     pub agf: Option<AgfBlock>,
     pub agf_base: Option<AgfSettings>,
     pub agf_edits: Option<AgfSettings>,
@@ -49,7 +48,6 @@ impl V1State {
         self.block = Some(block);
     }
 
-    /// An AGFRC servo.
     pub fn load_agf(&mut self, identity: V1Identity, block: AgfBlock) {
         *self = V1State::default();
         self.version = identity.version();
@@ -59,7 +57,6 @@ impl V1State {
         self.agf = Some(block);
     }
 
-    /// The AGFRC block to write: as read, with only the changed settings re-encoded. `None` for an Axon v1 servo.
     pub fn agf_block_to_write(&self) -> Option<AgfBlock> {
         Some(self.agf_edits.as_ref()?.apply(self.agf.as_ref()?, self.agf_base.as_ref()?))
     }
@@ -68,7 +65,6 @@ impl V1State {
         *self = V1State::default();
     }
 
-    /// Number of settings changed and not written yet.
     pub fn changes(&self) -> usize {
         if let (Some(e), Some(b)) = (&self.agf_edits, &self.agf_base) {
             return e.changed(b);
@@ -82,7 +78,6 @@ impl V1State {
         }
     }
 
-    /// The block to write: as read, with only the changed settings re-encoded.
     pub fn block_to_write(&self) -> Option<V1Block> {
         if let (Some(e), Some(b)) = (&self.cr_edits, &self.cr_base) {
             return Some(e.apply(self.block.as_ref()?, b));
@@ -97,7 +92,6 @@ impl V1State {
     }
 }
 
-/// Left column for a servo behind the v1 programmer: an Axon v1 servo (editable) or an AGFRC servo (read only).
 pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
     if st.agf.is_some() {
         agf_panel(ui, st, editable);
@@ -144,7 +138,7 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                 ui.end_row();
 
                 field_label(ui, "Max power", s.max_power != base.max_power);
-                // stored as 100..=255; shown and typed as a percentage of 255, like the stock window's "PWM Power: n %"
+
                 ui.add(
                     egui::Slider::new(&mut s.max_power, MAX_POWER_LIMITS.0..=MAX_POWER_LIMITS.1)
                         .custom_formatter(|v, _| format!("{:.1} %", v * 100.0 / 255.0))
@@ -242,7 +236,6 @@ fn cr_panel(ui: &mut egui::Ui, base: &V1CrSettings, s: &mut V1CrSettings, editab
 
 const HELP_AGF: &str = "AGFRC servo, decoded as the AGF programmer software does it. A * marks a setting you changed that is not written yet. Write sends the 24 settings bytes the AGF program writes, with only the settings marked * re-encoded, then reads them back and checks them.";
 
-/// An AGFRC servo: the settings of the AGF program's window for it.
 fn agf_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
     let name = st.agf.as_ref().map(|b| b.name()).filter(|n| !n.is_empty()).unwrap_or_else(|| "-".into());
     group_box(ui, "Servo (AGFRC)", None, |ui| {
@@ -345,7 +338,6 @@ fn agf_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
     });
 }
 
-/// Right column for a v1 servo: what is not there yet.
 pub fn monitor_note(ui: &mut egui::Ui) {
     group_box(ui, "v1 servo", None, |ui| {
         ui.label("Position control, live readings and firmware updates are for v2 (MK2) servos only so far.");
@@ -361,7 +353,6 @@ mod tests {
     use egui_kittest::kittest::Queryable;
     use egui_kittest::Harness;
 
-    /// An AGFRC servo shows the AGF program's values; an edit changes only its own byte in the block to write.
     #[test]
     fn an_agfrc_servo_is_shown_and_edited() {
         let mut st = V1State::default();
@@ -380,7 +371,7 @@ mod tests {
 
         let mut harness = Harness::new_ui(move |ui| settings_panel(ui, &mut st, true));
         harness.run();
-        // plain labels (the values in sliders and drop-downs are checked through the state above)
+
         for text in ["A50BHLW", "33320102", "Sensitivity", "Soft start", "Range left", "Lose PPM"] {
             assert!(harness.query_by_label(text).is_some(), "{text} is not shown");
         }

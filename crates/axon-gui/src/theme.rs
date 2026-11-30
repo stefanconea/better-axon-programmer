@@ -117,17 +117,17 @@ fn tweak_style(s: &mut egui::Style) {
     s.interaction.tooltip_delay = 0.2;
     // Scroll bars stay visible (a classic tool does not hide them), so it is clear a section can be scrolled.
     s.spacing.scroll = egui::style::ScrollStyle::solid();
-    s.spacing.item_spacing = vec2(6.0, 5.0);
-    s.spacing.button_padding = vec2(9.0, 3.0);
-    s.spacing.interact_size = vec2(24.0, 22.0);
-    s.spacing.slider_width = 150.0;
+    s.spacing.item_spacing = vec2(5.0, 3.0);
+    s.spacing.button_padding = vec2(7.0, 1.0);
+    s.spacing.interact_size = vec2(22.0, 19.0);
+    s.spacing.slider_width = 120.0;
     s.spacing.menu_margin = Margin::same(4);
-    s.spacing.window_margin = Margin::same(10);
-    s.text_styles.insert(TextStyle::Body, FontId::new(13.0, FontFamily::Proportional));
-    s.text_styles.insert(TextStyle::Button, FontId::new(13.0, FontFamily::Proportional));
-    s.text_styles.insert(TextStyle::Small, FontId::new(11.0, FontFamily::Proportional));
-    s.text_styles.insert(TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace));
-    s.text_styles.insert(TextStyle::Heading, FontId::new(15.0, FontFamily::Proportional));
+    s.spacing.window_margin = Margin::same(8);
+    s.text_styles.insert(TextStyle::Body, FontId::new(12.0, FontFamily::Proportional));
+    s.text_styles.insert(TextStyle::Button, FontId::new(12.0, FontFamily::Proportional));
+    s.text_styles.insert(TextStyle::Small, FontId::new(10.0, FontFamily::Proportional));
+    s.text_styles.insert(TextStyle::Monospace, FontId::new(11.0, FontFamily::Monospace));
+    s.text_styles.insert(TextStyle::Heading, FontId::new(14.0, FontFamily::Proportional));
 }
 
 /// Installs the light and the dark look. Which one is shown follows the user's choice (see `appearance_picker`).
@@ -203,7 +203,7 @@ pub fn group_box<R>(ui: &mut egui::Ui, title: &str, help: Option<&str>, add: imp
     let frame = egui::Frame::new()
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
         .corner_radius(CornerRadius::same(2))
-        .inner_margin(Margin { left: 9, right: 9, top: (half + 5.0) as i8, bottom: 8 });
+        .inner_margin(Margin { left: 7, right: 7, top: (half + 3.0) as i8, bottom: 5 });
     let out = frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         add(ui)
@@ -246,7 +246,7 @@ pub fn group_box<R>(ui: &mut egui::Ui, title: &str, help: Option<&str>, add: imp
             });
         }
     }
-    ui.add_space(4.0);
+    ui.add_space(2.0);
     out.inner
 }
 

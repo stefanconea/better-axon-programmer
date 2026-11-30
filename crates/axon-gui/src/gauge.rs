@@ -40,9 +40,9 @@ fn arc_points(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
 
 /// Draws the gauge. Returns true if the user changed `left` or `right` by dragging.
 pub fn range_gauge(ui: &mut egui::Ui, state: &mut GaugeState, left: &mut f32, right: &mut f32, neutral: f32, live_pulse: f32, enabled: bool) -> bool {
-    let width = ui.available_width().clamp(260.0, 400.0);
+    let width = ui.available_width().clamp(240.0, 340.0);
     // Room for the scale numbers above the arc and for the captions below the pivot, so nothing is clipped or overlaps.
-    let r = (width / 2.0 - 44.0).clamp(60.0, 98.0);
+    let r = (width / 2.0 - 40.0).clamp(54.0, 84.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, r + 82.0), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     let c = pos2(rect.center().x, rect.bottom() - 38.0);

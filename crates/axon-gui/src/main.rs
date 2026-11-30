@@ -22,7 +22,7 @@ use theme::{changed_color, danger_text, group_box, DANGER};
 use worker::{Cmd, Event, WorkerHandle};
 
 /// The log can never be dragged smaller than this (about four lines).
-const LOG_MIN_HEIGHT: f32 = 84.0;
+const LOG_MIN_HEIGHT: f32 = 70.0;
 
 const HELP_SETTINGS: &str = "A * marks a setting you changed that is not written yet. Write to servo sends only the settings marked *; every other byte on the servo stays exactly as it was read.";
 const HELP_OVERLOAD: &str = "Drag a number to change it, or double-click it to type one.";
@@ -1035,7 +1035,7 @@ impl App {
     }
 
     fn log_panel(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("log").resizable(true).min_height(LOG_MIN_HEIGHT).default_height(LOG_MIN_HEIGHT + 20.0).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("log").resizable(true).min_height(LOG_MIN_HEIGHT).default_height(LOG_MIN_HEIGHT + 6.0).show(ctx, |ui| {
             ui.add_space(2.0);
             egui::ScrollArea::vertical().id_salt("log").auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
                 for line in &self.log {
@@ -1048,7 +1048,7 @@ impl App {
     // ---- left column: the servo and its settings ----------------------------------------------------------
     fn settings_column(&mut self, ui: &mut egui::Ui, editable: bool, dirty: Dirty) {
         group_box(ui, "Servo", None, |ui| {
-            egui::Grid::new("identity").num_columns(4).spacing([20.0, 4.0]).show(ui, |ui| {
+            egui::Grid::new("identity").num_columns(4).spacing([16.0, 2.0]).show(ui, |ui| {
                 ui.label("Model");
                 ui.strong(&self.model);
                 ui.label("Firmware");
@@ -1068,7 +1068,7 @@ impl App {
                 ui.add_space(2.0);
             }
             ui.add_enabled_ui(editable, |ui| {
-                egui::Grid::new("settings").num_columns(2).spacing([16.0, 7.0]).show(ui, |ui| {
+                egui::Grid::new("settings").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
                     field_label(ui, "Sensitivity", dirty.sensitivity);
                     let text = self.s.sensitivity.map(|s| s.label()).unwrap_or("unknown (custom firmware)");
                     egui::ComboBox::from_id_salt("sensitivity").selected_text(text).show_ui(ui, |ui| {
@@ -1134,7 +1134,7 @@ impl App {
 
         group_box(ui, "Over load protection", Some(HELP_OVERLOAD), |ui| {
             ui.add_enabled_ui(editable, |ui| {
-                egui::Grid::new("overload").num_columns(3).spacing([24.0, 6.0]).show(ui, |ui| {
+                egui::Grid::new("overload").num_columns(3).spacing([18.0, 3.0]).show(ui, |ui| {
                     ui.label("");
                     ui.label(RichText::new("Time").strong());
                     ui.label(RichText::new("Power limit").strong());
@@ -1155,7 +1155,7 @@ impl App {
             group_box(ui, "Manufacturer settings", Some(HELP_MANUFACTURER), |ui| {
                 ui.label(RichText::new("Unlocked. Untested: a wrong value can permanently damage the servo.").strong().color(danger_text(ui.visuals().dark_mode)));
                 ui.add_enabled_ui(editable, |ui| {
-                    egui::Grid::new("manufacturer").num_columns(2).spacing([16.0, 7.0]).show(ui, |ui| {
+                    egui::Grid::new("manufacturer").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
                         field_label(ui, "MinPower", min_power_changed);
                         ui.add(egui::DragValue::new(&mut self.mfg.min_power).range(0..=255).speed(1.0));
                         ui.end_row();
@@ -1212,7 +1212,7 @@ impl App {
                     self.send(Cmd::TakeControl);
                 }
                 ui.add_enabled_ui(self.position_enabled, |ui| {
-                    egui::Grid::new("position").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+                    egui::Grid::new("position").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
                         ui.label("Pulse");
                         if ui.add(egui::Slider::new(&mut self.pulse, 500.0..=2500.0).fixed_decimals(0).suffix(" us")).changed() {
                             self.send(Cmd::SetPulse(self.pulse.round() as i32));
@@ -1254,7 +1254,7 @@ impl App {
 
         group_box(ui, "Current indication", Some(HELP_CURRENT), |ui| {
             let t = self.tele;
-            egui::Grid::new("current").num_columns(4).spacing([22.0, 5.0]).show(ui, |ui| {
+            egui::Grid::new("current").num_columns(4).spacing([16.0, 2.0]).show(ui, |ui| {
                 ui.label("Output voltage");
                 ui.strong(t.map(|t| format!("{:.1} V", t.voltage_v)).unwrap_or_else(|| "-".into()));
                 ui.label("Peak current");
@@ -1484,7 +1484,7 @@ impl App {
         self.status_bar(ctx);
         self.log_panel(ctx);
 
-        egui::SidePanel::left("settings_column").resizable(false).exact_width(452.0).show(ctx, |ui| {
+        egui::SidePanel::left("settings_column").resizable(false).exact_width(392.0).show(ctx, |ui| {
             egui::ScrollArea::vertical().id_salt("left").auto_shrink([false, false]).show(ui, |ui| self.settings_column(ui, editable, dirty));
         });
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -1519,7 +1519,7 @@ fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bo
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([990.0, 850.0]).with_min_inner_size([900.0, 560.0]).with_title("Axon Programmer"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([860.0, 690.0]).with_min_inner_size([800.0, 480.0]).with_title("Axon Programmer"),
         persist_window: false,
         ..Default::default()
     };
@@ -1550,7 +1550,7 @@ mod tests {
         let mut library = library;
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
         let shared = app.clone();
-        let mut harness = Harness::builder().with_size(egui::vec2(990.0, 850.0)).build(move |ctx| {
+        let mut harness = Harness::builder().with_size(egui::vec2(860.0, 640.0)).build(move |ctx| {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);
@@ -1602,7 +1602,7 @@ mod tests {
         let toolbar = harness.get_by_label("Disconnect").raw_bounds().expect("toolbar has bounds");
         assert!((logo.y0 - file.y0).abs() < 8.0 && logo.y1 < toolbar.y0, "logo is not on the menu row");
         assert!(logo.x0 > ui_menu.x1 + 50.0, "logo overlaps the menus");
-        assert!(logo.x1 > 990.0 - 40.0, "logo is not at the right-hand end");
+        assert!(logo.x1 > 860.0 - 40.0, "logo is not at the right-hand end");
         assert!(logo.y1 - logo.y0 <= 22.0, "logo is too tall for the menu bar");
     }
 
@@ -1701,7 +1701,7 @@ mod tests {
     fn the_simulator_is_off_when_the_app_opens() {
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
         let shared = app.clone();
-        let mut harness = Harness::builder().with_size(egui::vec2(990.0, 850.0)).build(move |ctx| {
+        let mut harness = Harness::builder().with_size(egui::vec2(860.0, 640.0)).build(move |ctx| {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);

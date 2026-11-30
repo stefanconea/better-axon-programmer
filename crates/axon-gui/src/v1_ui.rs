@@ -98,10 +98,12 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                 ui.end_row();
 
                 field_label(ui, "Max power", s.max_power != base.max_power);
-                ui.horizontal(|ui| {
-                    ui.add(egui::Slider::new(&mut s.max_power, MAX_POWER_LIMITS.0..=MAX_POWER_LIMITS.1));
-                    ui.label(format!("{:.1} %", s.max_power as f32 * 100.0 / 255.0));
-                });
+                // stored as 100..=255; shown and typed as a percentage of 255, like the stock window's "PWM Power: n %"
+                ui.add(
+                    egui::Slider::new(&mut s.max_power, MAX_POWER_LIMITS.0..=MAX_POWER_LIMITS.1)
+                        .custom_formatter(|v, _| format!("{:.1} %", v * 100.0 / 255.0))
+                        .custom_parser(|t| t.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|pct| (pct * 255.0 / 100.0).round())),
+                );
                 ui.end_row();
 
                 field_label(ui, "Damping factor", s.damping != base.damping);

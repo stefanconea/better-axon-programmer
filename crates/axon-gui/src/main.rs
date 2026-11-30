@@ -10,6 +10,7 @@ use std::time::Instant;
 use axon_core::pulse;
 use axon_core::settings::NEUTRAL_LIMIT;
 use axon_core::settings_file::{self, SettingsFile};
+use axon_core::settings_library::{Entry as LibraryEntry, Library};
 use axon_core::telemetry::PeakTracker;
 use axon_core::update::{build_tag, SfmFile, STOCK_FIRMWARE};
 use axon_core::{ConfigBlock, ControlSource, EditableSettings, LoseSignal, Sensitivity, SignalType, Telemetry};
@@ -84,6 +85,34 @@ impl Manufacturer {
 struct MfgWrite {
     block: ConfigBlock,
     message: String,
+}
+
+/// What the library window is doing besides listing the entries.
+enum LibraryAction {
+    None,
+    /// Typing a new name for the selected entry.
+    Rename(String),
+    ConfirmDelete,
+}
+
+/// The settings library window: the saved entries, which one is selected, and what is going on.
+struct LibraryWindow {
+    entries: Vec<LibraryEntry>,
+    selected: Option<usize>,
+    action: LibraryAction,
+    /// The last result (or error), shown under the list.
+    notice: String,
+}
+
+/// The small window that asks for a name when saving the current settings to the library.
+struct SaveToLibrary {
+    name: String,
+    error: String,
+}
+
+/// The library folder inside the program's own data folder (None only if the system has no such folder).
+fn default_library() -> Option<Library> {
+    eframe::storage_dir("Axon Programmer").map(|dir| Library::new(dir.join("library")))
 }
 
 /// The "which firmware?" window shown by Flash firmware... and Recover servo...
@@ -177,6 +206,9 @@ struct App {
     picker: Option<Picker>,
     mfg: Manufacturer,
     mfg_write: Option<MfgWrite>,
+    library: Option<Library>,
+    library_window: Option<LibraryWindow>,
+    save_to_library: Option<SaveToLibrary>,
     /// The vendor's version tag of each built-in firmware (same order as `STOCK_FIRMWARE`).
     stock_tags: Vec<Option<String>>,
 
@@ -186,6 +218,11 @@ struct App {
 
 impl App {
     fn new(ctx: &egui::Context) -> Self {
+        Self::with_library(ctx, default_library())
+    }
+
+    /// `library` is where saved settings live; tests pass a temporary folder so they never touch the real one.
+    fn with_library(ctx: &egui::Context, library: Option<Library>) -> Self {
         Self {
             worker: worker::spawn(ctx.clone()),
             started: Instant::now(),
@@ -218,6 +255,9 @@ impl App {
             picker: None,
             mfg: Manufacturer::default(),
             mfg_write: None,
+            library,
+            library_window: None,
+            save_to_library: None,
             stock_tags: STOCK_FIRMWARE.iter().map(|f| f.load().ok().and_then(|image| build_tag(&image))).collect(),
             logo: theme::load_logo(ctx),
         }
@@ -385,52 +425,17 @@ impl App {
         let also = if others > 0 { format!("\n{others} other changed setting(s) are written at the same time.\n") } else { String::new() };
         self.mfg_write = Some(MfgWrite {
             message: format!(
-                "You are about to write manufacturer-restricted values to the servo:\n\n{lines}{also}\nThey are untested here and their meaning is unknown. A wrong value can permanently damage the servo, and nothing can undo it.\n\nTip: File > Save settings to file... keeps a copy of what the servo holds now (without these manufacturer edits)."
+                "You are about to write manufacturer-restricted values to the servo:\n\n{lines}{also}\nThey are untested here and their meaning is unknown. A wrong value can permanently damage the servo, and nothing can undo it.\n\nTip: File > Save settings to library... keeps a copy of what the servo holds now (without these manufacturer edits)."
             ),
             block: b,
         });
     }
 
-    fn save_clicked(&mut self) {
-        let Some(block) = self.edited_block() else { return };
-        let suggested = format!("{}.{}", self.model, settings_file::EXTENSION);
-        let Some(path) = rfd::FileDialog::new()
-            .set_title("Save settings")
-            .set_file_name(suggested)
-            .add_filter("Axon settings (*.axoncfg)", &[settings_file::EXTENSION])
-            .save_file()
-        else {
-            return;
-        };
-        let file = SettingsFile { model: self.model.clone(), firmware: self.firmware.clone(), block };
-        match std::fs::write(&path, file.to_text()) {
-            Ok(()) => {
-                self.status = format!("Saved settings to {}", path.display());
-                self.log(self.status.clone());
-            }
-            Err(e) => {
-                self.status = format!("Could not save: {e}");
-                self.log(self.status.clone());
-            }
-        }
-    }
-
-    /// Opening a file loads only the editable settings into the window. Nothing is sent to the servo until Write, and the
-    /// serial, date and every other byte are never taken from the file.
-    fn open_clicked(&mut self) {
-        let Some(path) = rfd::FileDialog::new().set_title("Open settings").add_filter("Axon settings (*.axoncfg)", &[settings_file::EXTENSION]).pick_file() else {
-            return;
-        };
-        let file = match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| SettingsFile::parse(&t).map_err(|e| e.to_string())) {
-            Ok(f) => f,
-            Err(e) => {
-                self.status = format!("Could not open the settings file: {e}");
-                self.log(self.status.clone());
-                return;
-            }
-        };
+    /// Loads settings into the window. Only the editable settings are taken: nothing is sent to the servo until Write, the
+    /// serial, date and every other byte (including the manufacturer values) are never taken from the settings.
+    fn apply_loaded_settings(&mut self, file: SettingsFile, source: &str) {
         if !file.model.eq_ignore_ascii_case(&self.model) {
-            self.status = format!("This settings file is for {}, but the servo is {}. Nothing was loaded.", file.model, self.model);
+            self.status = format!("These settings are for {}, but the servo is {}. Nothing was loaded.", file.model, self.model);
             self.log(self.status.clone());
             return;
         }
@@ -439,15 +444,233 @@ impl App {
         let keep_sensitivity = loaded.sensitivity.is_none();
         self.s = loaded;
         if keep_sensitivity {
-            self.s.sensitivity = before.sensitivity; // an unknown value in the file is never applied
+            self.s.sensitivity = before.sensitivity; // an unknown value in the settings is never applied
         }
-        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         self.status = if self.has_changes() {
-            format!("Loaded {name}. The values are in the window; click Write to send them to the servo.")
+            format!("Loaded {source}. The values are in the window; click Write to send them to the servo.")
         } else {
-            format!("Loaded {name}. It matches what the servo already has.")
+            format!("Loaded {source}. It matches what the servo already has.")
         };
         self.log(self.status.clone());
+    }
+
+    // ---- the settings library ---------------------------------------------------------------------------
+
+    /// File > Save settings to library...: asks for a name (suggesting the model's name, made unique).
+    fn open_save_to_library(&mut self) {
+        let Some(library) = &self.library else { return };
+        let suggestion = if self.model.is_empty() || self.model == "-" { "Settings" } else { self.model.as_str() };
+        self.save_to_library = Some(SaveToLibrary { name: library.unique_name(suggestion), error: String::new() });
+    }
+
+    fn save_to_library_window(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = self.save_to_library.as_ref() else { return };
+        let mut name = dialog.name.clone();
+        let error = dialog.error.clone();
+        let mut choice = None;
+        egui::Window::new("Save settings to library").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.set_max_width(420.0);
+            ui.label("Name for these settings:");
+            let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(380.0));
+            if !error.is_empty() {
+                ui.label(RichText::new(&error).color(danger_text(ui.visuals().dark_mode)));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    choice = Some(false);
+                }
+                if ui.button(RichText::new("Save").strong()).clicked() || (edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                    choice = Some(true);
+                }
+            });
+        });
+        if let Some(d) = self.save_to_library.as_mut() {
+            d.name = name.clone();
+        }
+        match choice {
+            Some(false) => self.save_to_library = None,
+            Some(true) => {
+                let (Some(library), Some(block)) = (self.library.clone(), self.edited_block()) else { return };
+                let file = SettingsFile { model: self.model.clone(), firmware: self.firmware.clone(), block };
+                match library.save(&name, &file) {
+                    Ok(saved) => {
+                        self.save_to_library = None;
+                        self.status = format!("Saved the settings to the library as \"{saved}\".");
+                        self.log(self.status.clone());
+                    }
+                    Err(e) => {
+                        if let Some(d) = self.save_to_library.as_mut() {
+                            d.error = e.to_string();
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// File > Settings library...
+    fn open_library(&mut self) {
+        let Some(library) = &self.library else { return };
+        self.library_window = Some(LibraryWindow { entries: library.list(), selected: None, action: LibraryAction::None, notice: String::new() });
+    }
+
+    fn library_window_ui(&mut self, ctx: &egui::Context) {
+        enum Do {
+            Load,
+            StartRename,
+            RenameTo(String),
+            CancelAction,
+            Export,
+            StartDelete,
+            Delete,
+            Import,
+            Close,
+        }
+        let (Some(mut state), Some(library)) = (self.library_window.take(), self.library.clone()) else { return };
+        let can_load = self.servo_present && self.block.is_some();
+        let selected_name = state.selected.and_then(|i| state.entries.get(i)).map(|e| e.name.clone());
+        let entries = state.entries.clone();
+        let mut todo = None;
+        egui::Window::new("Settings library").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.set_max_width(540.0);
+            ui.label("Saved settings").on_hover_text(format!("Stored in: {}", library.dir().display()));
+            ui.add_space(2.0);
+            if entries.is_empty() {
+                ui.label("The library is empty. Use File > Save settings to library... to add the current settings.");
+            } else {
+                egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                    for (i, e) in entries.iter().enumerate() {
+                        let text = format!("{}   ({}, firmware {})", e.name, e.model, e.firmware);
+                        if ui.selectable_label(state.selected == Some(i), text).clicked() {
+                            state.selected = Some(i);
+                            state.action = LibraryAction::None;
+                            state.notice.clear();
+                        }
+                    }
+                });
+            }
+            if !state.notice.is_empty() {
+                ui.add_space(4.0);
+                ui.label(&state.notice);
+            }
+            ui.add_space(8.0);
+            match &mut state.action {
+                LibraryAction::None => {
+                    ui.horizontal(|ui| {
+                        let has = selected_name.is_some();
+                        if ui.add_enabled(has && can_load, Button::new("Load")).clicked() {
+                            todo = Some(Do::Load);
+                        }
+                        if ui.add_enabled(has, Button::new("Rename...")).clicked() {
+                            todo = Some(Do::StartRename);
+                        }
+                        if ui.add_enabled(has, Button::new("Export...")).clicked() {
+                            todo = Some(Do::Export);
+                        }
+                        if ui.add_enabled(has, Button::new("Delete...")).clicked() {
+                            todo = Some(Do::StartDelete);
+                        }
+                        if ui.button("Import file...").clicked() {
+                            todo = Some(Do::Import);
+                        }
+                        if ui.button("Close").clicked() {
+                            todo = Some(Do::Close);
+                        }
+                    });
+                    if selected_name.is_some() && !can_load {
+                        ui.label(RichText::new("Connect a servo to load these settings.").italics());
+                    }
+                }
+                LibraryAction::Rename(text) => {
+                    ui.label(format!("New name for \"{}\":", selected_name.clone().unwrap_or_default()));
+                    let edit = ui.add(egui::TextEdit::singleline(text).desired_width(400.0));
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            todo = Some(Do::CancelAction);
+                        }
+                        if ui.button(RichText::new("Rename").strong()).clicked() || (edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                            todo = Some(Do::RenameTo(text.clone()));
+                        }
+                    });
+                }
+                LibraryAction::ConfirmDelete => {
+                    ui.label(format!("Delete \"{}\" from the library? This cannot be undone.", selected_name.clone().unwrap_or_default()));
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            todo = Some(Do::CancelAction);
+                        }
+                        if ui.button(RichText::new("Delete").strong()).clicked() {
+                            todo = Some(Do::Delete);
+                        }
+                    });
+                }
+            }
+        });
+
+        let mut close = false;
+        let reselect = |state: &mut LibraryWindow, name: &str| {
+            state.entries = library.list();
+            state.selected = state.entries.iter().position(|e| e.name == name);
+        };
+        match (todo, selected_name) {
+            (Some(Do::Close), _) => close = true,
+            (Some(Do::CancelAction), _) => state.action = LibraryAction::None,
+            (Some(Do::Import), _) => {
+                if let Some(path) = rfd::FileDialog::new().set_title("Import settings file").add_filter("Axon settings (*.axoncfg)", &[settings_file::EXTENSION]).pick_file() {
+                    match library.import(&path) {
+                        Ok(name) => {
+                            reselect(&mut state, &name);
+                            state.action = LibraryAction::None;
+                            state.notice = format!("Imported as \"{name}\".");
+                        }
+                        Err(e) => state.notice = e.to_string(),
+                    }
+                }
+            }
+            (Some(Do::Load), Some(name)) => match library.load(&name) {
+                Ok(file) => {
+                    close = true;
+                    self.apply_loaded_settings(file, &format!("\"{name}\" from the library"));
+                }
+                Err(e) => state.notice = e.to_string(),
+            },
+            (Some(Do::StartRename), Some(name)) => state.action = LibraryAction::Rename(name),
+            (Some(Do::RenameTo(new_name)), Some(name)) => match library.rename(&name, &new_name) {
+                Ok(renamed) => {
+                    reselect(&mut state, &renamed);
+                    state.action = LibraryAction::None;
+                    state.notice = format!("Renamed to \"{renamed}\".");
+                }
+                Err(e) => state.notice = e.to_string(),
+            },
+            (Some(Do::Export), Some(name)) => {
+                let suggested = format!("{name}.{}", settings_file::EXTENSION);
+                if let Some(path) = rfd::FileDialog::new().set_title("Export settings").set_file_name(suggested).add_filter("Axon settings (*.axoncfg)", &[settings_file::EXTENSION]).save_file() {
+                    state.notice = match library.export(&name, &path) {
+                        Ok(()) => format!("Exported \"{name}\" to {}", path.display()),
+                        Err(e) => e.to_string(),
+                    };
+                }
+            }
+            (Some(Do::StartDelete), Some(_)) => state.action = LibraryAction::ConfirmDelete,
+            (Some(Do::Delete), Some(name)) => match library.delete(&name) {
+                Ok(()) => {
+                    state.entries = library.list();
+                    state.selected = None;
+                    state.action = LibraryAction::None;
+                    state.notice = format!("Deleted \"{name}\".");
+                }
+                Err(e) => state.notice = e.to_string(),
+            },
+            _ => {}
+        }
+        if !close {
+            self.library_window = Some(state);
+        }
     }
 
     fn start_flash(&mut self, recover: bool) {
@@ -593,7 +816,7 @@ impl App {
 
     /// A question or warning is on screen: the rest of the window waits for the answer.
     fn modal_open(&self) -> bool {
-        self.confirm.is_some() || self.picker.is_some() || self.mfg.warning.is_some() || self.mfg_write.is_some()
+        self.confirm.is_some() || self.picker.is_some() || self.mfg.warning.is_some() || self.mfg_write.is_some() || self.library_window.is_some() || self.save_to_library.is_some()
     }
 
     // ---- menu bar ---------------------------------------------------------------------------------------
@@ -602,13 +825,13 @@ impl App {
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 ui.menu_button("File", |ui| {
-                    if ui.add_enabled(can_use, Button::new("Open settings from file...")).clicked() {
+                    if ui.add_enabled(can_use && self.library.is_some(), Button::new("Save settings to library...")).clicked() {
                         ui.close_menu();
-                        self.open_clicked();
+                        self.open_save_to_library();
                     }
-                    if ui.add_enabled(can_use, Button::new("Save settings to file...")).clicked() {
+                    if ui.add_enabled(idle && self.library.is_some(), Button::new("Settings library...")).clicked() {
                         ui.close_menu();
-                        self.save_clicked();
+                        self.open_library();
                     }
                     ui.separator();
                     if ui.button("Quit").clicked() {
@@ -1206,6 +1429,8 @@ impl App {
 
         self.picker_window(ctx);
         self.manufacturer_windows(ctx);
+        self.save_to_library_window(ctx);
+        self.library_window_ui(ctx);
         self.confirm_window(ctx);
     }
 }
@@ -1252,13 +1477,19 @@ mod tests {
 
     /// Runs the whole real window against the simulated programmer until the servo's settings have been read.
     fn connected_window() -> (Harness<'static>, Rc<RefCell<Option<App>>>) {
+        connected_window_with(None)
+    }
+
+    /// Like `connected_window`, with a settings library in a throwaway folder (so a test never touches the real one).
+    fn connected_window_with(library: Option<Library>) -> (Harness<'static>, Rc<RefCell<Option<App>>>) {
+        let mut library = library;
         let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
         let shared = app.clone();
         let mut harness = Harness::builder().with_size(egui::vec2(990.0, 850.0)).build(move |ctx| {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);
-                let mut a = App::new(ctx);
+                let mut a = App::with_library(ctx, library.take());
                 a.simulator = true; // the user ticks Simulator: it is off when the app opens
                 a.send(Cmd::Connect { simulator: true });
                 a
@@ -1409,7 +1640,7 @@ mod tests {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);
-                App::new(ctx)
+                App::with_library(ctx, None)
             });
             app.ui(ctx);
         });
@@ -1553,6 +1784,173 @@ mod tests {
         assert!(!a.mfg.unlocked && a.mfg.min_power == old_min && a.mfg.count() == 0 && !a.has_changes());
         assert!(!manufacturer_box_visible(&harness));
         assert!(harness.get_by_label("Write to servo").is_disabled(), "nothing to write after locking");
+    }
+
+    /// A folder in the system temp dir for one test's library, removed when the test ends.
+    struct TempDir(std::path::PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_library(tag: &str) -> (Library, TempDir) {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("axon-gui-test-{tag}-{}-{nanos}", std::process::id()));
+        (Library::new(dir.join("library")), TempDir(dir))
+    }
+
+    fn entry_names(app: &Rc<RefCell<Option<App>>>) -> Vec<String> {
+        app.borrow().as_ref().unwrap().library.as_ref().unwrap().list().into_iter().map(|e| e.name).collect()
+    }
+
+    /// The servo's current settings as a settings file (what Save settings to library stores).
+    fn current_settings(a: &App) -> SettingsFile {
+        SettingsFile { model: a.model.clone(), firmware: a.firmware.clone(), block: a.edited_block().unwrap() }
+    }
+
+    /// Saving settings needs no file dialog: pick a name (suggested), Save, and it is in the library.
+    #[test]
+    fn saving_to_the_library_needs_no_file_dialog() {
+        let (library, _dir) = temp_library("save");
+        let (mut harness, app) = connected_window_with(Some(library));
+        click_menu(&mut harness, "File", "Save settings to library...");
+        assert_eq!(app.borrow().as_ref().unwrap().save_to_library.as_ref().unwrap().name, "MAXMK2", "the model's name is suggested");
+        harness.get_by_label("Save").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().save_to_library.is_none());
+        assert_eq!(entry_names(&app), ["MAXMK2"]);
+        assert!(app.borrow().as_ref().unwrap().status.contains("Saved the settings to the library as \"MAXMK2\""));
+    }
+
+    /// A taken name is refused with a clear message and the dialog stays open; the next suggestion is unique.
+    #[test]
+    fn a_name_already_in_the_library_is_refused() {
+        let (library, _dir) = temp_library("duplicate");
+        let (mut harness, app) = connected_window_with(Some(library));
+        click_menu(&mut harness, "File", "Save settings to library...");
+        harness.get_by_label("Save").click();
+        harness.run();
+
+        click_menu(&mut harness, "File", "Save settings to library...");
+        assert_eq!(app.borrow().as_ref().unwrap().save_to_library.as_ref().unwrap().name, "MAXMK2 2", "a taken name is never suggested");
+        app.borrow_mut().as_mut().unwrap().save_to_library.as_mut().unwrap().name = "maxmk2".into();
+        harness.run();
+        harness.get_by_label("Save").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("There is already a saved setting called").is_some());
+        assert!(app.borrow().as_ref().unwrap().save_to_library.is_some(), "the dialog stays open to fix the name");
+        assert_eq!(entry_names(&app), ["MAXMK2"]);
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().save_to_library.is_none());
+    }
+
+    /// Open the library, select an entry, then Load, Rename and Delete it.
+    #[test]
+    fn the_library_lists_loads_renames_and_deletes() {
+        let (library, _dir) = temp_library("window");
+        let (mut harness, app) = connected_window_with(Some(library));
+        let (saved_damping, servo_block) = {
+            let guard = app.borrow();
+            let a = guard.as_ref().unwrap();
+            a.library.as_ref().unwrap().save("Racing", &current_settings(a)).unwrap();
+            (a.s.damping, a.block.clone().unwrap())
+        };
+        app.borrow_mut().as_mut().unwrap().s.damping = saved_damping + 9.0; // change a setting after saving
+
+        // list, and nothing happens without a selection
+        click_menu(&mut harness, "File", "Settings library...");
+        assert!(harness.query_by_label_contains("Racing   (MAXMK2, firmware").is_some(), "the entry is not listed");
+        for button in ["Load", "Rename...", "Export...", "Delete..."] {
+            assert!(harness.get_by_label(button).is_disabled(), "{button} needs a selected entry");
+        }
+
+        // Load puts the saved values in the window and sends nothing
+        harness.get_by_label_contains("Racing   (MAXMK2").click();
+        harness.run();
+        harness.get_by_label("Load").click();
+        harness.run();
+        {
+            let guard = app.borrow();
+            let a = guard.as_ref().unwrap();
+            assert!(a.library_window.is_none(), "Load closes the library");
+            assert_eq!(a.s.damping, saved_damping);
+            assert!(a.status.contains("Loaded \"Racing\" from the library"), "{}", a.status);
+            assert_eq!(a.block.as_ref().unwrap(), &servo_block, "loading must not write to the servo");
+        }
+
+        // Rename: a bad name is refused and keeps the field open, a good one renames
+        click_menu(&mut harness, "File", "Settings library...");
+        harness.get_by_label_contains("Racing   (MAXMK2").click();
+        harness.run();
+        harness.get_by_label("Rename...").click();
+        harness.run();
+        let set_rename_text = |text: &str| {
+            let mut guard = app.borrow_mut();
+            let w = guard.as_mut().unwrap().library_window.as_mut().unwrap();
+            match &mut w.action {
+                LibraryAction::Rename(t) => *t = text.to_string(),
+                _ => panic!("not in rename mode"),
+            }
+        };
+        set_rename_text("bad/name");
+        harness.run();
+        harness.get_by_label("Rename").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("cannot contain").is_some());
+        assert_eq!(entry_names(&app), ["Racing"]);
+        set_rename_text("Fast");
+        harness.run();
+        harness.get_by_label("Rename").click();
+        harness.run();
+        assert_eq!(entry_names(&app), ["Fast"]);
+        assert!(harness.query_by_label_contains("Renamed to \"Fast\"").is_some());
+
+        // Delete: asks first; Cancel keeps it; Delete removes it
+        harness.get_by_label("Delete...").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("This cannot be undone").is_some());
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        assert_eq!(entry_names(&app), ["Fast"], "cancelling keeps the entry");
+        harness.get_by_label("Delete...").click();
+        harness.run();
+        harness.get_by_label("Delete").click();
+        harness.run();
+        assert!(entry_names(&app).is_empty());
+        assert!(harness.query_by_label_contains("The library is empty").is_some());
+        harness.get_by_label("Close").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().library_window.is_none());
+    }
+
+    /// Settings from the library never carry MinPower / SysAmp into the window, even when those were unlocked.
+    #[test]
+    fn loading_from_the_library_never_changes_the_manufacturer_values() {
+        let (library, _dir) = temp_library("mfg");
+        let (mut harness, app) = connected_window_with(Some(library));
+        let old_min = {
+            let guard = app.borrow();
+            let a = guard.as_ref().unwrap();
+            let old_min = a.block.as_ref().unwrap().min_power();
+            let mut other = current_settings(a);
+            other.block.set_min_power(if old_min < 255 { old_min + 1 } else { old_min - 1 });
+            a.library.as_ref().unwrap().save("OtherServo", &other).unwrap();
+            old_min
+        };
+        app.borrow_mut().as_mut().unwrap().mfg.unlocked = true;
+        click_menu(&mut harness, "File", "Settings library...");
+        harness.get_by_label_contains("OtherServo   (MAXMK2").click();
+        harness.run();
+        harness.get_by_label("Load").click();
+        harness.run();
+        let guard = app.borrow();
+        let a = guard.as_ref().unwrap();
+        assert!(a.status.starts_with("Loaded"), "{}", a.status);
+        assert_eq!(a.mfg.min_power, old_min, "the manufacturer value in the window is the servo's, not the entry's");
+        assert_eq!(a.block_to_write().unwrap().min_power(), old_min);
+        assert_eq!(a.mfg.count(), 0);
     }
 
     #[test]

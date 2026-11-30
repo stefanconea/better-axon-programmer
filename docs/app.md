@@ -110,7 +110,7 @@ cd better-axon-programmer
 **What to report:** OS, version and CPU (Intel or Apple Silicon), `rustc --version`, the exact error text or the app's log
 box, and for USB problems the output of `info`. A screenshot of the window helps for drawing problems.
 
-## Settings files and Over Load protection
+## Settings library and Over Load protection
 
 - **Over load protection** (levels 1 to 3, time and power limit) is editable in the app. Time is stored as seconds x 13,
   the power limit as percent x 255 / 100 (see `docs/hid-protocol.md`). The app clamps what it writes to 0.5..19.5 s and
@@ -118,7 +118,12 @@ box, and for USB problems the output of `info`. A screenshot of the window helps
 - **Only the fields you change are written.** Converting a stored byte to a display value and back can change the byte
   even when you touched nothing (Over Load percent `0xCA` is 79.2 %, shown as 79 %). So each field is compared with what
   the servo held when it was read, and unchanged fields keep their exact bytes (`crates/axon-core/src/settings.rs`).
-- **Save settings to file...** (File menu) writes the settings shown in the window to a small text file (`.axoncfg`: format, model, firmware
-  and the 59-byte block as hex). **Open settings from file...** loads only the editable settings from such a file into the window
-  and refuses a file for a different model. Nothing is sent to the servo until you click Write, and serial, date and
-  every other byte are never taken from a file.
+- **The settings library** keeps saved settings inside the program, so you never have to choose a place on disk.
+  **File > Save settings to library...** asks only for a name (the model's name is suggested; an existing name is
+  refused, never overwritten). **File > Settings library...** lists everything saved; select an entry for **Load**,
+  **Rename...**, **Export...** (a copy as a `.axoncfg` file anywhere you like) and **Delete...** (asks first, cannot be
+  undone), and **Import file...** adds a `.axoncfg` file to the library. Load puts the editable settings into the window
+  and refuses settings for a different model. Nothing is sent to the servo until you click Write, and serial, date,
+  every other byte and the manufacturer values are never taken from saved settings. Saving does not include manufacturer
+  edits that are not written. Each entry is a small text file (`.axoncfg`: format, model, firmware and the 59-byte block
+  as hex) in the `library` folder of the program's data folder (hover "Saved settings" in the library window for the path).

@@ -16,6 +16,7 @@ pub mod link;
 pub mod pulse;
 pub mod settings;
 pub mod settings_file;
+pub mod settings_library;
 pub mod sim;
 pub mod telemetry;
 pub mod update;

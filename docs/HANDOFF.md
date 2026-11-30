@@ -43,7 +43,7 @@ Linux and macOS on every push.
   came from the manufacturer, AGF RC); the app does not read or check `license.dat`. Its only gate is three warnings
   (menu bar > Manufacturer; locked again at every start), and a Write that carries them asks once more and sends only
   the byte(s) changed. They live in `Manufacturer` in `main.rs`, apart from `EditableSettings`, so ordinary Write,
-  Open settings file and Save settings file never touch them (a core test proves an ordinary Write leaves them alone).
+  loading settings from the library and saving to it never touch them (a core test proves an ordinary Write leaves them alone).
   Do not add any other path that changes them; ask first. See §5.1 of `docs/hid-protocol.md`. (There's a `license.dat` unlock the user and I worked out for *inspecting* the stock
   window — in the stock program we only ever look. The file is tied to the
   user's machine ID. It was originally kept out of git, but at the user's explicit request it was committed to `main`
@@ -82,7 +82,7 @@ Axon_Software_MK2_v1.1.2.exe`, needs .NET SDK). Key facts for reading it again:
 
 ## Where things stand (feature parity with the stock app)
 
-Implemented in `axon-gui`: Connect/Disconnect/Simulator, Read/Write, Open/Save settings files (`.axoncfg`), Flash
+Implemented in `axon-gui`: Connect/Disconnect/Simulator, Read/Write, the settings library (save / load / rename / export / import / delete), Flash
 firmware.../Recover servo..., position control (joystick takeover + the 5 stock presets 500/900/1500/2100/2500 us), live
 telemetry (output pulse, control source, voltage, current, power, peaks + a flat 0-5 A current bar), travel gauge (left/right
 range + centre, redrawn nicer than the stock one), Sensitivity, Damping, PWM power, Inversion, Soft Start (1–11,
@@ -127,7 +127,10 @@ Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
   `over_load_percent/seconds`), `Sensitivity`/`SignalType`/`LoseSignal` enums.
 - `settings.rs` — `EditableSettings` (plain-number mirror of the block for the UI) + `apply(&self, block, baseline)`:
   **only writes fields that differ from baseline**, this is the "don't rewrite untouched bytes" rule in code.
-- `settings_file.rs` — `.axoncfg` text format (Open/Save settings files).
+- `settings_file.rs` — `.axoncfg` text format (one settings entry / exported file).
+- `settings_library.rs` — the program's own library of saved settings: one `.axoncfg` per entry in a folder it manages
+  (`eframe::storage_dir(...)/library`); validated names (nothing can point outside the folder), atomic writes, never
+  overwrites; save / load / rename / delete / export / import. GUI tests pass a temporary folder via `App::with_library`.
 - `telemetry.rs` — `Telemetry` struct (output pulse, control source, voltage, current, power_good), formulas decoded
   from the stock exe's own poll handler, `PeakTracker`.
 - `sim.rs` — `SimulatedDevice` (implements `ProgrammerLink`), `REAL_MAXMK2_HEX` (a captured real block used across

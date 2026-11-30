@@ -1,7 +1,6 @@
 //! Flashes an [`SfmFile`] through the programmer: free the signal wire, enter update mode, exchange the challenge,
 //! erase the pages, send every record, finish. Stops at the first reply that is not what the protocol promises. The
 //! programmer, not the servo's own software, drives the servo into its bootloader, so this also works on a servo
-//! whose firmware no longer answers.
 
 use std::fmt;
 use std::time::Duration;
@@ -15,7 +14,9 @@ use crate::pulse;
 #[derive(Clone, Debug)]
 pub struct FlashProgress {
     pub phase: String,
+
     pub done: usize,
+
     pub total: usize,
 }
 
@@ -32,8 +33,7 @@ impl FlashProgress {
 #[derive(Clone, Debug)]
 pub struct FlashError {
     pub message: String,
-    /// True once the first erase command was sent: the servo's old firmware may be gone, so it may not start until it
-    /// is flashed again (use Recover with the same file).
+
     pub servo_may_be_unbootable: bool,
 }
 
@@ -47,8 +47,8 @@ impl std::error::Error for FlashError {}
 
 #[derive(Clone, Debug)]
 pub struct FlashOptions {
-    /// Retransmissions of one frame whose ack is wrong, before giving up (the stock program also retries).
     pub max_retries: u32,
+
     pub ack_timeout: Duration,
 }
 
@@ -58,22 +58,18 @@ impl Default for FlashOptions {
     }
 }
 
-/// Phase 1 only: asks the bootloader who it is. Safe, nothing is erased or written. Returns the bootloader id.
 pub fn probe_bootloader(link: &mut dyn ProgrammerLink, opts: &FlashOptions) -> Result<String, Error> {
     let enter = link.exchange(&frames::enter_frame(), &frames::is_enter_reply, opts.ack_timeout)?;
     Ok(frames::bootloader_id(&enter))
 }
 
-/// What the bootloader said about itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BootloaderInfo {
     pub version: String,
+
     pub id: String,
 }
 
-/// The Recover pre-check: free the signal wire (pulse-off), ask the bootloader who it is, then leave update mode again
-/// with the finish frame, which is what the stock program sends when it stops before erasing anything. Nothing is
-/// erased or written. `Err` carries a message for the user: the programmer or the bootloader did not answer.
 pub fn check_bootloader(link: &mut dyn ProgrammerLink, opts: &FlashOptions) -> Result<BootloaderInfo, String> {
     link.exchange(&pulse::pulse_off_frame(), &pulse::is_pulse_off_reply, opts.ack_timeout)
         .map_err(|e| io(e, "The programmer did not answer the preparation frame"))?;
@@ -92,7 +88,6 @@ pub fn flash(
     rng: Rng,
     progress: &mut dyn FnMut(FlashProgress),
 ) -> Result<(), FlashError> {
-    // Defence in depth: the image may have been built by hand rather than parsed. Nothing is sent if it fails.
     if let Err(e) = image.check_flash_range() {
         return Err(FlashError { message: e.to_string(), servo_may_be_unbootable: false });
     }
@@ -102,7 +97,6 @@ pub fn flash(
         Ok(()) => Ok(()),
         Err(e) => {
             if !erased {
-                // Nothing was erased: leave update mode the way the stock program does (it sends the finish frame).
                 let _ = link.exchange(&frames::finish_frame(), &frames::is_finish_reply, opts.ack_timeout);
             }
             Err(FlashError { message: e, servo_may_be_unbootable: erased })
@@ -129,12 +123,10 @@ fn run(
     let mut done = 0usize;
     let mut report = |phase: String, done: usize| progress(FlashProgress { phase, done, total });
 
-    // 0. free the signal wire (the stock program does this before every update)
     report("Preparing".into(), 0);
     link.exchange(&pulse::pulse_off_frame(), &pulse::is_pulse_off_reply, opts.ack_timeout)
         .map_err(|e| io(e, "The update preparation failed"))?;
 
-    // 1. enter update mode and check the image is for this bootloader
     report("Entering update mode".into(), 0);
     let enter = link
         .exchange(&frames::enter_frame(), &frames::is_enter_reply, opts.ack_timeout)
@@ -149,7 +141,6 @@ fn run(
         ));
     }
 
-    // 2. challenge: the device's answer fixes the key for the whole session
     let challenge = rng(frames::REGION_LEN);
     let chal_frame = frames::challenge_frame(&challenge).map_err(|e| e.to_string())?;
     let reply = link
@@ -157,16 +148,14 @@ fn run(
         .map_err(|e| io(e, "The key exchange failed"))?;
     let key = frames::derive_key(&challenge, &reply).map_err(|e| e.to_string())?;
 
-    // 3. erase pages (from here on the old firmware is being destroyed)
     for &page in &image.erase_pages {
         report(format!("Erasing 0x{page:04X}"), done);
         let frame = frames::erase_page_frame(page, &key, rng);
-        *erased = true; // from the moment an erase command is sent, the old firmware may already be gone
+        *erased = true;
         send_data(link, &frame, frames::ERASE_ACK, opts, &format!("erase page 0x{page:04X}"))?;
         done += 1;
     }
 
-    // 4. data records, in file order
     for rec in &image.records {
         if done % 8 == 0 {
             report(format!("Writing 0x{:04X}", rec.address), done);
@@ -176,7 +165,6 @@ fn run(
         done += 1;
     }
 
-    // 5. finish
     report("Finishing".into(), done);
     link.exchange(&frames::finish_frame(), &frames::is_finish_reply, opts.ack_timeout)
         .map_err(|e| io(e, "The programmer did not confirm the end of the update"))?;
@@ -184,8 +172,6 @@ fn run(
     Ok(())
 }
 
-/// Sends one data frame and requires the ack: byte 5 must equal `expected_ack` (0x55 for erase, the record's checksum
-/// for data) and the rest of the frame must be echoed. Resends on a bad ack.
 fn send_data(link: &mut dyn ProgrammerLink, frame: &[u8], expected_ack: u8, o: &FlashOptions, what: &str) -> Result<(), String> {
     let mut attempt = 0u32;
     loop {

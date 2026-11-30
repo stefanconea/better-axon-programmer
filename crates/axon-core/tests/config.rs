@@ -1,7 +1,6 @@
 use axon_core::config::{ConfigBlock, Sensitivity, BLOCK_SIZE, WRITABLE_SIZE};
 use axon_core::sim::REAL_MAXMK2_HEX;
 
-/// Block read from a real servo while the stock window showed L 250, R 242, Neutral -2.
 const SERVO2: &str = "3e781948f02fff78f2faffdcca7352346888dc0a2290feff1200010014001400303030302a2a2a2a2a2a2a2a1408194d41584d4b322a2a2a2a2a2a";
 
 fn real() -> ConfigBlock {
@@ -21,11 +20,11 @@ fn decodes_the_settings_shown_by_the_stock_program() {
     let b = real();
     assert_eq!(b.sensitivity(), Some(Sensitivity::UltraHigh));
     assert_eq!(b.damping(), 120);
-    assert_eq!(b.pwm_power_percent(), 97.3); // the window showed 97.3%
-    assert_eq!(b.over_load_percent(1), 79.0); // 79 / 45 / 32 %
+    assert_eq!(b.pwm_power_percent(), 97.3);
+    assert_eq!(b.over_load_percent(1), 79.0);
     assert_eq!(b.over_load_percent(2), 45.0);
     assert_eq!(b.over_load_percent(3), 32.0);
-    assert_eq!(b.over_load_seconds(1), 4.0); // 4.0 / 8.0 / 10.5 s
+    assert_eq!(b.over_load_seconds(1), 4.0);
     assert_eq!(b.over_load_seconds(2), 8.0);
     assert_eq!(b.over_load_seconds(3), 10.5);
     assert!(b.inversion());
@@ -62,7 +61,7 @@ fn round_trip_preserves_unknown_bytes() {
     let mut b = real();
     b.set_damping(100);
     assert_eq!(b.damping(), 100);
-    assert_eq!(b.at(0x15), real().at(0x15)); // flags untouched
+    assert_eq!(b.at(0x15), real().at(0x15));
 }
 
 #[test]
@@ -118,6 +117,6 @@ fn editing_range_and_centre_touches_only_their_own_bytes() {
 #[test]
 fn invalid_date_is_none() {
     let mut b = real();
-    b.set(0x2E, 13); // month 13
+    b.set(0x2E, 13);
     assert_eq!(b.manufacture_date(), None);
 }

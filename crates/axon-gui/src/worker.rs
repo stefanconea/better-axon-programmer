@@ -1,10 +1,5 @@
 //! The background worker: it owns the USB connection, polls the programmer at a safe pace and runs commands.
 //! The UI thread only sends [`Cmd`]s and receives [`Event`]s.
-//!
-//! Polling pace matters: every identity request is relayed to the servo, and the servo firmware has error paths that end
-//! in an endless loop that only a power cycle clears. The stock program asks about once every 1.2 s while a servo is
-//! present (about every 0.16 s while none is), so we do the same. Telemetry (0xAF) is answered by the programmer itself
-//! and is polled faster. No polling happens while a flash runs.
 
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -19,32 +14,31 @@ use axon_hid::HidLink;
 use rand::Rng;
 
 pub enum Cmd {
-    /// `sim_v1`: with `simulator`, simulate a v1 programmer and servo instead of a v2 one.
     Connect { simulator: bool, sim_v1: bool },
     Disconnect,
     Read,
     Write(ConfigBlock),
-    /// Write a v1 settings block (built from what was read; only the edited settings differ).
+
     V1Write(V1Block),
-    /// Write an AGFRC servo's 43 bytes (built from what was read; only the edited settings differ), then read back.
+
     AgfWrite(AgfBlock),
     TakeControl,
     SetPulse(i32),
-    /// Mode dropdown: 0 = Manual, 1..=8 = Auto Level (the programmer sweeps the servo).
+
     SetMode(u8),
     Flash { image: Box<SfmFile>, recover: bool },
-    /// Recover pre-check: does the bootloader answer, and is it the one this image is for? Nothing is written.
+
     CheckBootloader { image: Box<SfmFile>, source: String },
     SimServoPlugged(bool),
     SimPressJoystick,
-    /// Simulator: the programmer's zero mode set the servo's neutral to this value.
+
     SimSetZero(i16),
 }
 
 pub enum Event {
     Log(String),
     Status(String),
-    /// Sent right before `Connected`: which servo generation the programmer serves.
+
     Generation(Generation),
     Connected(String),
     ConnectFailed(String),
@@ -52,12 +46,12 @@ pub enum Event {
     ServoPresent(bool),
     Settings { identity: ServoIdentity, block: Box<ConfigBlock> },
     V1Settings { identity: V1Identity, block: Box<V1Block> },
-    /// An AGFRC servo behind the v1 programmer.
+
     AgfSettings { identity: V1Identity, block: Box<AgfBlock> },
     Telemetry(Telemetry),
     FlashProgress(FlashProgress),
     FlashFinished(Result<(), FlashError>),
-    /// Answer to `Cmd::CheckBootloader`; the image comes back so the GUI can go on to the confirmation box.
+
     BootloaderChecked { image: Box<SfmFile>, source: String, result: Result<update::BootloaderInfo, String> },
 }
 
@@ -81,24 +75,18 @@ struct Worker {
     ev_tx: Sender<Event>,
     ctx: eframe::egui::Context,
     client: Option<Client<Box<dyn ProgrammerLink>>>,
-    /// A v1 programmer, when that is what is connected (then `client` is `None`).
+
     v1: Option<V1Client<Box<dyn ProgrammerLink>>>,
     servo_present: bool,
     misses: u32,
-    /// The laptop drives the servo signal (telemetry source), see `identity_poll_blocked`.
+
     laptop_control: bool,
-    /// The pulse the programmer is driving right now (telemetry bytes 5..=6).
+
     output_pulse_us: u16,
 }
 
-/// Output pulses within this distance of 1500 us count as "at rest" (the idle joystick reads about 1515).
 const REST_BAND_US: u16 = 40;
 
-/// Identity requests are relayed to the servo over the same signal wire that carries the pulses, and each one
-/// interrupts them: the automatic sweep stuttered, and a CR-mode servo spun with the joystick slowed down now and
-/// then (confirmed: no slowdown with the requests off). So with a servo present none are sent while the laptop drives
-/// the signal or the output is away from rest. With the output at rest they continue, so an unplugged servo is still
-/// noticed. With no servo present they always run, to notice a plug-in.
 fn identity_poll_blocked(servo_present: bool, laptop_control: bool, output_pulse_us: u16) -> bool {
     laptop_control || (servo_present && output_pulse_us.abs_diff(1500) > REST_BAND_US)
 }
@@ -144,7 +132,7 @@ impl Worker {
             while let Ok(c) = self.cmd_rx.try_recv() {
                 queue.push_back(c);
             }
-            // Dragging the position slider must not build a backlog: the latest value wins.
+
             while queue.len() >= 2 && matches!(queue[0], Cmd::SetPulse(_)) && matches!(queue[1], Cmd::SetPulse(_)) {
                 queue.pop_front();
             }
@@ -155,7 +143,6 @@ impl Worker {
             }
 
             if self.v1.is_some() {
-                // v1: identity only (the stock v1 program sends no telemetry request), slower than its 0.31 s.
                 if Instant::now() >= next_identity {
                     self.poll_v1();
                     next_identity = Instant::now() + if self.servo_present { IDENTITY_WITH_SERVO } else { IDENTITY_NO_SERVO };
@@ -182,7 +169,7 @@ impl Worker {
                 }
             }
             if now >= next_identity && identity_poll_blocked(self.servo_present, self.laptop_control, self.output_pulse_us) {
-                next_identity = now + IDENTITY_WITH_SERVO; // keep the pulses undisturbed while the servo is being driven
+                next_identity = now + IDENTITY_WITH_SERVO;
             } else if now >= next_identity {
                 match self.client.as_mut().unwrap().try_read_identity() {
                     Ok(Some(_)) => {
@@ -222,14 +209,13 @@ impl Worker {
         self.send(Event::Disconnected(message));
     }
 
-    /// Returns true when the identity poll should run again soon (for example after connecting).
     fn handle(&mut self, cmd: Cmd) -> bool {
         match cmd {
             Cmd::Connect { simulator, sim_v1 } => {
                 if self.client.is_some() || self.v1.is_some() {
                     return false;
                 }
-                // The link is opened inside this thread and never moves, so it needs no `Send`.
+
                 let link: Result<Box<dyn ProgrammerLink>, String> = if simulator && sim_v1 {
                     Ok(Box::new(SimulatedV1Device::new()))
                 } else if simulator {
@@ -342,7 +328,6 @@ impl Worker {
         false
     }
 
-    /// v1 presence poll: same plug-in / plug-out handling as v2.
     fn poll_v1(&mut self) {
         let Some(c) = self.v1.as_mut() else { return };
         match c.try_read_identity() {
@@ -407,7 +392,6 @@ impl Worker {
         }
     }
 
-    /// Every write reprograms the servo's settings: only on the user's Write.
     fn write_v1(&mut self, block: &V1Block) {
         let result = match self.v1.as_mut() {
             Some(c) => c.write_block(block),
@@ -426,7 +410,6 @@ impl Worker {
         }
     }
 
-    /// AGFRC write: one 43-byte frame, then the client reads it back and requires it to match.
     fn write_agf(&mut self, block: &AgfBlock) {
         let result = match self.v1.as_mut() {
             Some(c) => c.write_agf_block(block),
@@ -441,7 +424,7 @@ impl Worker {
             Err(e) => {
                 self.log(format!("Write failed: {e}"));
                 self.send(Event::Status(format!("Write failed: {e}")));
-                self.read_v1(); // show what the servo holds now
+                self.read_v1();
             }
         }
     }
@@ -462,7 +445,6 @@ impl Worker {
         }
     }
 
-    /// Write is read-modify-write: bytes we do not understand are sent back exactly as read.
     fn write_settings(&mut self, block: &ConfigBlock) {
         let Some(c) = self.client.as_mut() else { return };
         match c.write_block(block) {
@@ -495,12 +477,12 @@ impl Worker {
             rand::thread_rng().fill(&mut v[..]);
             v
         };
-        // No polling happens during this call: the worker thread is busy.
+
         let result = update::flash(&mut c.link, image, &FlashOptions::default(), &mut rng, &mut progress);
         match &result {
             Ok(()) => {
                 self.log("Update finished. The servo is restarting...");
-                self.servo_present = false; // the poll re-detects the servo and reads it again
+                self.servo_present = false;
                 self.send(Event::ServoPresent(false));
             }
             Err(e) => self.log(format!("Update failed: {e}")),

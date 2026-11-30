@@ -8,8 +8,6 @@ use axon_core::update::frames::{self, derive_key, REGION_LEN};
 use axon_core::update::{check_bootloader, flash, probe_bootloader, FlashOptions, FlashProgress, HexRecord, SfmFile};
 use common::{decrypt, image_from_capture, load_capture, random_bytes};
 
-// ---- frames ------------------------------------------------------------------------------------------
-
 #[test]
 fn key_derivation_matches_the_captured_session() {
     let s = load_capture();
@@ -37,7 +35,7 @@ fn every_captured_data_frame_is_reproduced_byte_for_byte() {
 
     for (f, ack) in &s.data {
         let plain = decrypt(f, &key);
-        // the filler is random in the real program: feed the captured filler back in
+
         let mut queue: VecDeque<Vec<u8>> = VecDeque::new();
         let rebuilt;
         if plain[0] == frames::ERASE_MARKER {
@@ -66,7 +64,7 @@ fn every_captured_data_frame_is_reproduced_byte_for_byte() {
                 b
             };
             rebuilt = frames::record_frame(&r, &key, &mut rng).unwrap();
-            assert_eq!(ack[5], r.checksum()); // the device echoes the record checksum
+            assert_eq!(ack[5], r.checksum());
             rec += 1;
         }
         assert_eq!(&rebuilt[..], &f[..]);
@@ -76,12 +74,10 @@ fn every_captured_data_frame_is_reproduced_byte_for_byte() {
     assert_eq!((erase, rec), (13, 398));
 }
 
-// ---- .sfm files --------------------------------------------------------------------------------------
-
 fn make_sfm(text: &str) -> Vec<u8> {
     let mut plain = text.as_bytes().to_vec();
     let padded = (plain.len() + 15) / 16 * 16 + 16;
-    plain.resize(padded, 0); // zero padded like the real files
+    plain.resize(padded, 0);
     let key: [u8; 16] = [0x77, 0x0B, 0xAC, 0xD9, 0x28, 0x01, 0xCE, 0x8A, 0x30, 0x2D, 0xA2, 0x10, 0xCD, 0x24, 0x8D, 0x1F];
     let len = plain.len();
     let enc = cbc::Encryptor::<aes::Aes128>::new(&key.into(), &[0u8; 16].into())
@@ -126,9 +122,9 @@ fn rejects_malformed_text() {
 fn rejects_missing_eof_records_outside_erased_pages_and_long_records() {
     let hdr = "@0822MAXMK2\r\n$0400\r\n";
     let parse = |t: String| SfmFile::parse_text([0u8; 16], t.as_bytes());
-    assert!(parse(format!("{hdr}{}\r\n", rec(0x0476, &[0; 4]))).is_err()); // no EOF
-    assert!(parse(format!("{hdr}{}\r\n{EOF_LINE}\r\n", rec(0x0A00, &[0; 4]))).is_err()); // not erased
-    assert!(parse(format!("{hdr}{}\r\n{EOF_LINE}\r\n", rec(0x0476, &[0; 17]))).is_err()); // too long
+    assert!(parse(format!("{hdr}{}\r\n", rec(0x0476, &[0; 4]))).is_err());
+    assert!(parse(format!("{hdr}{}\r\n{EOF_LINE}\r\n", rec(0x0A00, &[0; 4]))).is_err());
+    assert!(parse(format!("{hdr}{}\r\n{EOF_LINE}\r\n", rec(0x0476, &[0; 17]))).is_err());
 }
 
 #[test]
@@ -146,10 +142,8 @@ fn real_vendor_files_parse_if_present() {
         assert_eq!((f.erase_pages.len(), f.records.len()), (13, 398));
         let (lo, hi) = f.address_range();
         assert!((0x0400..=0x1C5F).contains(&lo) && (0x0400..=0x1C5F).contains(&hi));
-    } // the vendor file is not part of the repo
+    }
 }
-
-// ---- flasher against the simulated device -------------------------------------------------------------
 
 fn run_flash(dev: &mut SimulatedDevice, image: &SfmFile) -> Result<Vec<FlashProgress>, axon_core::update::FlashError> {
     let mut seen = Vec::new();
@@ -172,7 +166,7 @@ fn flash_writes_exactly_the_image_into_the_simulated_flash() {
         }
     }
     assert_eq!(dev.flash, expected);
-    // pulse-off + enter + challenge + 13 erase + 398 records + finish
+
     assert_eq!(dev.frames_seen, 1 + 1 + 1 + 13 + 398 + 1);
     assert_eq!(seen.last().unwrap().phase, "Done");
 }
@@ -204,7 +198,7 @@ fn wrong_bootloader_id_is_refused_before_anything_is_erased() {
     dev.bootloader_id = "0915".into();
     let err = run_flash(&mut dev, &image).unwrap_err();
     assert!(!err.servo_may_be_unbootable);
-    assert_eq!(dev.frames_seen, 3); // pulse-off, the harmless enter frame and the clean-up finish frame
+    assert_eq!(dev.frames_seen, 3);
     assert!(dev.flash.is_empty());
 }
 
@@ -217,7 +211,6 @@ fn probe_reports_the_bootloader_id_without_erasing() {
 
 #[test]
 fn without_pulse_off_the_device_garbles_data_acks_like_the_real_programmer_did() {
-    // Reproduces the first real-hardware failure: enter + challenge fine, first erase frame acked with garbage.
     use axon_core::ProgrammerLink;
     use std::time::Duration;
     let mut dev = SimulatedDevice::new();
@@ -232,12 +225,10 @@ fn without_pulse_off_the_device_garbles_data_acks_like_the_real_programmer_did()
     assert_ne!(ack[5], frames::ERASE_ACK);
 }
 
-// ---- every vendor firmware tracked in the repo ----------------------------------------------------------
-
 #[test]
 fn all_tracked_vendor_firmwares_parse_and_flash_into_the_simulated_device() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../firmware/original");
-    let Ok(entries) = std::fs::read_dir(dir) else { return }; // not every checkout has the firmware folder
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut seen = 0;
     for e in entries.flatten() {
         let path = e.path();
@@ -259,13 +250,11 @@ fn all_tracked_vendor_firmwares_parse_and_flash_into_the_simulated_device() {
     assert!(seen > 0 || !std::path::Path::new(dir).exists());
 }
 
-// ---- the flash-range guard: the bootloader must never be erased ---------------------------------------------
-
 #[test]
 fn images_that_touch_the_bootloader_area_are_refused_when_parsed() {
     let parse = |t: String| SfmFile::parse_text([0u8; 16], t.as_bytes());
     let ok_rec = rec(0x0476, &[1, 2, 3]);
-    // erase pages below the application area (0x0000 is the start of the bootloader)
+
     for page in ["$0000", "$0200", "$03FF"] {
         let e = parse(format!("@0822MAXMK2
 {page}
@@ -274,7 +263,7 @@ fn images_that_touch_the_bootloader_area_are_refused_when_parsed() {
 ")).unwrap_err().to_string();
         assert!(e.contains("outside the application area"), "{page}: {e}");
     }
-    // a record below 0x0400, even when its page is "erased" by a line we also reject
+
     let low = parse(format!("@0822MAXMK2
 $0000
 {}
@@ -287,14 +276,14 @@ $0000
 fn images_beyond_the_vendor_range_or_off_page_boundaries_are_refused() {
     let parse = |t: String| SfmFile::parse_text([0u8; 16], t.as_bytes());
     let ok_rec = rec(0x0476, &[1, 2, 3]);
-    // above the last page the vendor images use (0x1C00)
+
     assert!(parse(format!("@0822MAXMK2
 $0400
 $1E00
 {ok_rec}
 {EOF_LINE}
 ")).is_err());
-    // not on a 0x200 page boundary
+
     assert!(parse(format!("@0822MAXMK2
 $0401
 {ok_rec}
@@ -305,7 +294,7 @@ $0401
 #[test]
 fn the_whole_vendor_range_is_still_allowed() {
     let parse = |t: String| SfmFile::parse_text([0u8; 16], t.as_bytes());
-    // first and last pages the vendor images use, with data at the very first and very last allowed bytes
+
     let text = format!("@0822MAXMK2
 $0400
 $1C00
@@ -319,7 +308,6 @@ $1C00
 
 #[test]
 fn the_flasher_refuses_a_hand_built_image_before_sending_a_single_frame() {
-    // Build the image by hand so the parser's check is bypassed, with an erase page inside the bootloader.
     let mut image = image_from_capture(&load_capture());
     image.erase_pages.insert(0, 0x0000);
     let mut dev = SimulatedDevice::new();
@@ -347,7 +335,7 @@ fn recover_check_reports_the_bootloader_and_leaves_update_mode_without_erasing()
     let mut dev = SimulatedDevice::new();
     let info = check_bootloader(&mut dev, &FlashOptions::default()).unwrap();
     assert_eq!((info.version.as_str(), info.id.as_str()), ("V0.3", "0822"));
-    assert_eq!(dev.frames_seen, 3); // pulse-off, enter, finish
+    assert_eq!(dev.frames_seen, 3);
     assert!(dev.flash.is_empty());
 }
 

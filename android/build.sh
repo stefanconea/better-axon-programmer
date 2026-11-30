@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Builds the Android app (an APK) without Gradle: the Rust program as a native library, the small Java activity, and the
-# manifest and resources, packed and signed with aapt2, d8, zipalign and apksigner from the Android SDK.
-#
-#   android/build.sh            release build for 64-bit ARM phones (arm64-v8a) -> android/build/axon-programmer.apk
-#   ABIS="arm64-v8a x86_64" android/build.sh     also build for the x86_64 emulator
-#
-# Needs: the Android SDK with an NDK, a JDK (17), rustup with the Android targets, and cargo-ndk:
-#   rustup target add aarch64-linux-android x86_64-linux-android && cargo install cargo-ndk
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -21,7 +13,6 @@ abis="${ABIS:-arm64-v8a}"
 min_sdk=26
 out="$here/build"
 
-# rustup's cargo first, so the Android targets installed by rustup are found (a Homebrew rustc would not see them).
 export PATH="$HOME/.cargo/bin:$PATH"
 
 rm -rf "$out"

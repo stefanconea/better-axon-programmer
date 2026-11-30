@@ -5,20 +5,17 @@
 use super::sfm::SfmFile;
 use crate::error::Result;
 
-/// One built-in vendor firmware image.
 #[derive(Clone, Copy, Debug)]
 pub struct StockFirmware {
-    /// Servo model it is for, as in the image header and the servo's settings block: `MAXMK2` or `MINIMK2`.
     pub model: &'static str,
-    /// What the firmware does: `Servo Mode` or `CR Mode` (continuous rotation).
+
     pub mode: &'static str,
-    /// The vendor's file name.
+
     pub file_name: &'static str,
     bytes: &'static [u8],
 }
 
 impl StockFirmware {
-    /// A readable name: "MAX MK2, Servo Mode".
     pub fn title(&self) -> String {
         let model = match self.model {
             "MAXMK2" => "MAX MK2",
@@ -28,18 +25,15 @@ impl StockFirmware {
         format!("{model}, {}", self.mode)
     }
 
-    /// The image, parsed and checked exactly like a file the user picked.
     pub fn load(&self) -> Result<SfmFile> {
         SfmFile::parse(self.bytes)
     }
 
-    /// The vendor file's bytes, unchanged.
     pub fn bytes(&self) -> &'static [u8] {
         self.bytes
     }
 }
 
-/// All built-in images, in the order they are listed.
 pub const STOCK_FIRMWARE: [StockFirmware; 4] = [
     StockFirmware {
         model: "MAXMK2",
@@ -67,13 +61,10 @@ pub const STOCK_FIRMWARE: [StockFirmware; 4] = [
     },
 ];
 
-/// The built-in images for one servo model (case-insensitive).
 pub fn stock_for_model(model: &str) -> Vec<&'static StockFirmware> {
     STOCK_FIRMWARE.iter().filter(|f| f.model.eq_ignore_ascii_case(model)).collect()
 }
 
-/// The version tag the vendor builds into an image, e.g. `ASSV32 07/07/25`: printable text at flash `0x1AF0`. `None`
-/// when that spot holds no such text (a custom firmware).
 pub fn build_tag(image: &SfmFile) -> Option<String> {
     const TAG_ADDRESS: u16 = 0x1AF0;
     let byte_at = |address: u16| {
@@ -92,7 +83,6 @@ mod tests {
         Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    /// The built-in files are the vendor's files, unchanged. If one is replaced on purpose, update the hash here too.
     #[test]
     fn the_built_in_files_are_the_vendor_files() {
         let expected = [
@@ -108,7 +98,6 @@ mod tests {
         assert_eq!(STOCK_FIRMWARE.len(), expected.len());
     }
 
-    /// Every built-in image parses, is for the model it claims, stays inside the application flash and is unique.
     #[test]
     fn every_built_in_image_is_valid_and_matches_its_label() {
         let mut seen = std::collections::HashSet::new();
@@ -130,7 +119,6 @@ mod tests {
         assert!(stock_for_model("NOPE").is_empty());
     }
 
-    /// The tag the vendor builds into each image: Servo Mode and CR Mode builds differ (see firmware/disasm/README.md).
     #[test]
     fn the_build_tag_is_read_from_the_image() {
         let tag = |model: &str, mode: &str| build_tag(&STOCK_FIRMWARE.iter().find(|f| f.model == model && f.mode == mode).unwrap().load().unwrap());

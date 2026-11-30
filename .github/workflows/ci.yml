@@ -1,8 +1,5 @@
 name: CI
 
-# Builds and tests the Rust workspace on Windows, Linux and macOS, and builds the Android app (an APK, uploaded as an artifact). The tests use only recorded frames, real device
-# blocks and the simulated device, so no hardware is needed. (Real USB can only be tested by hand: docs/app.md.)
-
 on:
   push:
   pull_request:
@@ -10,7 +7,6 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # Run JavaScript-based actions on Node 24 now (GitHub is deprecating Node 20 for actions).
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
@@ -28,7 +24,6 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # hidapi needs libudev, and the file dialog (rfd) needs GTK, to compile on Linux.
       - name: Linux system packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libgtk-3-dev
@@ -42,15 +37,12 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-      # The CLI must work against the simulated device on every OS: a quick end-to-end smoke test of the whole stack.
       - name: CLI smoke test (simulator)
         shell: bash
         run: |
           cargo run -q -p axon-cli -- --sim info
           cargo run -q -p axon-cli -- --sim flash firmware/original/Axon_MAX_MK2_Servo_Mode.sfm --yes
 
-  # The Android app: the Rust program as a native library plus the Java activity, packed into a debug-signed APK by
-  # android/build.sh (see docs/android.md). It is built, not run: there is no phone or emulator in CI.
   android:
     name: Android APK
     runs-on: ubuntu-latest
@@ -74,7 +66,6 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      # The runner image already has the Android SDK and an NDK (ANDROID_HOME, ANDROID_NDK_LATEST_HOME).
       - name: Build the APK
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"

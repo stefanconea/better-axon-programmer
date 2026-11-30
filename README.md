@@ -56,9 +56,6 @@ tools/
   sfr_n76e003_patch.txt              SFR-name patch applied by build_d52.sh
   build_d52.sh                       rebuild d52 from source + patch
   process_sfm.sh                     .sfm → firmware/{original,plaintext,disasm}/
-  emu8051.py                         8051 emulator: runs the real firmware bytes to measure behaviour
-  startup_sound.py                   builds the custom startup melody (reuses the stock beep's code)
-  verify_startup_sound.py            checks a patched beep stays inside the stock beep's envelope
 ```
 
 ## Quick start

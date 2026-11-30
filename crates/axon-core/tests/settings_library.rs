@@ -5,7 +5,6 @@ use axon_core::settings_file::SettingsFile;
 use axon_core::settings_library::{clean_name, Entry, Library, LibraryError, MAX_NAME};
 use axon_core::sim::REAL_MAXMK2_HEX;
 
-/// A fresh folder in the system temp dir, removed when the test ends.
 struct Temp(PathBuf);
 
 impl Temp {
@@ -58,7 +57,7 @@ fn names_that_could_escape_the_folder_or_break_a_file_system_are_refused() {
     assert!(clean_name(&"x".repeat(MAX_NAME)).is_ok());
     assert_eq!(clean_name("  Servo 1 (fast) v1.2  ").unwrap(), "Servo 1 (fast) v1.2");
     assert!(clean_name("Réglage été").is_ok(), "letters beyond ASCII are fine");
-    // and nothing is written outside the library when such a name is tried
+
     let t = Temp::new("escape");
     let lib = t.library();
     assert!(lib.save("../escape", &settings("MAXMK2")).is_err());

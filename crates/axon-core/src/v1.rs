@@ -1,17 +1,5 @@
 //! v1 servos: the older Axon servos, programmed by the stock "AXON PROGRAMMING SOFTWARE v1" through their own USB
 //! programmer (VID 0x0471, PID 0x13AA; the v2 / MK2 programmer is VID 0x0473).
-//!
-//! Sources, kept apart on purpose:
-//! * **captured** (Frida, stock v1 program on a real v1 programmer and servo, `docs/captures/v1-read-write.txt`): the
-//!   frames. Same 64-byte report-4 family as v2, but a different hello (`04 91 00 00 20`, no `0xB0` init), a
-//!   different identity reply, and a 95-byte settings block read and written in two chunks (59 bytes at offset 0,
-//!   36 bytes at offset 0x3B).
-//! * **read from the stock v1 program's code** (disassembled; its "block -> window" routine at 0x404B28 and its
-//!   "window -> block" routine at 0x405518): what the bytes mean, for every setting of the stock v1 window; see
-//!   [`V1Settings`] for each field's bytes and rule. For example Sensitivity: byte 0x0C = (position + 1) << 4 (the stock
-//!   window labels that slider "Deadband:", but its handler shows "Sensitivity: ..."); Soft Start: bit 0x10 of 0x25.
-//!
-//! Only settings that were changed are re-encoded; every other byte is sent back exactly as it was read.
 
 use std::time::{Duration, Instant};
 
@@ -19,41 +7,34 @@ use crate::error::{Error, Result};
 use crate::frame::{build, cmd, from_hex, Frame, FRAME_LEN, REPORT_ID};
 use crate::link::{Generation, ProgrammerLink};
 
-/// Size of the v1 settings block.
 pub const BLOCK_SIZE: usize = 95;
-/// The two chunks the stock v1 program reads and writes: (offset, count).
+
 pub const CHUNKS: [(u8, u8); 2] = [(0x00, 0x3B), (0x3B, 0x24)];
 
 pub const SENSITIVITY_ADDR: usize = 0x0C;
+
 pub const FLAGS_ADDR: usize = 0x25;
+
 pub const SOFT_START_BIT: u8 = 0x10;
+
 pub const INVERSION_BIT: u8 = 0x02;
 
 const T: Duration = Duration::from_secs(3);
 
-/// Pause between a reply and the next request. Measured on real hardware: a read sent about 1 ms after the previous
-/// reply was refused (status 0x02) and from then on every settings request failed until the servo was re-plugged;
-/// with 40 ms before every request all reads worked. The stock v1 program leaves 30..80 ms. 50 ms for margin.
 pub const REQUEST_GAP: Duration = Duration::from_millis(50);
 
-// ---- frames --------------------------------------------------------------------------------------------------
-
-/// `04 91 00 00 20`: the stock v1 program's first frame (v2 sends `04 91 00 00 00`). Captured.
 pub fn hello_frame() -> Frame {
     build(cmd::HELLO, 0, 0x20, &[]).expect("fits")
 }
 
-/// Reply to the v1 hello: `04 01 00 00 20 01`.
 pub fn is_hello_reply(r: &[u8]) -> bool {
     r.len() >= 6 && r[0] == REPORT_ID && r[1] == 0x01 && r[4] == 0x20
 }
 
-/// `04 8a 00 00 04`, the same request as v2.
 pub fn identity_frame() -> Frame {
     build(cmd::IDENTITY, 0, 4, &[]).expect("fits")
 }
 
-/// Any v1 identity reply: `04 01 00 01 01 <4 bytes>` with a servo, `04 01 fa 00 01` without. Captured.
 pub fn is_identity_response(r: &[u8]) -> bool {
     r.len() >= 9 && r[0] == REPORT_ID && r[1] == 0x01 && r[4] == 0x01 && (r[2] == 0x00 || r[2] == 0xFA)
 }
@@ -66,13 +47,10 @@ pub fn write_frame(offset: u8, data: &[u8]) -> Result<Frame> {
     build(cmd::WRITE_BLOCK, offset, data.len() as u8, data)
 }
 
-/// Reply to a read or write of one chunk: `04 01 00 <offset> <count> data...` (a write echoes the data).
 pub fn is_chunk_reply(r: &[u8], offset: u8, count: u8) -> bool {
     is_chunk_response(r, offset, count) && r[1] == 0x01 && r[2] == 0
 }
 
-/// Any answer to a chunk request, including a refusal (status byte 2 not zero). Seen on real hardware:
-/// `04 01 02 3b 24 ...` after a request came too soon, `04 cd 02 00 3b ...` with no servo.
 pub fn is_chunk_response(r: &[u8], offset: u8, count: u8) -> bool {
     r.len() >= 5 + count as usize
         && r[0] == REPORT_ID
@@ -81,10 +59,6 @@ pub fn is_chunk_response(r: &[u8], offset: u8, count: u8) -> bool {
         && r[4] == count
 }
 
-// ---- identity ------------------------------------------------------------------------------------------------
-
-/// What a v1 servo answers to the identity request. The four bytes after `04 01 00 01 01` (`03 21 01 08` on the
-/// captured servo) are shown as they are; their meaning is not decoded yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct V1Identity {
     pub raw: [u8; 4],
@@ -95,9 +69,6 @@ impl V1Identity {
         self.raw.iter().map(|b| format!("{b:02X}")).collect()
     }
 
-    /// Which servo answered. The AGF programmer software (`agfproggramer.exe`, read from its code) picks the settings
-    /// layout from the first of these bytes when the third is 0x01: 0x03 = Axon v1 (95-byte block), 0x33 = AGFRC
-    /// (43-byte block). Other values are servos neither program's layout here covers.
     pub fn kind(&self) -> V1Kind {
         match (self.raw[0], self.raw[2]) {
             (0x03, 0x01) => V1Kind::Axon,
@@ -107,33 +78,19 @@ impl V1Identity {
     }
 }
 
-/// The servo behind a v1 programmer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum V1Kind {
-    /// Axon v1 servo: the 95-byte block of [`V1Block`] (identity `03 21 01 08` on the captured servo).
     Axon,
-    /// AGFRC servo: the 43-byte block of [`AgfBlock`] (identity `33 32 01 02` on the probed servo).
+
     Agfrc,
-    /// Anything else (first identity byte shown).
+
     Other(u8),
 }
 
-// ---- AGFRC servos (through the v1 programmer) ------------------------------------------------------------------
-
-/// Size of an AGFRC servo's settings block. The AGF program reads it in one request, `04 cd 00 00 2b`; asking for
-/// more (the Axon v1's 59-byte chunk) is answered with status 0x04 (seen on the real servo).
 pub const AGF_BLOCK_SIZE: usize = 0x2B;
 
-/// How much of it the AGF program writes: bytes 0x00..0x18, in one frame `04 cb 00 00 18 <24 bytes>`, echoed back with
-/// status 0 (captured, `docs/captures/agfrc-read-write.txt`). A 43-byte write was refused (status 0x02) on the real
-/// servo, after which the programmer lost it until it was re-plugged. Every setting the app offers lives in these bytes.
-/// Byte 0x19 (outside them) counts writes: it went 03 -> 04 after one.
 pub const AGF_WRITE_SIZE: usize = 0x18;
 
-/// An AGFRC servo's settings block. Laid out like the first 43 bytes of the v2 (MK2) block (byte `i` here
-/// is v2 address `i + 1`): the AGF program's own read routine for this servo (0x4084b8) reads the same bytes and bits
-/// as the v2 stock program for damping, PWM power, soft start, ranges, neutral, signal type, inversion, lose signal and
-/// Over Load. The one difference: Sensitivity is a plain number, 5..=100 in the AGF window, not one of v2's four presets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgfBlock {
     bytes: [u8; AGF_BLOCK_SIZE],
@@ -152,39 +109,28 @@ impl AgfBlock {
         &self.bytes
     }
 
-    /// The same bytes as a v2 block (zero-filled past byte 42), for the v2 accessors. Fields the AGFRC block does not
-    /// have (v2 model name, serial, date) come out empty there and must not be used.
     pub fn as_v2(&self) -> crate::config::ConfigBlock {
         let mut raw = [0u8; crate::config::BLOCK_SIZE];
         raw[..AGF_BLOCK_SIZE].copy_from_slice(&self.bytes);
         crate::config::ConfigBlock::new(&raw).expect("size")
     }
 
-    /// Sensitivity as the AGF program shows it: byte 0x02 is its slider position (5..=100).
     pub fn sensitivity(&self) -> u8 {
         self.bytes[0x02]
     }
 
-    /// Printable text at 0x22..0x2A (`A50BHLW*` on the probed servo; probably its model), trailing `*` removed.
     pub fn name(&self) -> String {
         let t: String = self.bytes[0x22..0x2A].iter().take_while(|&&b| b != 0).filter(|b| b.is_ascii_graphic()).map(|&b| b as char).collect();
         t.trim_end_matches('*').to_string()
     }
 }
 
-/// AGF window's Sensitivity slider limits (its form: Min 5, Max 100).
 pub const AGF_SENSITIVITY_LIMITS: (u8, u8) = (5, 100);
 
-/// The editable settings of an AGFRC servo: the v2 settings (same bytes and encodings, compared field by field with the
-/// AGF program's write routine at 0x40ad80) plus Sensitivity as the plain byte 0x02. Only fields that differ from what
-/// was read are written; every other byte of the 43 keeps its value (bytes the AGF program also writes but this app
-/// does not offer, such as 0x00, 0x18 and 0x19, are never touched).
-///
-/// One small difference from the AGF program: Over Load time is stored as seconds x 13 here (the v2 rule) and as
-/// seconds x 12.987 by the AGF program, so a changed time can land one step (0.08 s) apart.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgfSettings {
     pub common: crate::settings::EditableSettings,
+
     pub sensitivity: u8,
 }
 
@@ -193,7 +139,6 @@ impl AgfSettings {
         AgfSettings { common: crate::settings::EditableSettings::from_block(&b.as_v2()), sensitivity: b.sensitivity() }
     }
 
-    /// The block to write: `block` with only the changed fields re-encoded.
     pub fn apply(&self, block: &AgfBlock, baseline: &AgfSettings) -> AgfBlock {
         let mut v2 = block.as_v2();
         self.common.apply(&mut v2, &baseline.common);
@@ -204,7 +149,6 @@ impl AgfSettings {
         out
     }
 
-    /// How many settings differ from `baseline`.
     pub fn changed(&self, baseline: &AgfSettings) -> usize {
         let (a, b) = (&self.common, &baseline.common);
         [
@@ -228,14 +172,14 @@ impl AgfSettings {
     }
 }
 
-// ---- settings block ------------------------------------------------------------------------------------------
-
-/// Sensitivity of a v1 servo, in the order of the stock slider (position 0..3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum V1Sensitivity {
     UltraHigh,
+
     High,
+
     Medium,
+
     Low,
 }
 
@@ -251,13 +195,10 @@ impl V1Sensitivity {
         }
     }
 
-    /// The byte the stock program writes: `(position + 1) << 4`.
     pub fn to_raw(self) -> u8 {
         (self.position() + 1) << 4
     }
 
-    /// The stock program's reading: n = byte >> 4; position = n - 1 when n > 1, else 0. Positions past the slider's
-    /// end (byte 0x50 and up) are shown at its end, Low, as a slider would.
     pub fn from_raw(b: u8) -> V1Sensitivity {
         let n = b >> 4;
         let pos = if n > 1 { n - 1 } else { 0 };
@@ -274,7 +215,6 @@ impl V1Sensitivity {
     }
 }
 
-/// The 95-byte v1 settings block.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct V1Block {
     bytes: [u8; BLOCK_SIZE],
@@ -297,7 +237,6 @@ impl V1Block {
         V1Sensitivity::from_raw(self.bytes[SENSITIVITY_ADDR])
     }
 
-    /// Replaces the whole byte, exactly as the stock program does.
     pub fn set_sensitivity(&mut self, s: V1Sensitivity) {
         self.bytes[SENSITIVITY_ADDR] = s.to_raw();
     }
@@ -306,7 +245,6 @@ impl V1Block {
         self.bytes[FLAGS_ADDR] & SOFT_START_BIT != 0
     }
 
-    /// Changes only bit 0x10 of byte 0x25.
     pub fn set_soft_start(&mut self, on: bool) {
         if on {
             self.bytes[FLAGS_ADDR] |= SOFT_START_BIT;
@@ -315,23 +253,21 @@ impl V1Block {
         }
     }
 
-    /// Inversion bit (0x25 bit 0x02). To change it, use [`V1Settings`], which also flips bit 0x01 as the stock program does.
     pub fn inversion(&self) -> bool {
         self.bytes[FLAGS_ADDR] & INVERSION_BIT != 0
     }
 
-    /// Printable text stored at 0x40.. (`SA81BHMW` on the captured servo; probably its model / name, unconfirmed).
     pub fn name(&self) -> String {
         self.bytes[0x40..0x50].iter().take_while(|&&b| b != 0).filter(|b| b.is_ascii_graphic()).map(|&b| b as char).collect()
     }
 }
 
-/// "Lose PPM Protection": what the servo does when the signal is lost. Bits 0x60 of byte 0x25, from the stock code:
-/// none = Release, 0x40 = Keep Position, 0x40 | 0x20 = Go Neutral Position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum V1LosePpm {
     Release,
+
     KeepPosition,
+
     GoNeutral,
 }
 
@@ -363,15 +299,12 @@ impl V1LosePpm {
     }
 }
 
-/// The input pulse range in standard mode. The stock window keeps this slider hidden, so this app shows it but does not
-/// offer it for editing; bytes 0..=3 are timing values the stock code writes for each position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum V1PpmRange {
-    /// 500~2500 us: `3B D0 0B F6` (the captured servo)
     Wide,
-    /// 900~2100 us: `32 3E 15 88`
+
     Medium,
-    /// 1100~1900 us: `2D 75 1A 51`
+
     Narrow,
 }
 
@@ -392,7 +325,6 @@ impl V1PpmRange {
         }
     }
 
-    /// The stock reading: (byte0 * 256 + byte1) * 0.16326531 is the top of the range in us; > 2450 wide, > 2005 medium.
     fn from_bytes(b0: u8, b1: u8) -> V1PpmRange {
         let top = (b0 as u32 * 256 + b1 as u32) as f64 * 0.163_265_306_122_448_97;
         if top > 2450.0 {
@@ -405,13 +337,12 @@ impl V1PpmRange {
     }
 }
 
-/// Input signal: standard PPM (with its range), Narrow Band or SANWA SSR (the stock window's two check boxes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum V1Signal {
     Standard(V1PpmRange),
-    /// Byte 0x25 bit 0x08, bytes 0..=3 = `19 1F 0A C4`; the stock window shows "PPM Range: 450~1050 us".
+
     NarrowBand,
-    /// Byte 0x25 bit 0x04, bytes 0..=3 = `0B 3E 03 1C`; the stock window shows "PPM Range: 130~470 us".
+
     SanwaSsr,
 }
 
@@ -435,8 +366,6 @@ impl V1Signal {
         }
     }
 
-    /// As the stock code, except that choosing one of Narrow Band / SANWA SSR also clears the other's bit (the stock
-    /// code only sets its own; its window never has both ticked).
     fn apply(self, b: &mut [u8; BLOCK_SIZE]) {
         let (bits, timing) = match self {
             V1Signal::NarrowBand => (0x08, [0x19, 0x1F, 0x0A, 0xC4]),
@@ -448,12 +377,10 @@ impl V1Signal {
     }
 }
 
-/// One Over Load protection level: the power it limits to and after how long.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct V1OverloadLevel {
-    /// 29..=100 % in the stock window; stored as round(percent * 255 / 100).
     pub power_pct: f32,
-    /// 0..=10.5 s in the stock window; stored as round(seconds * 9.8039216), read back as byte * 0.102 s.
+
     pub time_s: f32,
 }
 
@@ -469,42 +396,48 @@ impl V1OverloadLevel {
     }
 }
 
-/// Every setting the stock v1 window edits, decoded as its code does. Only fields that differ from what was read are
-/// written back, each with the stock code's own rule; bytes nobody touched keep their exact original values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct V1Settings {
     pub sensitivity: V1Sensitivity,
+
     pub soft_start: bool,
-    /// Byte 0x25 bit 0x02. When it changes the stock code also flips bit 0x01 (seen in the capture: 0x81 -> 0x82).
+
     pub inversion: bool,
-    /// "Range" / "Servo Angle", 1..=255: bytes 4 and 5 (both written, read from 4).
+
     pub range: u8,
-    /// "Middle Position" / "Servo Neutral", -127..=127: byte 6 = value + 0x80.
+
     pub neutral: i8,
-    /// "Max Power", 100..=255 (shown as value * 100 / 255 %): bytes 0x11, 0x12, 0x13, and 0x0F = value - 20.
+
     pub max_power: u8,
-    /// "Damping Factor", 50..=600: big-endian at 0x0A, 0x27, 0x29 and 0x2B.
+
     pub damping: u16,
+
     pub lose_ppm: V1LosePpm,
+
     pub signal: V1Signal,
-    /// "Over Load Protection": byte 0x25 bit 0x80.
+
     pub overload: bool,
-    /// Levels 1..=3: power at 0x35 / 0x37 / 0x39, time at 0x36 / 0x38 / 0x3A.
+
     pub levels: [V1OverloadLevel; 3],
 }
 
 pub const RANGE_LIMITS: (u8, u8) = (1, 255);
+
 pub const NEUTRAL_LIMITS: (i8, i8) = (-127, 127);
+
 pub const MAX_POWER_LIMITS: (u8, u8) = (100, 255);
+
 pub const DAMPING_LIMITS: (u16, u16) = (50, 600);
+
 pub const LEVEL_POWER_LIMITS: (f32, f32) = (29.0, 100.0);
+
 pub const LEVEL_TIME_LIMITS: (f32, f32) = (0.0, 10.5);
 
 impl V1Settings {
     pub fn from_block(block: &V1Block) -> V1Settings {
         let b = &block.bytes;
         let f = b[FLAGS_ADDR];
-        // the stock reading takes power / damping from the second copy when byte 0x26 bit 0x40 is set
+
         let second = b[0x26] & 0x40 != 0;
         let (pwr, damp) = if second { (b[0x13], (b[0x27], b[0x28])) } else { (b[0x12], (b[0x0A], b[0x0B])) };
         V1Settings {
@@ -522,7 +455,6 @@ impl V1Settings {
         }
     }
 
-    /// The block to write: `block` with only the fields that differ from `baseline` changed.
     pub fn apply(&self, block: &V1Block, baseline: &V1Settings) -> V1Block {
         let mut out = block.clone();
         let b = &mut out.bytes;
@@ -580,7 +512,6 @@ impl V1Settings {
         out
     }
 
-    /// How many settings differ from `baseline` (each Over Load level counts as one).
     pub fn changed(&self, baseline: &V1Settings) -> usize {
         let s = self;
         let b = baseline;
@@ -613,9 +544,6 @@ fn set_bit(byte: &mut u8, bit: u8, on: bool) {
     }
 }
 
-// ---- client --------------------------------------------------------------------------------------------------
-
-/// The v1 protocol over any link.
 pub struct V1Client<L: ProgrammerLink> {
     pub link: L,
     last_reply: Option<Instant>,
@@ -626,7 +554,6 @@ impl<L: ProgrammerLink> V1Client<L> {
         Self { link, last_reply: None }
     }
 
-    /// Every request goes through here: it keeps [`REQUEST_GAP`] after the previous reply.
     fn exchange(&mut self, frame: &[u8], is_reply: &dyn Fn(&[u8]) -> bool, timeout: Duration) -> Result<Vec<u8>> {
         if let Some(t) = self.last_reply {
             let wait = REQUEST_GAP.saturating_sub(t.elapsed());
@@ -639,7 +566,6 @@ impl<L: ProgrammerLink> V1Client<L> {
         r
     }
 
-    /// One chunk request; a refusal (status not zero) is an error with a message for the user.
     fn chunk(&mut self, frame: &[u8], offset: u8, count: u8) -> Result<Vec<u8>> {
         let r = self.exchange(frame, &|r| is_chunk_response(r, offset, count), T)?;
         if r[1] != 0x01 || r[2] != 0 {
@@ -655,13 +581,11 @@ impl<L: ProgrammerLink> V1Client<L> {
         self.link.description()
     }
 
-    /// The v1 start-up: only the hello (the stock v1 program sends no `0xB0` init).
     pub fn handshake(&mut self) -> Result<()> {
         self.exchange(&hello_frame(), &is_hello_reply, T)?;
         Ok(())
     }
 
-    /// `None` when the programmer reports no servo (status 0xFA). An error means the programmer itself did not answer.
     pub fn try_read_identity(&mut self) -> Result<Option<V1Identity>> {
         let r = self.exchange(&identity_frame(), &is_identity_response, Duration::from_millis(1500))?;
         if r[2] == 0xFA {
@@ -670,7 +594,6 @@ impl<L: ProgrammerLink> V1Client<L> {
         Ok(Some(V1Identity { raw: [r[5], r[6], r[7], r[8]] }))
     }
 
-    /// Reads the 95-byte block in the stock program's two chunks.
     pub fn read_block(&mut self) -> Result<V1Block> {
         let mut data = Vec::with_capacity(BLOCK_SIZE);
         for (offset, count) in CHUNKS {
@@ -680,16 +603,12 @@ impl<L: ProgrammerLink> V1Client<L> {
         V1Block::new(&data)
     }
 
-    /// Reads an AGFRC servo's 43-byte block in one request, as the AGF program does.
     pub fn read_agf_block(&mut self) -> Result<AgfBlock> {
         let count = AGF_BLOCK_SIZE as u8;
         let r = self.chunk(&read_frame(0x00, count), 0x00, count)?;
         AgfBlock::new(&r[5..5 + AGF_BLOCK_SIZE])
     }
 
-    /// Writes an AGFRC servo exactly as the AGF program does (captured): bytes 0x00..0x18 in one frame
-    /// `04 cb 00 00 18 <24 bytes>`, whose echo must match; then reads the block back and requires those 24 bytes to
-    /// match (the rest is not written; byte 0x19, a write counter, changes on every write).
     pub fn write_agf_block(&mut self, block: &AgfBlock) -> Result<()> {
         let n = AGF_WRITE_SIZE;
         let data = &block.bytes()[..n];
@@ -708,8 +627,6 @@ impl<L: ProgrammerLink> V1Client<L> {
         Ok(())
     }
 
-    /// Writes the whole block in two chunks, as the stock program does, and requires each echo to match what was sent.
-    /// Every write reprograms the servo's settings: call it on explicit user action only.
     pub fn write_block(&mut self, block: &V1Block) -> Result<()> {
         for (offset, count) in CHUNKS {
             let data = &block.bytes()[offset as usize..offset as usize + count as usize];
@@ -722,28 +639,25 @@ impl<L: ProgrammerLink> V1Client<L> {
     }
 }
 
-// ---- simulated v1 programmer + servo -------------------------------------------------------------------------
-
-/// Block read from a real v1 servo in the capture (`SA81BHMW`; Sensitivity Ultra High, Soft Start off).
 pub const CAPTURED_BLOCK_HEX: &str = "3b d0 0b f6 fa fa 80 ff 00 3c 00 50 10 00 00 eb 0a ff ff ff 24 1c 18 14 19 00 3c 00 3c 00 3c 00 00 00 00 00 \
 01 81 c0 00 50 00 50 00 50 00 00 00 0f 0a 16 00 00 96 32 78 50 50 64 23 e3 00 00 00 53 41 38 31 42 48 4d 57 00 00 00 00 00 00 00 00 \
 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01";
 
-/// Answers like the v1 programmer did in the capture. Unknown commands get no matching reply (a timeout).
 pub struct SimulatedV1Device {
     block: [u8; BLOCK_SIZE],
+
     pub servo_present: bool,
+
     pub write_count: u32,
+
     pub frames_seen: Vec<Vec<u8>>,
     last_reply: Option<Instant>,
-    /// Set when a request comes within 20 ms of the previous reply: like the real programmer, every settings request is
-    /// then refused (status 0x02) until the servo is re-plugged (`replug`).
+
     pub link_broken: bool,
-    /// `Some` = an AGFRC servo with this 43-byte block instead of the Axon v1 servo.
+
     agf: Option<[u8; AGF_BLOCK_SIZE]>,
 }
 
-/// Block read from a real AGFRC servo through the v1 programmer (probe, `04 cd 00 00 2b`).
 pub const PROBED_AGF_BLOCK_HEX: &str = "3e8c1c48f02ff064828208dcca735234689cdc0a69900000000301010101011c031841353042484c572aff";
 
 impl Default for SimulatedV1Device {
@@ -763,12 +677,10 @@ impl SimulatedV1Device {
         V1Block::new(&self.block).expect("size")
     }
 
-    /// The simulated AGFRC servo's block (`None` for the Axon v1 servo).
     pub fn agf_block(&self) -> Option<AgfBlock> {
         self.agf.map(|a| AgfBlock::new(&a).expect("size"))
     }
 
-    /// The same programmer with the probed AGFRC servo plugged in.
     pub fn agfrc() -> Self {
         let mut d = Self::new();
         let mut a = [0u8; AGF_BLOCK_SIZE];
@@ -777,7 +689,6 @@ impl SimulatedV1Device {
         d
     }
 
-    /// Unplug the servo and plug it back in: clears a broken link.
     pub fn replug(&mut self) {
         self.link_broken = false;
     }
@@ -803,14 +714,11 @@ impl SimulatedV1Device {
                 }
             }
             cmd::READ_BLOCK | cmd::WRITE_BLOCK if self.link_broken && self.servo_present => {
-                // seen on real hardware after a request that came too soon
                 r[2] = 0x02;
                 r[3] = f[3];
                 r[4] = f[4];
             }
             cmd::READ_BLOCK if self.servo_present && self.agf.is_some() && !self.link_broken => {
-                // as probed: a read that fits the 43 bytes is answered normally; a larger one with status 0x04 and the
-                // block from its start (whatever the offset)
                 let a = self.agf.expect("agf");
                 let count = (f[4] as usize).min(FRAME_LEN - 5);
                 r[3] = f[3];
@@ -822,8 +730,6 @@ impl SimulatedV1Device {
                 r[5..5 + n].copy_from_slice(&a[..n]);
             }
             cmd::WRITE_BLOCK if self.servo_present && self.agf.is_some() => {
-                // as on the real servo: the AGF program's 24-byte write is stored, echoed, and counted in byte 0x19;
-                // a longer one (the app's first try, 43 bytes) is refused with status 0x02 and the link breaks
                 let count = f[4] as usize;
                 r[3] = f[3];
                 r[4] = f[4];
@@ -841,7 +747,6 @@ impl SimulatedV1Device {
             cmd::READ_BLOCK | cmd::WRITE_BLOCK => {
                 let (off, count) = (f[3] as usize, f[4] as usize);
                 if !self.servo_present || off + count > BLOCK_SIZE {
-                    // captured without a servo: the request comes back with status 0x02
                     r[..5].copy_from_slice(&[REPORT_ID, f[1], 0x02, f[3], f[4]]);
                 } else {
                     if f[1] == cmd::WRITE_BLOCK {

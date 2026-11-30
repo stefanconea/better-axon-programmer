@@ -1,10 +1,4 @@
 //! An Axon `.sfm` firmware file: 16-byte opaque header + AES-128-CBC (no padding) text. The text is
-//!
-//! ```text
-//! @0822MAXMK2        bootloader id (4 hex digits) + model
-//! $0400 ... $1C00    erase-page commands
-//! :10199A00...       Intel-HEX data records, last one ":00000001FF"
-//! ```
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -15,35 +9,28 @@ use crate::error::{Error, Result};
 
 pub const HEADER_LEN: usize = 16;
 
-/// First flash address an update may touch. Everything below it is the bootloader, which lives in the chip, is not part
-/// of any `.sfm`, and must never be erased: it is what lets the programmer re-flash a servo that no longer starts.
 pub const APP_FLASH_START: u16 = 0x0400;
-/// Last flash address an update may touch: the end of the last page (0x1C00..=0x1DFF) that any of the four vendor
-/// images (MAX / MINI, Servo / CR) erases. Nothing above it is used by them, so nothing above it is touched.
+
 pub const APP_FLASH_END: u16 = 0x1DFF;
-/// Flash is erased in pages of this size (the `$XXXX` lines of a firmware file).
+
 pub const PAGE_SIZE: u16 = 0x0200;
 const KEY: [u8; 16] = [0x77, 0x0B, 0xAC, 0xD9, 0x28, 0x01, 0xCE, 0x8A, 0x30, 0x2D, 0xA2, 0x10, 0xCD, 0x24, 0x8D, 0x1F];
 
-/// Key of the v1 `.sfw` files (found by hooking the stock v1 program): sixteen times 'T'. A `.sfw` file is a 16-byte header block
-/// (AES-128-ECB of `<u32 LE text length> 'x' * 12`) followed by the text, AES-128-CBC with a zero IV and the same key, in the same
-/// layout as a `.sfm` (`@0801<model>`, `$<page>` erase lines, `:<record>` lines). The bootloader id is `0801` for v1 servos.
 const SFW_KEY: [u8; 16] = [b'T'; 16];
 
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
 
-/// One Intel-HEX data record, e.g. `:10199A00...`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HexRecord {
     pub address: u16,
+
     pub data: Vec<u8>,
-    /// length, address hi, address lo, type, data..., checksum
+
     pub raw: Vec<u8>,
 }
 
 impl HexRecord {
-    /// Last byte of the record (its checksum). The device echoes it back as the ack.
     pub fn checksum(&self) -> u8 {
         *self.raw.last().expect("record is never empty")
     }
@@ -52,15 +39,16 @@ impl HexRecord {
 #[derive(Clone, Debug)]
 pub struct SfmFile {
     pub header: [u8; HEADER_LEN],
-    /// Four hex digits, e.g. "0822". Must equal what the bootloader reports.
+
     pub bootloader_id: String,
-    /// e.g. "MAXMK2".
+
     pub model: String,
+
     pub erase_pages: Vec<u16>,
+
     pub records: Vec<HexRecord>,
 }
 
-/// `Some(text length)` when the 16-byte header is a v1 `.sfw` header, `None` for a `.sfm` file.
 fn sfw_text_length(header: &[u8; HEADER_LEN]) -> Option<usize> {
     let cipher = aes::Aes128::new(&SFW_KEY.into());
     let mut block = aes::cipher::generic_array::GenericArray::clone_from_slice(header);
@@ -105,7 +93,6 @@ impl SfmFile {
         Self::parse_text(header, plain)
     }
 
-    /// Parses already decrypted text. Public for tests.
     pub fn parse_text(header: [u8; HEADER_LEN], plain: &[u8]) -> Result<Self> {
         let end = plain.iter().position(|&b| b == 0).unwrap_or(plain.len());
         let text = std::str::from_utf8(&plain[..end]).map_err(|_| fw("firmware text is not ASCII"))?;
@@ -174,10 +161,8 @@ impl SfmFile {
             return Err(fw("Firmware has no erase pages or no data."));
         }
 
-        // The safety rule comes first, so a file aimed at the bootloader gets the clear explanation (and never gets further).
         SfmFile { header, bootloader_id: boot_id.clone(), model: model.clone(), erase_pages: pages.clone(), records: records.clone() }.check_flash_range()?;
 
-        // Every record must land inside a page that is erased first, never over old data.
         let erased: HashSet<u16> = pages.iter().map(|p| p >> 9).collect();
         for r in &records {
             let last = r.address as usize + r.data.len().max(1) - 1;
@@ -189,8 +174,6 @@ impl SfmFile {
         Ok(SfmFile { header, bootloader_id: boot_id, model, erase_pages: pages, records })
     }
 
-    /// The plaintext of the file: the header line, the erase lines, the data records and the end-of-file record, with CRLF
-    /// line ends and zero padding to a whole number of AES blocks, exactly as the vendor's files are laid out.
     pub fn to_plaintext(&self) -> Vec<u8> {
         let mut text = format!("@{}{}\r\n", self.bootloader_id, self.model);
         for page in &self.erase_pages {
@@ -211,8 +194,6 @@ impl SfmFile {
         bytes
     }
 
-    /// The `.sfm` file: the 16-byte header, then the plaintext encrypted. For a `.sfm` read with [`SfmFile::parse`] and not
-    /// changed, this gives back the original bytes. (Not for a `.sfw`: that is read-only here, it has a different key and header.)
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut buf = self.to_plaintext();
         let len = buf.len();
@@ -222,9 +203,6 @@ impl SfmFile {
         out
     }
 
-    /// The safety rule: every erase page and every data byte must lie inside the application area
-    /// ([`APP_FLASH_START`], [`APP_FLASH_END`]), and erase pages must start on a page boundary. Checked when a file is
-    /// parsed and again by the flasher before it sends anything, so a hand-built image cannot get past it either.
     pub fn check_flash_range(&self) -> Result<()> {
         for &page in &self.erase_pages {
             if page < APP_FLASH_START || page as u32 + PAGE_SIZE as u32 - 1 > APP_FLASH_END as u32 {
@@ -249,7 +227,6 @@ impl SfmFile {
         Ok(())
     }
 
-    /// Lowest and highest flash address written by the image.
     pub fn address_range(&self) -> (u16, u16) {
         let lo = self.records.iter().map(|r| r.address).min().unwrap_or(0);
         let hi = self.records.iter().map(|r| r.address + r.data.len() as u16 - 1).max().unwrap_or(0);
@@ -290,8 +267,6 @@ mod sfw_tests {
 
     #[test]
     fn the_flashed_mini_image_matches_the_records_sent_to_the_servo() {
-        // First record the stock v1 software sent while flashing this file (docs/captures/v1-firmware-update-hid.txt, decoded
-        // with the session key), and the last data record before the end-of-file record.
         let f = SfmFile::parse(&firmware("Axon_Mini_Servo_Mode (1).sfw")).unwrap();
         let first = &f.records[0];
         assert_eq!((first.address, first.data.len()), (0x1A96, 16));

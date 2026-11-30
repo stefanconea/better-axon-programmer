@@ -1,9 +1,4 @@
 //! The programmer's USB link on Android.
-//!
-//! Android does not give apps the raw HID device, so the work is done by the Java side of the app (`AxonActivity`,
-//! see `android/java`) with the system USB host API: it finds the programmer, asks the user for permission, and
-//! reads and writes the 64-byte reports on the HID interface's endpoints. This file is the Rust end of that: the same
-//! `exchange` loop as the desktop link, with the byte transfers done through JNI.
 
 use std::time::{Duration, Instant};
 
@@ -13,16 +8,15 @@ use jni::objects::{JByteArray, JClass, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 
 pub const VID: u16 = 0x0473;
+
 pub const PID: u16 = 0x13AA;
-/// The v1 programmer.
+
 pub const V1_VID: u16 = 0x0471;
 
 fn io(e: impl std::fmt::Display) -> Error {
     Error::Io(e.to_string())
 }
 
-/// The running `AxonActivity`. The context android-activity hands over is the Application, so the activity is looked up in the
-/// static field `AxonActivity.instance` through the app's class loader (a plain FindClass cannot see app classes from here).
 fn find_activity<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> jni::errors::Result<JObject<'a>> {
     let loader = env.call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
     let name = env.new_string("eu.qrobotics.axon.AxonActivity")?;
@@ -30,7 +24,6 @@ fn find_activity<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> jni::errors::Re
     env.get_static_field(JClass::from(class), "instance", "Leu/qrobotics/axon/AxonActivity;")?.l()
 }
 
-/// Runs `f` with a JNI environment for this thread and the activity object.
 fn with_activity<R>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<R>) -> Result<R> {
     let ctx = ndk_context::android_context();
     // SAFETY: the pointers come from android-activity, which keeps the VM and the activity alive for the whole process.
@@ -65,15 +58,13 @@ pub struct HidLink {
 }
 
 impl HidLink {
-    /// True if a programmer is plugged in.
     pub fn is_present() -> bool {
         with_activity(|env, a| call_string(env, a, "usbFind")).map(|s| !s.is_empty()).unwrap_or(false)
     }
 
-    /// Opens the programmer. The first time, Android asks the user to allow this app to use it; this waits for the answer.
     pub fn open() -> Result<Self> {
         let found = with_activity(|env, a| call_string(env, a, "usbFind"))?;
-        // "vid:product" (vid in hex)
+
         let mut parts = found.splitn(2, ':');
         let vid = u16::from_str_radix(parts.next().unwrap_or(""), 16).unwrap_or(0);
         let product = parts.next().unwrap_or("").to_string();
@@ -86,7 +77,6 @@ impl HidLink {
 
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
-            // 0 = open, 1 = no device, 2 = waiting for the user's permission, 3 = failed
             let code = with_activity(|env, a| env.call_method(a, "usbOpen", "()I", &[])?.i())?;
             match code {
                 0 => break,
@@ -135,7 +125,6 @@ impl Drop for HidLink {
 
 impl ProgrammerLink for HidLink {
     fn exchange(&mut self, frame: &[u8], is_reply: &dyn Fn(&[u8]) -> bool, timeout: Duration) -> Result<Vec<u8>> {
-        // Frames start with the report ID (0x04) and are 64 bytes long, as in the stock program's traffic.
         self.write(frame)?;
 
         let deadline = Instant::now() + timeout;
@@ -151,7 +140,6 @@ impl ProgrammerLink for HidLink {
             if is_reply(&reply) {
                 return Ok(reply);
             }
-            // anything else (for example a telemetry reply) belongs to someone else: keep waiting
         }
     }
 

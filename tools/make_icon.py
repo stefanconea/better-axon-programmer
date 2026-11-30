@@ -15,7 +15,6 @@ import numpy as np
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "assets" / "icon"
 
-
 def write_png(path, rgba):
     h, w, _ = rgba.shape
     raw = b"".join(b"\x00" + rgba[y].tobytes() for y in range(h))
@@ -23,9 +22,7 @@ def write_png(path, rgba):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
-
 MARK = OUT / "qr-mark.png"  # the Quantum Robotics "Q" (atom and key), no text; cut from the logo pack, transparent
-
 
 def load_mark(height):
     """The Q mark scaled to `height` pixels (ImageMagick does the resampling), as float RGBA 0..1 (straight alpha)."""
@@ -35,15 +32,12 @@ def load_mark(height):
     raw = subprocess.run(["magick", str(MARK), "-filter", "Lanczos", "-resize", f"{w}x{height}!", "-depth", "8", "rgba:-"], capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(height, w, 4).astype(float) / 255.0
 
-
 def hexcolor(s):
     return np.array([int(s[i:i + 2], 16) for i in (1, 3, 5)], float) / 255.0
-
 
 def cover(d):
     """Shape coverage (0..1) from a signed distance in pixels (negative inside)."""
     return np.clip(0.5 - d, 0.0, 1.0)
-
 
 def seg(px, py, a, b):
     ax, ay = a
@@ -51,7 +45,6 @@ def seg(px, py, a, b):
     dx, dy = bx - ax, by - ay
     t = np.clip(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0, 1)
     return np.hypot(px - (ax + t * dx), py - (ay + t * dy))
-
 
 def draw(size, with_background, mark_fraction=0.70, dial_scale=1.0):
     """The Quantum Robotics Q inside a dial (a green gauge arc with tick marks, open at the bottom).
@@ -78,14 +71,12 @@ def draw(size, with_background, mark_fraction=0.70, dial_scale=1.0):
         rgb = (top * (1 - t) + bottom * t) * cov
         alpha = cov
 
-    # the dial, centred, scaled about the middle of the picture
     cx = cy = 512.0
     r = 408.0
     gx = (px - 512) / dial_scale + 512
     gy = (py - 512) / dial_scale + 512
     kk = k * dial_scale
     ang = np.degrees(np.arctan2(gy - cy, gx - cx))      # -180..180, 0 = right, 90 = down
-    # open at the bottom: keep the arc from 120 degrees (lower left) over the top to 60 degrees (lower right)
     keep = np.minimum(ang - 120.0, 60.0 - ang)          # > 0 inside the gap (bottom)
     keep = np.where(ang >= 120.0, -1.0, np.where(ang <= 60.0, -1.0, 1.0))
     rr = np.hypot(gx - cx, gy - cy)
@@ -99,7 +90,6 @@ def draw(size, with_background, mark_fraction=0.70, dial_scale=1.0):
         p2 = (cx + (r + (88 if big else 74)) * np.cos(a), cy + (r + (88 if big else 74)) * np.sin(a))
         paint(hexcolor("#9AA4B2"), cover((seg(gx, gy, p1, p2) - (8 if big else 5)) * kk))
 
-    # the Q, centred
     h = max(1, round(size * mark_fraction))
     mark = load_mark(h)
     mh, mw = mark.shape[:2]
@@ -117,15 +107,12 @@ def draw(size, with_background, mark_fraction=0.70, dial_scale=1.0):
     out[..., 3:4] = alpha
     return (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)
 
-
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     full = draw(1024, True)
     write_png(OUT / "icon-1024.png", full)
-    # Android adaptive icon foreground: 108 dp at xxxhdpi = 432 px, the gauge inside the central 66 dp.
     write_png(OUT / "foreground-432.png", draw(432, False, mark_fraction=0.50, dial_scale=0.56))
 
-    # Android: legacy launcher icons and the adaptive icon's foreground, one file per screen density
     res = pathlib.Path(__file__).resolve().parent.parent / "android" / "res"
     for dpi, legacy, fg in [("mdpi", 48, 108), ("hdpi", 72, 162), ("xhdpi", 96, 216), ("xxhdpi", 144, 324), ("xxxhdpi", 192, 432)]:
         d = res / f"mipmap-{dpi}"
@@ -140,7 +127,6 @@ if __name__ == "__main__":
     (res / "values").mkdir(parents=True, exist_ok=True)
     (res / "values" / "colors.xml").write_text('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#1E2229</color>\n</resources>\n')
 
-    # Desktop: the window icon (embedded in the program), the macOS icon set and a Windows .ico
     write_png(OUT / "icon-256.png", draw(256, True))
     iconset = OUT / "AxonProgrammer.iconset"
     iconset.mkdir(exist_ok=True)

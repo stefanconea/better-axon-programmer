@@ -1,6 +1,7 @@
 //! Read-only probe for a v1 programmer: hello, identity polls until a servo is plugged in, then two rounds of settings
 //! reads with 40 ms before every request, printing every raw reply (an AGFRC servo, identity byte 5 = 0x33, is read as
 //! one 43-byte request). Never writes. `cargo run -p axon-hid --example v1probe`
+
 use std::time::Duration;
 
 use axon_core::frame::hex;
@@ -23,7 +24,7 @@ fn main() {
     };
     println!("opened: {} / {:?}", link.description(), link.generation());
     show(&mut link, "hello", &v1::hello_frame());
-    // poll identity every 1.2 s for up to 60 s, printing only changes; read once a servo answers
+
     let mut last = String::new();
     for i in 0..50 {
         let r = link.exchange(&v1::identity_frame(), &|_| true, Duration::from_millis(1500));
@@ -41,7 +42,7 @@ fn main() {
                 std::thread::sleep(Duration::from_millis(80));
                 for round in 1..=2 {
                     println!("-- round {round}, 40 ms before every request");
-                    // identity byte 5 = 0x33 is an AGFRC servo: 43-byte block, one request (read from the AGF program's code)
+
                     let reads: Vec<(&str, _)> = if r[5] == 0x33 {
                         vec![("read 0/2b", v1::read_frame(0x00, 0x2B)), ("identity", v1::identity_frame())]
                     } else {

@@ -1,10 +1,6 @@
 //! The program's own library of saved settings: one `.axoncfg` file per entry (the format of [`crate::settings_file`]) in
 //! a folder the program manages, so nobody has to pick a place on disk to keep a set of settings. Entries can be saved,
 //! loaded, renamed, deleted, exported to any file and imported from one.
-//!
-//! A name is validated before it ever touches the file system (no path separators, no tricks, nothing the common
-//! operating systems reserve), so a name can never point outside the library folder. Files are written to a temporary
-//! name and renamed into place, so an interrupted save cannot leave a half-written entry.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,25 +9,31 @@ use thiserror::Error;
 
 use crate::settings_file::{SettingsFile, EXTENSION};
 
-/// Longest name, in characters.
 pub const MAX_NAME: usize = 60;
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum LibraryError {
     #[error("Give the settings a name.")]
     Empty,
+
     #[error("The name can be at most {MAX_NAME} characters.")]
     TooLong,
+
     #[error("The name cannot contain {0:?}.")]
     BadCharacter(char),
+
     #[error("\"{0}\" cannot be used as a name.")]
     Reserved(String),
+
     #[error("There is already a saved setting called \"{0}\".")]
     Exists(String),
+
     #[error("There is no saved setting called \"{0}\".")]
     Missing(String),
+
     #[error("{0}")]
     Io(String),
+
     #[error("Not a usable settings file: {0}")]
     BadFile(String),
 }
@@ -40,15 +42,15 @@ fn io(context: &str, e: std::io::Error) -> LibraryError {
     LibraryError::Io(format!("{context}: {e}"))
 }
 
-/// One saved entry, as listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
+
     pub model: String,
+
     pub firmware: String,
 }
 
-/// Checks a name typed by the user and returns it trimmed.
 pub fn clean_name(raw: &str) -> Result<String, LibraryError> {
     const DEVICE_NAMES: [&str; 22] =
         ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"];
@@ -94,7 +96,6 @@ impl Library {
         self.dir.join(format!("{name}.{EXTENSION}"))
     }
 
-    /// Names of all entries (file names only; nothing is opened). A missing folder is an empty library.
     fn names(&self) -> Vec<String> {
         let suffix = format!(".{EXTENSION}");
         let Ok(read) = fs::read_dir(&self.dir) else { return Vec::new() };
@@ -108,7 +109,6 @@ impl Library {
             .collect()
     }
 
-    /// The stored name that matches `name` ignoring case (file systems differ on case), if there is one.
     pub fn find(&self, name: &str) -> Option<String> {
         self.names().into_iter().find(|n| same_name(n, name))
     }
@@ -117,7 +117,6 @@ impl Library {
         self.find(name).is_some()
     }
 
-    /// All readable entries, sorted by name. Files that are not valid settings files are left out.
     pub fn list(&self) -> Vec<Entry> {
         let mut entries: Vec<Entry> = self
             .names()
@@ -132,7 +131,6 @@ impl Library {
         entries
     }
 
-    /// `wanted`, or `wanted 2`, `wanted 3`... if that name is taken. Always a valid name.
     pub fn unique_name(&self, wanted: &str) -> String {
         let base = clean_name(wanted).unwrap_or_else(|_| "Settings".to_string());
         if !self.exists(&base) {
@@ -159,7 +157,6 @@ impl Library {
         })
     }
 
-    /// Saves a new entry. Never overwrites: an existing name is an error.
     pub fn save(&self, name: &str, file: &SettingsFile) -> Result<String, LibraryError> {
         let name = clean_name(name)?;
         if self.exists(&name) {
@@ -175,7 +172,6 @@ impl Library {
         SettingsFile::parse(&text).map_err(|e| LibraryError::BadFile(e.to_string()))
     }
 
-    /// Renames an entry. Changing only the capitals of a name is allowed; taking another entry's name is not.
     pub fn rename(&self, from: &str, to: &str) -> Result<String, LibraryError> {
         let from = self.find(from).ok_or_else(|| LibraryError::Missing(from.to_string()))?;
         let to = clean_name(to)?;
@@ -194,14 +190,11 @@ impl Library {
         fs::remove_file(self.path_of(&stored)).map_err(|e| io("Cannot delete the settings", e))
     }
 
-    /// Copies an entry to any file (the user's choice of place); the entry stays in the library.
     pub fn export(&self, name: &str, destination: &Path) -> Result<(), LibraryError> {
         let stored = self.find(name).ok_or_else(|| LibraryError::Missing(name.to_string()))?;
         fs::copy(self.path_of(&stored), destination).map(|_| ()).map_err(|e| io("Cannot export the settings", e))
     }
 
-    /// Adds a settings file to the library under the file's name (made unique). The file is checked first: a file that
-    /// is not a settings file adds nothing.
     pub fn import(&self, source: &Path) -> Result<String, LibraryError> {
         let text = fs::read_to_string(source).map_err(|e| io("Cannot read the file", e))?;
         let file = SettingsFile::parse(&text).map_err(|e| LibraryError::BadFile(e.to_string()))?;

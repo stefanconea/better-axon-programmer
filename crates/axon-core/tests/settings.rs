@@ -3,7 +3,6 @@ use axon_core::settings::EditableSettings;
 use axon_core::settings_file::SettingsFile;
 use axon_core::sim::REAL_MAXMK2_HEX;
 
-/// Block read from a second real servo (L 250, R 242, Neutral -2).
 const SERVO2: &str = "3e781948f02fff78f2faffdcca7352346888dc0a2290feff1200010014001400303030302a2a2a2a2a2a2a2a1408194d41584d4b322a2a2a2a2a2a";
 
 fn real() -> ConfigBlock {
@@ -13,8 +12,6 @@ fn real() -> ConfigBlock {
 fn changed(a: &ConfigBlock, b: &ConfigBlock) -> Vec<usize> {
     (0..BLOCK_SIZE).filter(|&i| a.raw()[i] != b.raw()[i]).map(|i| i + 1).collect()
 }
-
-// ---- Over Load ---------------------------------------------------------------------------------------
 
 #[test]
 fn over_load_values_match_what_the_stock_window_showed() {
@@ -29,13 +26,13 @@ fn setting_over_load_changes_only_its_own_byte() {
     let mut b = orig.clone();
     b.set_over_load_percent(1, 50.0);
     assert_eq!(changed(&orig, &b), vec![0x0D]);
-    assert_eq!(b.at(0x0D), 128); // 50 x 255 / 100 = 127.5, rounded up
+    assert_eq!(b.at(0x0D), 128);
     assert_eq!(b.over_load_percent(1), 50.0);
 
     let mut b = orig.clone();
     b.set_over_load_seconds(2, 9.5);
     assert_eq!(changed(&orig, &b), vec![0x11]);
-    assert_eq!(b.at(0x11), 124); // 9.5 x 13 = 123.5, rounded up
+    assert_eq!(b.at(0x11), 124);
     assert_eq!(b.over_load_seconds(2), 9.5);
 }
 
@@ -43,20 +40,17 @@ fn setting_over_load_changes_only_its_own_byte() {
 fn over_load_values_are_clamped() {
     let mut b = real();
     b.set_over_load_percent(3, 0.0);
-    assert_eq!(b.at(0x0F), 26); // 10% -> 25.5 -> 26
+    assert_eq!(b.at(0x0F), 26);
     b.set_over_load_percent(3, 500.0);
     assert_eq!(b.at(0x0F), 255);
     b.set_over_load_seconds(3, 0.0);
-    assert_eq!(b.at(0x12), 7); // 0.5 s -> 6.5 -> 7
+    assert_eq!(b.at(0x12), 7);
     b.set_over_load_seconds(3, 99.0);
-    assert_eq!(b.at(0x12), 254); // 19.5 s -> 253.5 -> 254
+    assert_eq!(b.at(0x12), 254);
 }
-
-// ---- only changed fields are written ------------------------------------------------------------------
 
 #[test]
 fn applying_unchanged_settings_leaves_every_byte_alone() {
-    // 0xCA is 79.2%: shown as 79%, it would be re-written as 0xC9 if unchanged fields were quantised and written back.
     for hexs in [REAL_MAXMK2_HEX, SERVO2] {
         let orig = ConfigBlock::from_hex(hexs).unwrap();
         let base = EditableSettings::from_block(&orig);
@@ -64,7 +58,7 @@ fn applying_unchanged_settings_leaves_every_byte_alone() {
         base.clone().apply(&mut b, &base);
         assert_eq!(b, orig);
     }
-    // and the byte that would have changed really is one of the awkward ones
+
     let mut naive = real();
     naive.set_over_load_percent(1, 79.0);
     assert_ne!(naive.at(0x0D), real().at(0x0D));
@@ -89,15 +83,13 @@ fn only_the_edited_fields_change() {
 #[test]
 fn unknown_sensitivity_is_never_overwritten_unless_chosen() {
     let mut orig = real();
-    orig.set(0x03, 0x7F); // custom firmware value
+    orig.set(0x03, 0x7F);
     let base = EditableSettings::from_block(&orig);
     assert_eq!(base.sensitivity, None);
     let mut b = orig.clone();
     base.clone().apply(&mut b, &base);
     assert_eq!(b.at(0x03), 0x7F);
 }
-
-// ---- settings files ------------------------------------------------------------------------------------
 
 #[test]
 fn settings_file_round_trips() {
@@ -123,20 +115,17 @@ fn settings_file_rejects_bad_input() {
         String::new(),
         "just some text".into(),
         format!("format: other\nmodel: MAXMK2\nblock: {hexs}"),
-        format!("format: axon-settings-1\nblock: {hexs}"),                     // no model
-        "format: axon-settings-1\nmodel: MAXMK2\n".into(),                    // no block
-        "format: axon-settings-1\nmodel: MAXMK2\nblock: 12ab".into(),         // too short
-        "format: axon-settings-1\nmodel: MAXMK2\nblock: zz".into(),           // not hex
+        format!("format: axon-settings-1\nblock: {hexs}"),
+        "format: axon-settings-1\nmodel: MAXMK2\n".into(),
+        "format: axon-settings-1\nmodel: MAXMK2\nblock: 12ab".into(),
+        "format: axon-settings-1\nmodel: MAXMK2\nblock: zz".into(),
     ] {
         assert!(SettingsFile::parse(&text).is_err(), "{text}");
     }
 }
 
-// ---- Soft Start (coding read from the stock program's own code) ----------------------------------------
-
 #[test]
 fn soft_start_matches_the_two_values_seen_on_real_servos() {
-    // 0xFF was Level 11 in the stock window, and one level down wrote 0x0A
     let b = real();
     assert_eq!(b.soft_start_raw(), 0xFF);
     assert_eq!(b.soft_start_level(), Some(11));
@@ -190,7 +179,7 @@ fn changing_soft_start_touches_only_its_own_byte() {
 #[test]
 fn an_unknown_soft_start_byte_is_kept_unless_the_user_picks_a_level() {
     let mut orig = real();
-    orig.set(0x0B, 0x00); // e.g. a freshly flashed servo
+    orig.set(0x0B, 0x00);
     let base = EditableSettings::from_block(&orig);
     assert_eq!(base.soft_start, None);
     let mut untouched = orig.clone();
@@ -202,8 +191,6 @@ fn an_unknown_soft_start_byte_is_kept_unless_the_user_picks_a_level() {
     picked.apply(&mut b, &base);
     assert_eq!(b.at(0x0B), 3);
 }
-
-// ---- signal type, lose-signal behaviour, startup beep (decoded from the stock program's write routine) --------
 
 #[test]
 fn real_servos_read_as_standard_signal_release_beep_state() {
@@ -284,8 +271,6 @@ fn untouched_flag_fields_are_never_rewritten() {
     assert_eq!(b, orig);
 }
 
-// ---- manufacturer-restricted bytes (MinPower 0x08, SysAmp 0x01) ------------------------------------------
-
 #[test]
 fn the_manufacturer_bytes_are_read_from_their_addresses() {
     let b = real();
@@ -302,8 +287,6 @@ fn setting_a_manufacturer_byte_changes_only_that_byte() {
     }
 }
 
-/// The rule that matters most: an ordinary Write never changes the two manufacturer bytes, however many other fields
-/// the user edited. Only the GUI's Manufacturer section may change them.
 #[test]
 fn normal_settings_never_touch_the_manufacturer_bytes() {
     let orig = real();
@@ -327,4 +310,3 @@ fn normal_settings_never_touch_the_manufacturer_bytes() {
     assert_ne!(b, orig, "the test must really have edited something");
     assert_eq!((b.min_power(), b.sys_amp()), (orig.min_power(), orig.sys_amp()));
 }
-

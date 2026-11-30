@@ -8,8 +8,9 @@ use axon_core::link::{Generation, ProgrammerLink};
 use hidapi::{HidApi, HidDevice};
 
 pub const VID: u16 = 0x0473;
+
 pub const PID: u16 = 0x13AA;
-/// The v1 programmer (captured on real hardware: `HID\VID_0471&PID_13AA`).
+
 pub const V1_VID: u16 = 0x0471;
 
 fn generation_of(vid: u16, pid: u16) -> Option<Generation> {
@@ -21,7 +22,6 @@ fn generation_of(vid: u16, pid: u16) -> Option<Generation> {
 }
 
 pub struct HidLink {
-    // Keep the HID context alive for as long as the device is open.
     _api: HidApi,
     device: HidDevice,
     product: String,
@@ -33,14 +33,12 @@ fn io(e: impl std::fmt::Display) -> Error {
 }
 
 impl HidLink {
-    /// True if a programmer is plugged in (and visible to this user).
     pub fn is_present() -> bool {
         HidApi::new()
             .map(|api| api.device_list().any(|d| generation_of(d.vendor_id(), d.product_id()).is_some()))
             .unwrap_or(false)
     }
 
-    /// Opens the first programmer found, the v2 one if both are plugged in.
     pub fn open() -> Result<Self> {
         let api = HidApi::new().map_err(io)?;
         let mut found: Vec<_> = api.device_list().filter_map(|d| generation_of(d.vendor_id(), d.product_id()).map(|g| (g, d))).collect();
@@ -58,7 +56,6 @@ impl HidLink {
 
 impl ProgrammerLink for HidLink {
     fn exchange(&mut self, frame: &[u8], is_reply: &dyn Fn(&[u8]) -> bool, timeout: Duration) -> Result<Vec<u8>> {
-        // Frames start with the report ID (0x04) and are 64 bytes long, as in the stock program's traffic.
         self.device.write(frame).map_err(io)?;
 
         let deadline = Instant::now() + timeout;
@@ -77,7 +74,6 @@ impl ProgrammerLink for HidLink {
             if is_reply(&reply) {
                 return Ok(reply);
             }
-            // anything else (for example a telemetry reply) belongs to someone else: keep waiting
         }
     }
 

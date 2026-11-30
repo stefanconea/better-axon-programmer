@@ -1,35 +1,24 @@
 //! What differs between the desktop and Android: where the program keeps its files, and how the user picks or saves one.
-//!
-//! On the desktop this uses the system file dialogs. On Android it asks `AxonActivity` (the Java side of the app) to show the
-//! system document picker: a picked document is copied into the app's cache folder and handed back as a path, so the rest of
-//! the program reads it like any other file; an export is written to the cache folder first and then copied to the place the
-//! user chose.
 
 use std::path::{Path, PathBuf};
 
-/// The folder where the program keeps its settings library and jingle.
 pub fn data_dir() -> Option<PathBuf> {
     imp::data_dir()
 }
 
-/// Asks the user for a file to open. `None` if they cancel.
 pub fn pick_file(title: &str, filter_name: &str, extensions: &[&str]) -> Option<PathBuf> {
     imp::pick_file(title, filter_name, extensions)
 }
 
-/// Asks the user where to save a file. Write the file to [`SaveTarget::path`], then call [`SaveTarget::finish`].
 pub fn save_target(title: &str, suggested_name: &str, filter_name: &str, extensions: &[&str]) -> Option<SaveTarget> {
     imp::save_target(title, suggested_name, filter_name, extensions)
 }
 
-/// How far the system bars (status bar above, gesture bar below) cover the window, in egui points. Android only.
 #[cfg(target_os = "android")]
 pub fn insets_points(pixels_per_point: f32) -> (f32, f32) {
     imp::insets_points(pixels_per_point)
 }
 
-/// Asks for text in a system dialog with the keyboard (Android only: egui cannot open the keyboard itself). Blocks until the
-/// user answers; `None` if they cancel.
 #[cfg(target_os = "android")]
 pub fn prompt_text(title: &str, initial: &str, multiline: bool, numeric: bool) -> Option<String> {
     imp::prompt_text(title, initial, multiline, numeric)
@@ -46,7 +35,6 @@ impl SaveTarget {
         &self.path
     }
 
-    /// Completes the save. Returns a description of where the file ended up.
     pub fn finish(self) -> Result<String, String> {
         imp::finish(self)
     }
@@ -79,8 +67,6 @@ mod imp {
     use jni::objects::{JClass, JObject, JString, JValue};
     use jni::{JNIEnv, JavaVM};
 
-    /// The running `AxonActivity`. The context android-activity hands over is the Application, so the activity is looked up in the
-    /// static field `AxonActivity.instance` through the app's class loader (a plain FindClass cannot see app classes from here).
 fn find_activity<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> jni::errors::Result<JObject<'a>> {
     let loader = env.call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
     let name = env.new_string("eu.qrobotics.axon.AxonActivity")?;
@@ -115,7 +101,6 @@ fn find_activity<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> jni::errors::Re
         env.get_string(&JString::from(obj)).ok().map(Into::into)
     }
 
-    /// Asks Java for the insets about twice a second (they only change when the phone is rotated).
     pub fn insets_points(pixels_per_point: f32) -> (f32, f32) {
         use std::sync::Mutex;
         use std::time::{Duration, Instant};
@@ -150,7 +135,6 @@ fn find_activity<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> jni::errors::Re
         .map(PathBuf::from)
     }
 
-    /// Blocks until the user has picked a document (or cancelled). Runs on the program's own thread, not Android's UI thread.
     pub fn pick_file(_title: &str, _filter_name: &str, _extensions: &[&str]) -> Option<PathBuf> {
         with_activity(|env, a| {
             let o = env.call_method(a, "pickFile", "()Ljava/lang/String;", &[])?.l()?;
@@ -161,7 +145,6 @@ fn find_activity<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> jni::errors::Re
     }
 
     pub fn save_target(_title: &str, suggested_name: &str, _filter_name: &str, _extensions: &[&str]) -> Option<SaveTarget> {
-        // Ask where to save first; the file is written to the cache folder and copied there when the program calls `finish`.
         let cache = with_activity(|env, a| {
             let o = env.call_method(a, "cacheDirPath", "()Ljava/lang/String;", &[])?.l()?;
             Ok(string_of(env, o))

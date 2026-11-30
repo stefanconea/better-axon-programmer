@@ -6,31 +6,31 @@ use crate::error::{Error, Result};
 use crate::frame::{Frame, FRAME_LEN, REPORT_ID};
 
 pub const ENTER: u8 = 0x80;
+
 pub const CHALLENGE: u8 = 0x81;
+
 pub const DATA: u8 = 0x82;
+
 pub const FINISH: u8 = 0x83;
-/// Bytes 3..=24 of a data frame are encrypted.
+
 pub const REGION_LEN: usize = 22;
-/// Bytes 25..=63 are random filler.
+
 pub const TAIL_LEN: usize = 39;
-/// '$' lines (erase a page).
+
 pub const ERASE_MARKER: u8 = 0x0A;
-/// ':' lines (a data record).
+
 pub const RECORD_MARKER: u8 = 0x3A;
-/// The ack byte 5 of an accepted erase frame.
+
 pub const ERASE_ACK: u8 = 0x55;
 
-/// Source of random bytes (challenge and filler). Tests replace it with a deterministic one.
 pub type Rng<'a> = &'a mut dyn FnMut(usize) -> Vec<u8>;
 
-/// `04 80 04 01 02 03 04`. The reply carries the bootloader version, e.g. "V0.3" then `08 22`.
 pub fn enter_frame() -> Frame {
     let mut f = [0u8; FRAME_LEN];
     f[..7].copy_from_slice(&[0x04, ENTER, 0x04, 0x01, 0x02, 0x03, 0x04]);
     f
 }
 
-/// `04 81 16 [22 random bytes]`. The device answers with its own stream, which fixes the session key.
 pub fn challenge_frame(challenge: &[u8]) -> Result<Frame> {
     if challenge.len() != REGION_LEN {
         return Err(Error::Protocol("challenge must be 22 bytes".into()));
@@ -43,7 +43,6 @@ pub fn challenge_frame(challenge: &[u8]) -> Result<Frame> {
     Ok(f)
 }
 
-/// `key[i] = challenge[i] XOR reply[i + 5]`. Verified on three captured sessions.
 pub fn derive_key(challenge: &[u8], reply: &[u8]) -> Result<[u8; REGION_LEN]> {
     if challenge.len() < REGION_LEN || reply.len() < 5 + REGION_LEN {
         return Err(Error::Protocol("challenge reply too short".into()));
@@ -67,7 +66,6 @@ fn build(plain: &[u8; REGION_LEN], key: &[u8; REGION_LEN], rng: Rng) -> Frame {
     f
 }
 
-/// Erase-page frame for a `$XXXX` line: plaintext `0A hi lo` + 19 filler bytes.
 pub fn erase_page_frame(page: u16, key: &[u8; REGION_LEN], rng: Rng) -> Frame {
     let mut plain = [0u8; REGION_LEN];
     plain[0] = ERASE_MARKER;
@@ -77,7 +75,6 @@ pub fn erase_page_frame(page: u16, key: &[u8; REGION_LEN], rng: Rng) -> Frame {
     build(&plain, key, rng)
 }
 
-/// Data frame for a `:` line: plaintext `3A` + record bytes (length, address, type, data, checksum) + filler.
 pub fn record_frame(rec: &HexRecord, key: &[u8; REGION_LEN], rng: Rng) -> Result<Frame> {
     if rec.raw.len() + 1 > REGION_LEN {
         return Err(Error::Protocol("record too long for one frame".into()));
@@ -92,25 +89,20 @@ pub fn record_frame(rec: &HexRecord, key: &[u8; REGION_LEN], rng: Rng) -> Result
     Ok(build(&plain, key, rng))
 }
 
-/// `04 83 16 00 00 ff 55 aa`: end of update.
 pub fn finish_frame() -> Frame {
     let mut f = [0u8; FRAME_LEN];
     f[..8].copy_from_slice(&[0x04, FINISH, 0x16, 0x00, 0x00, 0xFF, 0x55, 0xAA]);
     f
 }
 
-// ---- reply checks ---------------------------------------------------------------------------------------
-
 pub fn is_enter_reply(r: &[u8]) -> bool {
     r.len() >= 11 && r[0] == REPORT_ID && r[1] == 0x01 && r[4] == ENTER
 }
 
-/// Bootloader version text, e.g. "V0.3".
 pub fn bootloader_version(enter_reply: &[u8]) -> String {
     enter_reply[5..9].iter().map(|&b| b as char).collect()
 }
 
-/// Bootloader id as four hex digits, e.g. "0822" (bytes 9..=10 of the reply).
 pub fn bootloader_id(enter_reply: &[u8]) -> String {
     format!("{:02X}{:02X}", enter_reply[9], enter_reply[10])
 }
@@ -119,7 +111,6 @@ pub fn is_challenge_reply(r: &[u8], challenge: &[u8]) -> bool {
     r.len() >= 5 + REGION_LEN && r[0] == REPORT_ID && r[1] == 0x01 && r[3] == challenge[0] && r[4] == challenge[1]
 }
 
-/// An ack echoes bytes 3, 4 and 6.. of the frame; byte 5 carries the device's answer.
 pub fn is_data_ack(r: &[u8], frame: &[u8]) -> bool {
     r.len() >= FRAME_LEN && r[0] == REPORT_ID && r[1] == 0x01 && r[3] == frame[3] && r[4] == frame[4]
 }

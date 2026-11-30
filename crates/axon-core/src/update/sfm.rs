@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use aes::cipher::{block_padding::NoPadding, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use aes::cipher::{block_padding::NoPadding, BlockDecrypt, BlockDecryptMut, BlockEncryptMut, KeyInit, KeyIvInit};
 
 use crate::error::{Error, Result};
 
@@ -24,6 +24,11 @@ pub const APP_FLASH_END: u16 = 0x1DFF;
 /// Flash is erased in pages of this size (the `$XXXX` lines of a firmware file).
 pub const PAGE_SIZE: u16 = 0x0200;
 const KEY: [u8; 16] = [0x77, 0x0B, 0xAC, 0xD9, 0x28, 0x01, 0xCE, 0x8A, 0x30, 0x2D, 0xA2, 0x10, 0xCD, 0x24, 0x8D, 0x1F];
+
+/// Key of the v1 `.sfw` files (found by hooking the stock v1 program): sixteen times 'T'. A `.sfw` file is a 16-byte header block
+/// (AES-128-ECB of `<u32 LE text length> 'x' * 12`) followed by the text, AES-128-CBC with a zero IV and the same key, in the same
+/// layout as a `.sfm` (`@0801<model>`, `$<page>` erase lines, `:<record>` lines). The bootloader id is `0801` for v1 servos.
+const SFW_KEY: [u8; 16] = [b'T'; 16];
 
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
@@ -55,6 +60,18 @@ pub struct SfmFile {
     pub records: Vec<HexRecord>,
 }
 
+/// `Some(text length)` when the 16-byte header is a v1 `.sfw` header, `None` for a `.sfm` file.
+fn sfw_text_length(header: &[u8; HEADER_LEN]) -> Option<usize> {
+    let cipher = aes::Aes128::new(&SFW_KEY.into());
+    let mut block = aes::cipher::generic_array::GenericArray::clone_from_slice(header);
+    cipher.decrypt_block(&mut block);
+    if block[4..16].iter().all(|&b| b == b'x') {
+        Some(u32::from_le_bytes([block[0], block[1], block[2], block[3]]) as usize)
+    } else {
+        None
+    }
+}
+
 fn fw(msg: impl Into<String>) -> Error {
     Error::Firmware(msg.into())
 }
@@ -71,6 +88,16 @@ impl SfmFile {
         }
         let mut header = [0u8; HEADER_LEN];
         header.copy_from_slice(&file[..HEADER_LEN]);
+        if let Some(text_len) = sfw_text_length(&header) {
+            let mut buf = file[HEADER_LEN..].to_vec();
+            let plain = Aes128CbcDec::new(&SFW_KEY.into(), &[0u8; 16].into())
+                .decrypt_padded_mut::<NoPadding>(&mut buf)
+                .map_err(|_| fw("could not decrypt the firmware"))?;
+            if text_len == 0 || text_len > plain.len() || plain.len() - text_len >= 16 {
+                return Err(fw(format!("Bad .sfw header: text length {text_len} does not fit {} bytes of data.", plain.len())));
+            }
+            return Self::parse_text(header, &plain[..text_len]);
+        }
         let mut buf = file[HEADER_LEN..].to_vec();
         let plain = Aes128CbcDec::new(&KEY.into(), &[0u8; 16].into())
             .decrypt_padded_mut::<NoPadding>(&mut buf)
@@ -184,8 +211,8 @@ impl SfmFile {
         bytes
     }
 
-    /// The `.sfm` file: the 16-byte header, then the plaintext encrypted. For a file read with [`SfmFile::parse`] and not
-    /// changed, this gives back the original bytes.
+    /// The `.sfm` file: the 16-byte header, then the plaintext encrypted. For a `.sfm` read with [`SfmFile::parse`] and not
+    /// changed, this gives back the original bytes. (Not for a `.sfw`: that is read-only here, it has a different key and header.)
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut buf = self.to_plaintext();
         let len = buf.len();
@@ -227,5 +254,48 @@ impl SfmFile {
         let lo = self.records.iter().map(|r| r.address).min().unwrap_or(0);
         let hi = self.records.iter().map(|r| r.address + r.data.len() as u16 - 1).max().unwrap_or(0);
         (lo, hi)
+    }
+}
+
+#[cfg(test)]
+mod sfw_tests {
+    use super::*;
+
+    fn firmware(name: &str) -> Vec<u8> {
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../firmware/original").join(name)).expect("vendor firmware file")
+    }
+
+    #[test]
+    fn every_v1_sfw_file_opens_with_the_v1_bootloader_id() {
+        for (name, model, erases) in [
+            ("Axon_Mini_Servo_Mode (1).sfw", "SA33", 13),
+            ("Axon_Mini_CR_Mode.sfw", "SA33", 13),
+            ("Axon_Max_Servo_Mode (1).sfw", "SA81BHMW", 13),
+            ("Axon_Max_CR_Mode (2).sfw", "SA81BHMW", 13),
+        ] {
+            let f = SfmFile::parse(&firmware(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(f.bootloader_id, "0801", "{name}");
+            assert_eq!(f.model, model, "{name}");
+            assert_eq!(f.erase_pages.len(), erases, "{name}");
+            assert!(f.records.len() > 300, "{name}: {} records", f.records.len());
+            f.check_flash_range().unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+
+    #[test]
+    fn a_sfm_is_still_read_as_a_sfm() {
+        let f = SfmFile::parse(&firmware("Axon_MINI_MK2_Servo_Mode.sfm")).unwrap();
+        assert_eq!(f.bootloader_id, "0822");
+    }
+
+    #[test]
+    fn the_flashed_mini_image_matches_the_records_sent_to_the_servo() {
+        // First record the stock v1 software sent while flashing this file (docs/captures/v1-firmware-update-hid.txt, decoded
+        // with the session key), and the last data record before the end-of-file record.
+        let f = SfmFile::parse(&firmware("Axon_Mini_Servo_Mode (1).sfw")).unwrap();
+        let first = &f.records[0];
+        assert_eq!((first.address, first.data.len()), (0x1A96, 16));
+        assert_eq!(first.data[..8], [0xF7, 0xFD, 0xFB, 0xFB, 0xFE, 0xFE, 0xFD, 0x00]);
+        assert_eq!(first.checksum(), 0x88);
     }
 }

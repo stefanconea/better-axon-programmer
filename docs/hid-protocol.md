@@ -221,10 +221,11 @@ The v1 servo's bootloader speaks **the same protocol as the MK2's**, at **115200
   device stream at bytes 5..26), `04 82 16 <22 bytes>` (13 erase frames for pages 0x0400..0x1C00 step 0x200, then 400 record frames) and
   `04 83 16 ...` (finish). The session key rule `challenge XOR stream` decodes the erase frames (`0A <page hi> <page lo>`) and the records
   (`3A <len> <addr hi> <addr lo> 00 <data> <chk>`). So the existing flasher's frames and sequence should work on a v1 programmer.
-- **The `.sfw` file is not decrypted yet.** The MK2 `.sfm` key (zero IV, 16-byte header skipped) does not open it, not with the header as IV,
-  not with the whole file as ciphertext, and a window search of the stock v1 program's file and of its process memory (18 MB, all offsets)
-  found no 16-byte key that makes the first block start with `@xxxx`. Either the key is not stored contiguously, or the cipher differs.
-  The plaintext of the flashed image can still be rebuilt from the capture (session key above), one model at a time.
+- **The `.sfw` file format** (found by hooking the key setup of the stock v1 program, a native Rijndael implementation): the key is
+  **sixteen times `T` (0x54)**. The file is a 16-byte header block, **AES-128-ECB** of `<u32 LE length of the text> 'x' x 12`, followed by the
+  text, **AES-128-CBC with a zero IV and the same key**, padded to 16 bytes. The text has the `.sfm` layout: `@0801SA33` (bootloader id
+  `0801`, model: `SA33` for Mini, `SA81BHMW` for Max), 13 `$0400`..`$1C00` erase lines, the `:` data records, `:00000001FF`. The decrypted
+  Mini Servo Mode file contains exactly the records recovered from the capture. `SfmFile::parse` in `axon-core` reads both formats.
 - So a home-made programmer needs two speeds for a v1 servo: 9600 baud for the application protocol (3.2c), 115200 baud for the bootloader.
 
 ### 3.2e Talking to a servo with an ESP32-S2 instead of the programmer (read-only experiments)

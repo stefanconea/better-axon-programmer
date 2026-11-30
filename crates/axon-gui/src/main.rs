@@ -402,6 +402,15 @@ impl App {
                         self.log("Programmer joystick took control back.");
                         self.status = "Joystick has control. Tick the box to take it back.".into();
                     }
+                    // The user pressed the joystick and the programmer handed control to the laptop by itself (this
+                    // app sent nothing): unlock position control. Nothing is sent; the slider starts where the output
+                    // is, so the next move does not jump.
+                    if !self.position_enabled && self.servo_present && t.source == ControlSource::Laptop && self.last_source == ControlSource::Joystick {
+                        self.position_enabled = true;
+                        self.pulse = self.live_pulse;
+                        self.log("Programmer joystick handed control to the laptop.");
+                        self.status = "Laptop has control (handed over with the programmer's joystick).".into();
+                    }
                     self.last_source = t.source;
                 }
                 Event::BootloaderChecked { image, source, result } => match result {
@@ -1769,6 +1778,34 @@ mod tests {
         assert_eq!(b.bytes()[0x0C], 0x20);
         assert_eq!(b.bytes()[0x25], 0x91);
         assert_eq!(a.v1.changes(), 0, "after the write the window shows what the servo holds");
+    }
+
+    /// Pressing the programmer's joystick while it has control hands control to the laptop by itself; the window sees
+    /// it in the telemetry and unlocks position control without sending anything. A second press takes it back.
+    #[test]
+    fn a_joystick_press_that_hands_control_to_the_laptop_unlocks_position_control() {
+        let (mut harness, app) = connected_window();
+        let wait = |harness: &mut Harness, want: bool| {
+            for _ in 0..200 {
+                harness.step();
+                if app.borrow().as_ref().is_some_and(|a| a.position_enabled == want) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("position control never became {want}");
+        };
+        assert!(!app.borrow().as_ref().unwrap().position_enabled, "joystick has control at start");
+        app.borrow().as_ref().unwrap().send(Cmd::SimPressJoystick);
+        wait(&mut harness, true);
+        {
+            let guard = app.borrow();
+            let a = guard.as_ref().unwrap();
+            assert!(a.log.iter().any(|l| l.contains("handed control to the laptop")));
+            assert_eq!(a.pulse, 1500.0, "the slider starts at the output, so nothing jumps");
+        }
+        app.borrow().as_ref().unwrap().send(Cmd::SimPressJoystick);
+        wait(&mut harness, false);
     }
 
     /// At the default window width the toolbar must not wrap onto a second row.

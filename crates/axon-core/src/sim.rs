@@ -88,10 +88,17 @@ impl SimulatedDevice {
         &self.block
     }
 
-    /// Simulates pressing the joystick on the programmer: it takes control back.
+    /// Simulates pressing the joystick on the programmer. Like the real one (seen by the user on hardware), a press
+    /// toggles who drives the servo: from the laptop it takes control back; from the joystick it hands control to the
+    /// laptop by itself (no command from the software), output at 1500 us.
     pub fn press_joystick(&mut self) {
-        self.source = ControlSource::Joystick;
         self.auto_level = 0;
+        if self.source == ControlSource::Laptop {
+            self.source = ControlSource::Joystick;
+        } else {
+            self.source = ControlSource::Laptop;
+            self.current_pulse = pulse::NEUTRAL_US;
+        }
     }
 
     fn reply_header() -> [u8; FRAME_LEN] {

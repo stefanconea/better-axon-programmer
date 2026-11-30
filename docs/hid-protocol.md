@@ -143,10 +143,13 @@ Seen (all checksums verified):
 |---|---|---|
 | identity (HID `04 8a 00 00 04`) | `FF FF 01 04 8A 00 04 6C` | `FF FF 01 06 00 34 11 22 08 89` (status 00, data `34 11 22 08`; the HID reply is `04 01 22 22 8a 34 11 22 08`) |
 | read settings (HID `04 cd 00 00 3b`) | `FF FF 01 04 CD 00 3B F2` | `FF FF 01 3D 00 <59 bytes> <chk>` (len 0x3D = status + 59 + checksum) |
+| write settings (HID `04 cb 00 00 2c <44 bytes>`) | `FF FF 01 2F CB 00 <44 bytes> <chk>` (len 0x2F = cmd + P1 + 44 + checksum; **no count byte**, the length says it) | **none seen**: no frame follows (the HID echo is made by the programmer) |
 
 Timing: the reply starts 3 to 5 ms after the end of the request; identity polls are about 1.24 s apart (our app's pace).
-Not seen yet (nothing was written during the capture): the write (`0xCB`) frame on the wire, the `0x5A` frame, and what
-the programmer sends to enter the bootloader.
+The write was captured with `axon-cli set` on a real MK2 servo (`docs/captures/servo-wire-write.txt`; Damping 120 -> 121
+and back; checksums `B9` and `BA`). It starts 130 ms after the read it follows (the CLI's own read-then-write, through USB),
+and the next read, 330 ms later, already returns the new value. The HID layer's P2 (the byte count, `2C`) is dropped on
+the wire. Not seen yet: the `0x5A` frame, and what the programmer sends to enter the bootloader for a firmware update.
 
 ### 3.3 Start-up handshake
 

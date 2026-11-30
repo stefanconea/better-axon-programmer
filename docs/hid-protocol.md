@@ -50,8 +50,12 @@ the poll, so a client must match on the reply header and discard the rest.
 | `0xCB` | `04 cb 00 00 2c <44 bytes>` | write config block. `P1` start offset, count = frame length - 3, **clamped to 0x2C (44)**; `P1 + count` must be <= 0x2C. Reply echoes the written bytes | **firmware confirmed** (`0x0A4A`) |
 | `0xAB` | `04 ab 00 00 00 <hi> <lo>` | **set servo position**: pulse width in microseconds, big-endian. Reply `04 01 00 ff 00 <hi> <lo>` (echo). See section 3.1 | capture (stock program, presets and slider) |
 | `0xAC` | `04 ac 00 0b b8 05 dc 09 c4 01 f4 05 dc 0b b8` | **take control from the programmer joystick** (laptop control). Output starts at 1500 us. `0xAB` positions only move the servo after this. Looks like six 16-bit values 3000, 1500, 2500, 500, 1500, 3000 us; the meaning of the order is a guess. Reply echoes the payload | **verified on hardware**: the app's position control works after sending it |
+| `0xA9` | `04 a9 81 <period hi lo>` (Auto Level 1..8) / `04 a9 00 00 00` (Manual) | **automatic sweep, the stock Mode dropdown** (`cbPPMAutoOrManual`). Auto Level n sends the period 5000, 4000, 3000, 2000, 1000, 600, 300, 100 for n = 1..8 (smaller = faster; unit unconfirmed); Manual ends the sweep. The stock handler sends it only while the Type is NORMAL and the program is connected, then waits up to 10 ms for a reply and ignores a timeout. Read from the stock program's decompiled code and **captured from the stock program on real hardware** (`0xAC` take-control first, then `04 a9 81 13 88` for Level 1, `04 a9 81 00 64` for Level 8, `04 a9 00 00 00` for Manual; reply `04 01 00 00 a9 ...` each time). Confirmed by the user in the stock window (Auto Level is the sweep speed, Manual ends it). **Not yet sent to hardware** by this app |
+| `0xAD` | `04 ad 0f 32 64 96 <upper hi lo> <centre hi lo> <lower hi lo>` | the stock "Test" toggle's frame (decompiled array `4, 173, 15, 50, 100, 150, upper, centre, lower`; byte 2 really is `0f`; pulses from the signal type table, 1650 / 1500 / 1350 us for NORMAL). The stock program stops its identity poll timer, waits up to 400 ms for a reply, then watches status byte 24 (1 = running) and un-toggles by itself when it drops. It sends no cancel. Probably the "Signal Test" panel rather than the sweep (that is `0xA9`). **Not implemented, never sent** |
 | `0xAA` | `04 aa 00 02` | mode switch (probably the Pulse source button, USB vs Joystick). Reply `04 01 00 00 aa` | capture only, trigger not confirmed |
 | `0x5A` | not sent by the stock program in our captures | **hidden**, see section 6 | firmware only, **never sent** |
+
+Capture note (sweep session): in a 300 s stock-program capture there were 55 identity polls and 4172 status polls, and the identity polls stop once the stock program takes control (`0xAC`); this app does the same because identity requests reach the servo over the signal wire and made the automatic sweep stutter. (Inferred from counts, not from timestamps.)
 
 Sequence seen: `91`, `b0`, then repeated `af` polls. When a servo appears the program sends `8a`
 then `cd`. The Read button sends `8a`, `cd`. The Write button sends `cd` (a read first), then `cb`,
@@ -170,9 +174,61 @@ So SANWA SR and FUTABA UR look the same in 0x15 and differ only in 0x13. The sto
 SANWA or FUTABA UR is chosen, which is why un-toggling FUTABA UR in our sweep did not restore it. The Lose-signal
 dropdown is the control labelled "Lose PPM" in the sweeps.
 
-Not found in the block (no change when toggled): Type, Mode, Slow Return, Stepping, ProPTL slider.
-The Type and Mode dropdowns may not have been driven correctly, so treat those as untested, not
-absent. Still unmapped: signal range min/max, refresh rate, L/R limits, neutral.
+### 5.1 The remaining stock-window controls, read from its code
+
+Most of the controls that did not change the block in our sweeps are **not servo settings at all**:
+
+| stock control | what it really is |
+|---|---|
+| Type dropdown (`cbPPMType`) | the **programmer's own output signal type**: picks a row of the table below. Sets the min / max / preset pulse buttons and the "Refresh rate" / "Freq" labels. It writes nothing to the servo |
+| Mode dropdown (`cbPPMAutoOrManual`) | Manual, or Auto Level 1..8: starts / ends the programmer's automatic sweep and sets its speed, command 0xA9 above |
+| "Test" toggle (`togLowReturn`; there is no "Slow Return" setting) | sends command 0xAD above (not the sweep; purpose unconfirmed) |
+| Stepping + / - (`cbStepingAdd/Sub`, label "2us") | client side only: moves the output pulse by the step, like a mouse nudge |
+| Refresh rate / Freq / Min ppm / Max ppm labels | display only, from the type table |
+| ProPTL (`tbProPTL`) | reads and writes byte 0x10, the same byte as Over Load L1 time; legacy or hidden control, nothing new |
+
+Signal type table of the stock program (period in us, centre, max, min, and the preset buttons; the last two numbers are the
+upper / lower pulses sent in command 0xAD). Note the fast radio systems use **much smaller pulse values than 500..2500 us**:
+
+| name | period | refresh | min | centre | max | presets | 0xAD upper / lower |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 20000 (20 ms) | 50 Hz | 500 | 1500 | 2500 | 900, 2100 | 1650 / 1350 |
+| SANWA_SHR | 2600 | 384 Hz | 900 | 1500 | 2100 | 1000, 2000 | 1650 / 1350 |
+| SANWA_SSR | 2600 | 384 Hz | 45 | 300 | 555 | 105, 500 | 450 / 150 |
+| SANWA_SUR | 1300 | 769 Hz | 45 | 300 | 555 | 105, 500 | 450 / 150 |
+| SANWA_SXR | 650 | 1538 Hz | 45 | 300 | 555 | 105, 500 | 450 / 150 |
+| FUTABA_SR | 1200 | 833 Hz | 446 | 760 | 1076 | 500, 1000 | 910 / 610 |
+| FUTABA_UR | 600 | 1666 Hz | 40 | 200 | 360 | 80, 300 | 350 / 50 |
+| FS_SFR | 1000 | 1000 Hz | 200 | 500 | 800 | 300, 700 | 650 / 350 |
+| FS_SR | 1300 | 769 Hz | 450 | 752 | 1052 | 500, 1000 | 902 / 602 |
+| POT | 3000 | 333 Hz | 1000 | 1500 | 2000 | 1000, 2000 | 1650 / 1350 |
+
+(`FS_` is probably Futaba/Sanwa. The stock window shows only the first 9 rows in the Type dropdown.)
+
+**Two more real settings, behind a licence check.** The stock program has a second small window, internally named
+`customsuper`, with two sliders:
+
+| slider | address | notes |
+|---|---|---|
+| MinPower | 0x08 | raw byte 0..255, no scaling formula (unlike e.g. Over Load percent, which divides by 255) |
+| SysAmp | 0x01 | same: raw byte 0..255, no scaling formula |
+
+Holding Shift while clicking Read does **not** open this window by itself: on its own it only prints `SN:<base64>` to the
+log, which is a machine ID built from two hardware serials (decodes to text of the form `<cpu id>-<disk id>`). The window
+only opens if a `license.dat` file next to the exe holds the MD5 hash of `<cpu id>-<disk id>-ABCYGDKTY` (the code's
+"normal" token; its "super" token is a dead end that just prints the word "super" to the log and does nothing else).
+This is a vendor-only unlock, so **we leave the lock itself alone** and never write these two bytes: their ranges and
+electrical meaning are unknown, and the vendor chose to restrict them. The app keeps whatever values the servo holds,
+because it only writes fields the user changed.
+
+**If the window is ever opened** (for inspection only): the OK button only hides the window; nothing is sent at that
+point. But these two bytes are *always* part of what the stock program's main Write button sends, whether or not this
+window was ever opened — it just holds whatever was last read from the servo until a slider is dragged. So opening the
+window and only looking is safe; dragging a slider and then pressing the main Write button is not, since it would send
+an unknown value to the servo. Treat these two fields exactly like the fully unknown bytes below: read-only, never set.
+
+**Bytes the stock program only passes through** (read into its structure and written back unchanged, no control edits them):
+0x04..0x06, 0x0C, 0x14, 0x16, 0x19..0x1A, 0x1C..0x20. The stock write sends the whole structure back, so these keep their values.
 
 ## 6. Hidden and noteworthy behaviour (firmware)
 

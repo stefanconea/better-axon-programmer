@@ -83,6 +83,8 @@ struct App {
 
     // position control (moves the servo; off until the user ticks the box)
     position_enabled: bool,
+    /// Mode dropdown: 0 = Manual, 1..=8 = Auto Level (automatic sweep).
+    mode: u8,
     pulse: f32,
     live_pulse: f32,
     control_text: String,
@@ -119,6 +121,7 @@ impl App {
             base: None,
             gauge: GaugeState::default(),
             position_enabled: false,
+            mode: 0,
             pulse: pulse::NEUTRAL_US as f32,
             live_pulse: pulse::NEUTRAL_US as f32,
             control_text: "-".into(),
@@ -149,6 +152,7 @@ impl App {
         self.base = None;
         self.servo_present = false;
         self.position_enabled = false;
+        self.mode = 0;
         self.model = "-".into();
         self.firmware = "-".into();
         self.serial = "-".into();
@@ -634,6 +638,26 @@ impl eframe::App for App {
                                         self.pulse = p as f32;
                                         self.send(Cmd::SetPulse(p as i32));
                                     }
+                                }
+                            });
+                        });
+                        // Mode (0xA9): Manual, or Auto Level 1..8 = the programmer sweeps the servo by itself.
+                        ui.add_enabled_ui(self.position_enabled, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Mode");
+                                let text = if self.mode == 0 { "Manual".to_string() } else { format!("Auto Level {}", self.mode) };
+                                let before = self.mode;
+                                egui::ComboBox::from_id_salt("mode").selected_text(text).show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.mode, 0, "Manual");
+                                    for l in 1..=8u8 {
+                                        ui.selectable_value(&mut self.mode, l, format!("Auto Level {l}"));
+                                    }
+                                });
+                                if self.mode != before {
+                                    self.send(Cmd::SetMode(self.mode));
+                                }
+                                if self.mode != 0 {
+                                    ui.colored_label(egui::Color32::from_rgb(200, 40, 40), "sweeping - this MOVES the servo");
                                 }
                             });
                         });

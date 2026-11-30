@@ -21,6 +21,13 @@ pub mod cmd {
     pub const SET_PULSE: u8 = 0xAB;
     /// Pulse setup / "take control". With its first two values zero it is the "pulse off" step before an update.
     pub const PULSE_SETUP: u8 = 0xAC;
+    /// Automatic sweep: the stock window's Mode dropdown (Manual / Auto Level 1..8). Read from the stock program's
+    /// code, confirmed by the user watching the stock window (Auto Level = sweep speed, Manual ends it) and captured
+    /// from the stock program on real hardware. Not yet sent by this app.
+    pub const AUTO_SWEEP: u8 = 0xA9;
+    /// The stock window's "Test" toggle: sends the signal type's upper / centre / lower pulses and then watches status
+    /// byte 24. Its purpose is NOT the sweep (that is `AUTO_SWEEP`); not implemented, see docs/hid-protocol.md.
+    pub const SWEEP_TEST: u8 = 0xAD;
     pub const TELEMETRY: u8 = 0xAF;
     /// Hidden firmware instruction, never sent by the stock program. NOT implemented on purpose: it loads 44 bytes
     /// from flash 0x1F90 over the settings and saves, which may wipe them.
@@ -81,6 +88,11 @@ pub fn is_pulse_setup_reply(r: &[u8]) -> bool {
         && r[4] == 0xB8
         && r[5] == 0x05
         && r[6] == 0xDC
+}
+
+/// Reply to the Mode frame (`AUTO_SWEEP`): `04 01 00 00 a9 ...`, captured from the stock program on real hardware.
+pub fn is_auto_mode_reply(r: &[u8]) -> bool {
+    r.len() >= 5 && r[0] == REPORT_ID && r[1] == 0x01 && r[4] == cmd::AUTO_SWEEP
 }
 
 /// Reply to HELLO: `04 01 00 00 00 22 ...`.

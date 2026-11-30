@@ -258,3 +258,26 @@ fn the_simulator_reports_a_realistic_voltage_and_a_load_that_grows_with_movement
     let moving = c.read_telemetry().unwrap().unwrap();
     assert!(moving.current_a > idle.current_a);
 }
+
+// ---- Mode dropdown / automatic sweep (0xA9): read from the stock program, not yet confirmed on hardware ----------
+
+#[test]
+fn auto_mode_frames_match_the_stock_handler() {
+    use axon_core::pulse::auto_mode_frame;
+    assert_eq!(&auto_mode_frame(0)[..5], &[0x04, 0xA9, 0x00, 0x00, 0x00]);
+    assert_eq!(&auto_mode_frame(1)[..5], &[0x04, 0xA9, 0x81, 0x13, 0x88]); // 5000
+    assert_eq!(&auto_mode_frame(6)[..5], &[0x04, 0xA9, 0x81, 0x02, 0x58]); // 600
+    assert_eq!(&auto_mode_frame(8)[..5], &[0x04, 0xA9, 0x81, 0x00, 0x64]); // 100
+    assert_eq!(auto_mode_frame(9), auto_mode_frame(8));
+    assert!(auto_mode_frame(3)[5..].iter().all(|&b| b == 0));
+}
+
+#[test]
+fn auto_mode_sweeps_in_the_simulator_and_manual_ends_it() {
+    let mut c = Client::new(SimulatedDevice::new());
+    c.take_control().unwrap();
+    c.set_auto_mode(4).unwrap();
+    assert_eq!(c.link.auto_level, 4);
+    c.set_auto_mode(0).unwrap();
+    assert_eq!(c.link.auto_level, 0);
+}

@@ -24,6 +24,8 @@ pub enum Cmd {
     Write(ConfigBlock),
     TakeControl,
     SetPulse(i32),
+    /// Mode dropdown: 0 = Manual, 1..=8 = Auto Level (the programmer sweeps the servo).
+    SetMode(u8),
     Flash { image: Box<SfmFile>, recover: bool },
     SimServoPlugged(bool),
     SimPressJoystick,
@@ -52,7 +54,7 @@ pub fn spawn(ctx: eframe::egui::Context) -> WorkerHandle {
     let (ev_tx, ev_rx) = mpsc::channel::<Event>();
     std::thread::Builder::new()
         .name("axon-worker".into())
-        .spawn(move || Worker { cmd_rx, ev_tx, ctx, client: None, servo_present: false, misses: 0 }.run())
+        .spawn(move || Worker { cmd_rx, ev_tx, ctx, client: None, servo_present: false, misses: 0, laptop_control: false }.run())
         .expect("spawn worker");
     WorkerHandle { tx: cmd_tx, rx: ev_rx }
 }
@@ -64,6 +66,10 @@ struct Worker {
     client: Option<Client<Box<dyn ProgrammerLink>>>,
     servo_present: bool,
     misses: u32,
+    /// The laptop drives the servo signal (telemetry source). Identity requests are relayed to the servo over the
+    /// same signal wire and interrupt the generated pulses (the automatic sweep stuttered), and the stock program
+    /// made no identity request at all after taking control in our capture, so none are sent meanwhile.
+    laptop_control: bool,
 }
 
 const TELEMETRY_EVERY: Duration = Duration::from_millis(120);
@@ -109,7 +115,10 @@ impl Worker {
             if now >= next_telemetry {
                 next_telemetry = now + TELEMETRY_EVERY;
                 match self.client.as_mut().unwrap().read_telemetry() {
-                    Ok(Some(t)) => self.send(Event::Telemetry(t)),
+                    Ok(Some(t)) => {
+                        self.laptop_control = t.source == axon_core::telemetry::ControlSource::Laptop;
+                        self.send(Event::Telemetry(t));
+                    }
                     Ok(None) => {}
                     Err(e) => {
                         self.lost(format!("Programmer lost: {e}"));
@@ -117,7 +126,9 @@ impl Worker {
                     }
                 }
             }
-            if now >= next_identity {
+            if now >= next_identity && self.laptop_control {
+                next_identity = now + IDENTITY_WITH_SERVO; // keep the pulse generator undisturbed while we drive the servo
+            } else if now >= next_identity {
                 match self.client.as_mut().unwrap().try_read_identity() {
                     Ok(Some(_)) => {
                         self.misses = 0;
@@ -209,6 +220,15 @@ impl Worker {
                     match c.set_pulse(us) {
                         Ok(v) => self.send(Event::Status(format!("Position: {v} us"))),
                         Err(e) => self.send(Event::Status(format!("Position failed: {e}"))),
+                    }
+                }
+            }
+            Cmd::SetMode(level) => {
+                if let Some(c) = self.client.as_mut() {
+                    match c.set_auto_mode(level) {
+                        Ok(()) if level == 0 => self.log("Mode: Manual."),
+                        Ok(()) => self.log(format!("Mode: Auto Level {level} (the programmer sweeps the servo).")),
+                        Err(e) => self.send(Event::Status(format!("Mode change failed: {e}"))),
                     }
                 }
             }

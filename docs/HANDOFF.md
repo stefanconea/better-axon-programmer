@@ -1,0 +1,156 @@
+# Handoff notes for a new Claude Code session
+
+Read this first, then `docs/hid-protocol.md` (full protocol spec) and `docs/app.md` (build/run/checklist) as needed.
+This file is a snapshot of project state and working agreements, not a spec — if code and this file disagree, trust
+the code and fix this file.
+
+## What this project is
+
+A pure-Rust, cross-platform replacement for the stock Windows-only "Axon Software MK2" (`Axon_Software_MK2_v1.1.2.exe`,
+kept in the repo root for reference/testing) — the USB programmer tool for AGF "MAX MK2" servos. Cargo workspace in
+`crates/`: `axon-core` (protocol, settings, telemetry, firmware update, simulated device), `axon-hid` (hidapi link),
+`axon-cli`, `axon-gui` (egui). Everything is on `main`. Two people work in this repo: the user (owner) and Andrei Banu
+(firmware reverse engineering, `startup-jingle` work). Must stay portable — only Windows has real USB hardware tested
+so far; GitHub Actions CI (`.github/workflows/ci.yml`) builds and runs the test suite (simulator only) on Windows,
+Linux and macOS on every push.
+
+## Hard safety rules (ask before doing any of these)
+
+- **The user's priority is always: restore a broken servo first**, before any feature work, if one is ever dead/unresponsive.
+- The user tests on **real hardware**: a MAX MK2 servo + USB programmer. Before sending anything that writes or moves
+  the servo, ask first, and take a read-only backup of the config block (`dump`/`info` in axon-cli, or Read in the GUI)
+  before any write test.
+- **Never poll the servo identity (`0x8A`) faster than the stock program** (about once per 1.2 s with a servo present).
+  Faster polling is suspected to hang the servo firmware (it has endless-loop error paths in some states). Never poll
+  during a flash.
+- **Every `0xCB` write erases and reprograms a flash page** on the servo. Flash endurance is limited — never write on
+  every UI tick, only on explicit user action, and only write fields the user actually changed (`EditableSettings::apply`
+  diffs against a baseline so untouched fields keep their exact original bytes — this matters because re-deriving a
+  display value and writing it back can change a byte even when nothing was touched, e.g. Over Load percent).
+- **Firmware update needs the "pulse-off" frame (`04 AC 00 00...`) before `0x80`.** A servo that stops answering can
+  usually be recovered by flashing through the programmer (GUI's "Recover..." button), because the programmer drives
+  the servo into its bootloader regardless of firmware state.
+- **Flash guard**: a firmware update may only touch flash `0x0400..0x1DFF` (`SfmFile::check_flash_range` in
+  `crates/axon-core/src/update/mod.rs`) — never erase/write the bootloader region. Checked on load and again before
+  any frame is sent.
+- **Never send `0x5A`** (`cmd::RESTORE_DEFAULTS_UNKNOWN` in `frame.rs`) — it's the stock "Default" button's command,
+  reads 44 bytes from code flash `0x1F90..0x1FBB` (outside the shipped firmware image) into the config area. If that
+  flash region is erased on a given unit this would write `0xFF` garbage over the whole config. Documented, not
+  implemented, on purpose.
+- **Never write the hidden MinPower (0x08) / SysAmp (0x01) bytes** — real settings, vendor-gated behind a licence
+  check in the stock exe, unknown ranges/electrical meaning. Treated as always read-only; see §5.1 near the end of
+  `docs/hid-protocol.md`. (There's a `license.dat` unlock the user and I worked out for *inspecting* the stock
+  window only — never commit that file, it's tied to the user's machine ID, and we only ever look, never drag the
+  sliders before a stock-program Write.)
+- No co-author line in commits beyond what the system attribution reminder adds. The assistant cannot push to `main`
+  (permission system blocks it) — push a branch and ask the user to run `git push origin <branch>:main` themselves.
+- Windows quirks: the PC can lock itself during long automation; the stock exe sometimes freezes when Frida-hooked.
+  Ask the user to unlock/keep the PC awake rather than assuming a hang is code-side.
+
+## How the stock exe gets read
+
+The stock exe is **heavily obfuscated** (Dotfuscator: control-flow flattening into `switch`/`goto` state machines,
+single-Unicode-codepoint identifiers, encrypted string literals). Decompiled once with `ilspycmd` into a scratchpad
+directory (not in the repo — it's a *session* scratchpad, regenerate if needed: `ilspycmd -p -o <outdir>
+Axon_Software_MK2_v1.1.2.exe`, needs .NET SDK). Key facts for reading it again:
+
+- The string decryptor is `internal static string b(string, int)`, defined inside the file matching codepoint
+  **U+1700** (`<1700>.cs` after ilspy's filename mangling) — which is *also* a custom UserControl/slider class in the
+  same file (Dotfuscator merged unrelated small types alphabetically). Algorithm: key `= 1443812416 + a_` where `a_`
+  is a per-method local (`int a_ = N;` near the top of whichever method calls `global::<that class>.b(...)`); then for
+  each UTF-16 char, swap two XOR'd bytes. A working Python port of this was used throughout the session — re-derive it
+  from the decompiled `b()` method if the scratchpad is gone, it's about 20 lines.
+- Control names/labels come from `.Name = S['...']` / `.Text = S['...']` assignments in `InitializeComponent` once
+  strings are decrypted — that's how every control (`cbSoftStart`, `spinLeftRange`, `togLowReturn`, etc.) got mapped
+  to its byte/bit in the config block.
+- The main logic lives in a file the session called `c.cs` (the main form). Settings are collected into a `structure`
+  of type `ᜁ` (59-ish byte struct matching `ConfigBlock`) right before a `0xCB` write; reading that collection routine
+  field-by-field is how every byte/bit mapping in `docs/hid-protocol.md` was derived — never guessed, always read from
+  code and then cross-checked against a real sweep (change one control, diff the written block).
+- Shift+Read opens a hidden licence-gated dialog (class `a` in the decompiled source) — see the MinPower/SysAmp note
+  above and §5.1 of the protocol doc for the full story (including that the "super" licence token is a dead end that
+  just logs a word, "normal" is what actually opens it).
+
+## Where things stand (feature parity with the stock app)
+
+Implemented in `axon-gui`: Connect/Disconnect/Simulator, Read/Write, Open/Save settings files (`.axoncfg`), Flash
+servo.../Recover..., position control (joystick takeover + the 5 stock presets 500/900/1500/2100/2500 us), live
+telemetry (output pulse, control source, voltage, current, power, peaks + ammeter gauge), travel gauge (left/right
+range + centre, redrawn nicer than the stock one), Sensitivity, Damping, PWM power, Inversion, Soft Start (1–11,
+decoded encoding: 1–10 stored as-is, 11 as `0xFF`), special signal type (Standard/FUTABA SR/SANWA SR/FUTABA UR — red
+toggle buttons, not a dropdown, per explicit user request), on-signal-loss behaviour (Release/Keep Position/Go
+Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
+
+**Not yet implemented, each independently addable:**
+- **Test sweep button** (`togLowReturn` in the stock app; command `0xAD`) — **the task in progress when this file was
+  written.** Fully documented in `docs/hid-protocol.md` §5 command table and §5.1: frame is
+  `04 AD 0F 32 64 96 <upper hi lo> <center hi lo> <lower hi lo>`, where upper/center/lower come from the chosen signal
+  type's row in the table in §5.1 (NORMAL = 1650/1500/1350 us). While it runs, status reply byte 24 is 1. **This
+  command has never been sent to real hardware** — it was only read from the stock program's decompiled click
+  handler. Treat the first real-hardware test as a careful, ask-first step like any other new write-capable command;
+  the existing pattern in `crates/axon-core/src/link.rs` / `pulse.rs` (`take_control`, `set_pulse`, `setup_frame`) is
+  the template to follow — add a `cmd::SWEEP_TEST` (or similar) constant in `frame.rs`, a frame builder (probably in
+  `pulse.rs` next to the other pulse frames, or a new small module), a `Client` method, wiring in `worker.rs`
+  (`Cmd` enum) and a button in `main.rs` next to the existing position-control group. Needs a stop/toggle-off path too
+  — check whether the stock program sends anything to cancel the sweep or whether it's time-limited; that wasn't
+  traced yet.
+- **Mode dropdown** (Manual / Auto Level 1–8) — only matters once the Test button exists; controls sweep speed.
+- **Type dropdown** — the *programmer's own* output signal timing (table in §5.1), not a servo setting; changes what
+  pulse range position control should use. Not wired up; app currently always behaves like "NORMAL" (500–2500 us).
+- **Stepping +/− buttons** — client-side pulse nudge, cosmetic.
+- **Pulse-source toggle (`0xAA`)** — trigger not fully confirmed in captures.
+- **UPF button** — not traced yet, unknown what it sends.
+- Intentionally not planned: `0x5A` default-reset, MinPower/SysAmp sliders, ProPTL slider (duplicate of Over Load L1
+  time byte).
+
+## Code map (axon-core)
+
+- `frame.rs` — frame build/parse, `cmd` module with all known command bytes + doc comments on what's confirmed vs
+  guessed.
+- `pulse.rs` — position-control constants/frames (`PRESETS`, `setup_frame`, `pulse_off_frame`).
+- `link.rs` — `ProgrammerLink` trait (`exchange`, real HID impl in `axon-hid`, simulated impl in `sim.rs`) and
+  `Client<L>` (the actual protocol: `handshake`, `read_identity`, `read_block`, `write_block`, `read_telemetry`,
+  `take_control`, `set_pulse`). **This is the right place to add a new `Client` method for the sweep test.**
+  `as_simulated()` lets the GUI reach into `SimulatedDevice` for the "unplug servo" / "press joystick" test controls.
+- `config.rs` — `ConfigBlock` (59-byte settings block), byte/bit accessors (`damping`, `sensitivity`,
+  `pwm_power_percent`, `soft_start_level/set_soft_start_level`, `signal_type/set_signal_type`,
+  `lose_signal/set_lose_signal`, `startup_beep/set_startup_beep`, `left_range`/`right_range`, signed `neutral`,
+  `over_load_percent/seconds`), `Sensitivity`/`SignalType`/`LoseSignal` enums.
+- `settings.rs` — `EditableSettings` (plain-number mirror of the block for the UI) + `apply(&self, block, baseline)`:
+  **only writes fields that differ from baseline**, this is the "don't rewrite untouched bytes" rule in code.
+- `settings_file.rs` — `.axoncfg` text format (Open/Save settings files).
+- `telemetry.rs` — `Telemetry` struct (output pulse, control source, voltage, current, power_good), formulas decoded
+  from the stock exe's own poll handler, `PeakTracker`.
+- `sim.rs` — `SimulatedDevice` (implements `ProgrammerLink`), `REAL_MAXMK2_HEX` (a captured real block used across
+  tests), bootloader simulation (requires pulse-off first, matching real firmware behaviour).
+- `update/{sfm.rs, frames.rs, flasher.rs, mod.rs}` — `.sfm` firmware file parsing (AES-128-CBC), flash guard
+  constants (`APP_FLASH_START`/`APP_FLASH_END`/`PAGE_SIZE`), `Flasher` (guard check → pulse-off → enter bootloader →
+  challenge/key → erase → write records with retries → finish).
+- `tests/{config,protocol,settings,update}.rs` — capture-verified tests (byte-for-byte frame reproduction against
+  `docs/captures/firmware-update-servo-mode.txt`), guard tests, settings round-trip tests. Run `cargo test --workspace`
+  (note: PowerShell on this machine may not have `cargo` on PATH by default — `$env:Path += ";$env:USERPROFILE\.cargo\bin"`
+  first, or just use the Bash tool where it's already on PATH).
+
+## axon-gui structure
+
+- `main.rs` — the `App` struct, egui layout: top bar, settings panel, travel gauge, current-indication panel,
+  position-control group, log. `Cmd` enum (sent to the worker thread) and results channel.
+- `worker.rs` — background thread owning the `Client<L>`; polls telemetry every 120 ms and identity every 1.2 s
+  (250 ms if no servo present yet) — **this cadence is the hard safety rule above, don't make it faster**; pauses
+  polling during a flash.
+- `gauge.rs` — the custom travel/position gauge widget (drag handles + L/Center/R buttons), "the original gauge but
+  better" per an early user request, made smaller and the firmware buttons moved to the top bar per a later request.
+
+## Session conventions worth keeping
+
+- When something is decoded from the stock exe's code (not guessed, not just "looks right from a sweep"), say so
+  explicitly in docs and comments — distinguish "read from code" vs "observed in a sweep" vs "captured on the wire,
+  trigger unconfirmed." The protocol doc's command table already marks each row this way.
+- Prefer reading the stock exe's own logic over guessing when a setting's meaning is unclear — it has repeatedly
+  turned out that a control assumed absent from the block (Type, Mode, Slow Return, Stepping, ProPTL) was actually
+  controlling something else entirely (programmer-side timing, not a servo byte) rather than genuinely missing.
+- The user prefers the "special" / non-default flag values (signal type, startup beep) to render as **red toggle
+  buttons**, not neutral dropdowns — a deliberate UI choice already applied to Special Signal and Startup Beep;
+  apply the same treatment to any future "usually off, dangerous/unusual when on" setting.
+- `git` is reachable from the Bash tool on this machine; it is **not** on PATH in the default PowerShell session here
+  (add `$env:Path += ";$env:USERPROFILE\.cargo\bin"` for `cargo`, use Bash directly for `git`).

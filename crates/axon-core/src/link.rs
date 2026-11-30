@@ -127,6 +127,15 @@ impl<L: ProgrammerLink> Client<L> {
         Ok(())
     }
 
+    /// Mode dropdown of the stock window: 0 = Manual (ends the sweep), 1..=8 = Auto Level, the programmer sweeps the
+    /// servo by itself, faster at higher levels. The servo physically moves. The stock program sends this after taking
+    /// control (`take_control`), and the programmer answers `04 01 00 00 a9`. Frames captured from the stock program;
+    /// not yet sent to real hardware by this app.
+    pub fn set_auto_mode(&mut self, level: u8) -> Result<()> {
+        self.link.exchange(&pulse::auto_mode_frame(level), &frame::is_auto_mode_reply, T_SHORT)?;
+        Ok(())
+    }
+
     /// Moves the servo: sends a pulse width, clamped to 500..=2500 us. Takes control first when the joystick has it.
     /// Returns the value actually sent. The servo physically moves.
     pub fn set_pulse(&mut self, microseconds: i32) -> Result<u16> {

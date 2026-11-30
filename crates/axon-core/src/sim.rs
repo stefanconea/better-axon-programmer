@@ -30,6 +30,9 @@ pub struct SimulatedDevice {
     pub load_adc: u16,
     /// Number of settings writes (each is a flash erase/program cycle on a real servo).
     pub write_count: u32,
+    /// Auto Level of the (simulated) sweep, 0 = Manual.
+    pub auto_level: u8,
+    sweep_started: std::time::Instant,
 
     // ---- bootloader side ----
     pub bootloader_version: String,
@@ -66,6 +69,8 @@ impl SimulatedDevice {
             current_pulse: pulse::NEUTRAL_US,
             load_adc: 40,
             write_count: 0,
+            auto_level: 0,
+            sweep_started: std::time::Instant::now(),
             bootloader_version: "V0.3".into(),
             bootloader_id: "0822".into(),
             pulse_off: false,
@@ -86,6 +91,7 @@ impl SimulatedDevice {
     /// Simulates pressing the joystick on the programmer: it takes control back.
     pub fn press_joystick(&mut self) {
         self.source = ControlSource::Joystick;
+        self.auto_level = 0;
     }
 
     fn reply_header() -> [u8; FRAME_LEN] {
@@ -136,7 +142,13 @@ impl SimulatedDevice {
             }
             cmd::TELEMETRY => {
                 r[4] = cmd::TELEMETRY;
-                let pulse = if self.source == ControlSource::Joystick {
+                let pulse = if self.auto_level > 0 {
+                    // triangle wave between 1000 and 2000 us; higher levels run faster (the real range is unknown)
+                    let period = 8.0 / self.auto_level as f32;
+                    let phase = (self.sweep_started.elapsed().as_secs_f32() / period).fract();
+                    let tri = if phase < 0.5 { phase * 4.0 - 1.0 } else { 3.0 - phase * 4.0 };
+                    (1500.0 + tri * 500.0) as u16
+                } else if self.source == ControlSource::Joystick {
                     (1515i32 + rand::thread_rng().gen_range(-3..=3)) as u16
                 } else {
                     self.current_pulse
@@ -154,6 +166,17 @@ impl SimulatedDevice {
                 };
                 r[16] = 3;
             }
+            cmd::AUTO_SWEEP => {
+                r[4] = cmd::AUTO_SWEEP;
+                let level = if f[2] == 0x81 {
+                    let period = u16::from_be_bytes([f[3], f[4]]);
+                    pulse::AUTO_PERIODS.iter().position(|&p| p == period).map_or(0, |i| i as u8 + 1)
+                } else {
+                    0
+                };
+                self.auto_level = level;
+                self.sweep_started = std::time::Instant::now();
+            }
             cmd::SET_PULSE => {
                 let v = u16::from_be_bytes([f[5], f[6]]);
                 if self.source == ControlSource::Laptop {
@@ -167,6 +190,7 @@ impl SimulatedDevice {
                     self.pulse_off = true; // first two values zero: "pulse off", frees the signal wire
                 } else {
                     self.pulse_off = false;
+                    self.auto_level = 0;
                     self.source = ControlSource::Laptop;
                     self.current_pulse = pulse::NEUTRAL_US;
                 }

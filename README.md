@@ -102,6 +102,8 @@ The front-end now exists: a pure-Rust workspace (`crates/`) with a desktop app, 
 tested without hardware against recorded traffic. Build and run instructions, including a macOS / Linux test checklist:
 `docs/app.md`.
 
+The same program also runs as an **Android app** (USB host + the same window, stacked for a phone): `docs/android.md`.
+
 The wire protocol that was still open above is now documented and implemented: the USB HID protocol and the complete
 firmware update (challenge/key exchange, erase pages, data records, recovery of a servo that no longer answers) are in
 `docs/hid-protocol.md`, section 9, with a recorded session in `docs/captures/`.

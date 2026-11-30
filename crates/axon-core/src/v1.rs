@@ -315,7 +315,7 @@ impl V1Block {
         }
     }
 
-    /// Read-only here.
+    /// Inversion bit (0x25 bit 0x02). To change it, use [`V1Settings`], which also flips bit 0x01 as the stock program does.
     pub fn inversion(&self) -> bool {
         self.bytes[FLAGS_ADDR] & INVERSION_BIT != 0
     }

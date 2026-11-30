@@ -394,8 +394,18 @@ impl App {
                         self.log(self.status.clone());
                     }
                     Err(e) => {
-                        self.status = format!("{e}. Nothing was changed. Check the cable and that the servo is powered, then try again.");
+                        // No answer: still offer to try. The update stops before erasing anything if the bootloader
+                        // really does not answer, so trying is harmless; a wrong id is different and stays refused.
+                        self.status = format!("{e}. Nothing was changed yet. You can still try anyway.");
                         self.log(self.status.clone());
+                        let note = format!(
+                            "Bootloader check failed: {e}.
+You can still try: the update stops before erasing anything if the bootloader does not answer. Check the cable and that the servo is powered first."
+                        );
+                        self.build_confirm(*image, source, true, note);
+                        if let Some(c) = self.confirm.as_mut() {
+                            c.button = "Try anyway".into();
+                        }
                     }
                 },
                 Event::FlashProgress(p) => {
@@ -1474,7 +1484,18 @@ impl App {
             let mut decision: Option<bool> = None;
             egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
                 ui.set_max_width(480.0);
-                ui.label(message);
+                // One label per line so the Recover bootloader result can be green; blank lines keep their spacing.
+                for line in message.split('\n') {
+                    if line.is_empty() {
+                        ui.add_space(ui.text_style_height(&egui::TextStyle::Body));
+                    } else if line.starts_with("Bootloader check passed") {
+                        ui.label(RichText::new(line).color(SUCCESS_GREEN).strong());
+                    } else if line.starts_with("Bootloader check failed") || line.starts_with("You can still try") {
+                        ui.label(RichText::new(line).color(egui::Color32::from_rgb(210, 50, 50)).strong());
+                    } else {
+                        ui.label(line);
+                    }
+                }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
@@ -2132,6 +2153,7 @@ mod tests {
         app.build_confirm(image, "test".into(), true, "Bootloader check passed: V0.3 / 0822.".into());
         let c = app.confirm.take().unwrap();
         assert!(c.message.contains("Bootloader check passed: V0.3 / 0822."), "{}", c.message);
+        assert_eq!(c.button, "Recover");
     }
 
     /// A jingle that breaks the limits is refused rather than silently dropped.

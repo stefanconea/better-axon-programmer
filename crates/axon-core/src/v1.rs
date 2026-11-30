@@ -638,6 +638,11 @@ impl<L: ProgrammerLink> V1Client<L> {
         self.link.description()
     }
 
+    pub fn restore_defaults(&mut self) -> Result<()> {
+        let r = self.exchange(&crate::frame::defaults_frame(), &crate::frame::is_defaults_response, T)?;
+        crate::frame::check_defaults_reply(&r)
+    }
+
     pub fn handshake(&mut self) -> Result<()> {
         self.exchange(&hello_frame(), &is_hello_reply, T)?;
         Ok(())
@@ -702,6 +707,7 @@ pub const CAPTURED_BLOCK_HEX: &str = "3b d0 0b f6 fa fa 80 ff 00 3c 00 50 10 00 
 
 pub struct SimulatedV1Device {
     block: [u8; BLOCK_SIZE],
+    factory: [u8; BLOCK_SIZE],
 
     pub servo_present: bool,
 
@@ -764,7 +770,7 @@ impl SimulatedV1Device {
     pub fn new() -> Self {
         let mut block = [0u8; BLOCK_SIZE];
         block.copy_from_slice(&from_hex(CAPTURED_BLOCK_HEX).expect("valid hex"));
-        Self { block, servo_present: true, write_count: 0, frames_seen: Vec::new(), last_reply: None, link_broken: false, agf: None, boot: V1Bootloader::default() }
+        Self { block, factory: block, servo_present: true, write_count: 0, frames_seen: Vec::new(), last_reply: None, link_broken: false, agf: None, boot: V1Bootloader::default() }
     }
 
     pub fn block(&self) -> V1Block {
@@ -874,6 +880,15 @@ impl SimulatedV1Device {
                 self.boot.active = false;
                 self.boot.finished = true;
                 r[3..6].copy_from_slice(&f[3..6]);
+            }
+            crate::frame::cmd::RESTORE_DEFAULTS => {
+                if self.servo_present && self.agf.is_none() {
+                    self.block = self.factory;
+                    r[4] = 0x01;
+                    r[5] = 0xAA;
+                } else {
+                    r[..5].copy_from_slice(&[REPORT_ID, crate::frame::cmd::RESTORE_DEFAULTS, 0x02, 0x00, 0x01]);
+                }
             }
             cmd::READ_BLOCK | cmd::WRITE_BLOCK if self.link_broken && self.servo_present => {
                 r[2] = 0x02;

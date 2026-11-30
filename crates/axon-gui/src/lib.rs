@@ -199,6 +199,7 @@ struct App {
     flash_fraction: f32,
     flash_phase: String,
     confirm: Option<Confirm>,
+    defaults_confirm: bool,
     picker: Option<Picker>,
     mfg: Manufacturer,
     mfg_write: Option<MfgWrite>,
@@ -271,6 +272,7 @@ impl App {
             flash_fraction: 0.0,
             flash_phase: String::new(),
             confirm: None,
+            defaults_confirm: false,
             picker: None,
             mfg: Manufacturer::default(),
             mfg_write: None,
@@ -487,6 +489,55 @@ You can still try: the update stops before erasing anything if the bootloader do
     }
 
     /// Flashing needs a servo whose model is known: a v2 servo, or an Axon v1 servo (not an AGFRC one, which has no firmware file).
+    fn can_restore_defaults(&self) -> bool {
+        if self.is_v1() {
+            self.v1.block.is_some() && self.v1.cr_base.is_none()
+        } else {
+            self.block.is_some()
+        }
+    }
+
+    fn settings_backup_hex(&self) -> String {
+        if self.is_v1() {
+            self.v1.block.as_ref().map(|b| axon_core::frame::hex(b.bytes())).unwrap_or_default()
+        } else {
+            self.block.as_ref().map(|b| axon_core::frame::hex(b.raw())).unwrap_or_default()
+        }
+    }
+
+    fn defaults_window(&mut self, ctx: &egui::Context) {
+        if !self.defaults_confirm {
+            return;
+        }
+        let mut decision: Option<bool> = None;
+        egui::Window::new("Restore factory settings").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.set_max_width(window_width(ctx, 460.0));
+            ui.label("This puts the servo's own factory settings back, replacing every setting it holds now. Some values may not be the ones you had before.");
+            ui.add_space(4.0);
+            ui.label("The settings the servo holds now are written to the log first, so they can be restored.");
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    decision = Some(false);
+                }
+                if ui.button(RichText::new("Restore").strong()).clicked() {
+                    decision = Some(true);
+                }
+            });
+        });
+        match decision {
+            Some(true) => {
+                self.defaults_confirm = false;
+                let backup = self.settings_backup_hex();
+                self.log(format!("Settings before the reset to factory values: {backup}"));
+                self.status = "Restoring the factory settings...".into();
+                self.send(Cmd::RestoreDefaults);
+            }
+            Some(false) => self.defaults_confirm = false,
+            None => {}
+        }
+    }
+
     fn can_flash_here(&self) -> bool {
         !self.is_v1() || self.v1.block.is_some()
     }
@@ -990,7 +1041,7 @@ impl App {
     }
 
     fn modal_open(&self) -> bool {
-        self.confirm.is_some() || self.picker.is_some() || self.mfg.warning.is_some() || self.mfg_write.is_some() || self.library_window.is_some() || self.save_to_library.is_some() || self.jingle_editor.is_some()
+        self.confirm.is_some() || self.defaults_confirm || self.picker.is_some() || self.mfg.warning.is_some() || self.mfg_write.is_some() || self.library_window.is_some() || self.save_to_library.is_some() || self.jingle_editor.is_some()
     }
 
     fn menu_bar(&mut self, ctx: &egui::Context, idle: bool) {
@@ -1038,6 +1089,10 @@ impl App {
                     if ui.add_enabled(self.servo_present && idle && self.can_flash_here(), Button::new("Flash firmware...")).clicked() {
                         ui.close_menu();
                         self.open_picker(false);
+                    }
+                    if ui.add_enabled(self.servo_present && idle && self.can_restore_defaults(), Button::new("Restore defaults...")).clicked() {
+                        ui.close_menu();
+                        self.defaults_confirm = true;
                     }
                     if ui.add_enabled(self.connected && idle, Button::new("Recover servo...")).clicked() {
                         ui.close_menu();
@@ -1123,6 +1178,13 @@ impl App {
                 ui.separator();
                 if ui.add_enabled(self.servo_present && idle && self.can_flash_here(), Button::new("Flash...")).on_hover_text("Flash firmware: flash a .sfm file to the detected servo (the model must match).").clicked() {
                     self.open_picker(false);
+                }
+                if ui
+                    .add_enabled(self.servo_present && idle && self.can_restore_defaults(), Button::new("Default..."))
+                    .on_hover_text("Default: put the servo's own factory settings back (not available for a CR Mode servo).")
+                    .clicked()
+                {
+                    self.defaults_confirm = true;
                 }
                 if ui.add_enabled(self.connected && idle, Button::new("Recover...")).on_hover_text("Recover servo: for a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
                     self.open_picker(true);
@@ -1723,6 +1785,7 @@ impl App {
         self.library_window_ui(ctx);
         self.jingle_window(ctx);
         self.confirm_window(ctx);
+        self.defaults_window(ctx);
     }
 }
 
@@ -2071,6 +2134,41 @@ mod tests {
         }
         let status = app.borrow().as_ref().unwrap().status.clone();
         assert_eq!(phase, "Done", "status: {status}");
+    }
+
+    #[test]
+    fn default_restores_the_factory_settings_after_a_confirmation_and_logs_a_backup() {
+        let (mut harness, app) = connected_window();
+        harness.get_by_label("Default...").click();
+        harness.run();
+        assert!(harness.query_by_label("Restore factory settings").is_some(), "the confirmation box is not shown");
+        assert!(app.borrow().as_ref().unwrap().log.iter().all(|l| !l.contains("Settings before the reset")), "nothing is sent before the user confirms");
+        harness.get_by_label("Restore").click();
+        for _ in 0..400 {
+            harness.step();
+            if app.borrow().as_ref().is_some_and(|a| a.log.iter().any(|l| l.contains("Factory settings restored"))) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let guard = app.borrow();
+        let a = guard.as_ref().unwrap();
+        assert!(a.log.iter().any(|l| l.contains("Settings before the reset to factory values: 3e78")), "the backup of the old settings is not in the log");
+        assert!(a.log.iter().any(|l| l.contains("Factory settings restored")));
+        assert!(!a.defaults_confirm);
+    }
+
+    #[test]
+    fn default_is_not_offered_for_a_cr_mode_v1_servo() {
+        let mut app = App::with_library(&egui::Context::default(), None);
+        app.connected = true;
+        app.generation = Generation::V1;
+        let raw = axon_core::frame::from_hex("3bd00bf624210003000a00bafa0000dc0cdcdcdc050505050a002d002d002d000000000001a30001c201c201c20000001e08160000a01e805040782420000000534133332a2a2a2a0000000000000000000000000000000000000000000000").unwrap();
+        let block = axon_core::v1::V1Block::new(&raw).unwrap();
+        app.v1.load(axon_core::v1::V1Identity { raw: [0x04, 0x02, 0x01, 0x08] }, block.clone());
+        assert!(!app.can_restore_defaults(), "the stock v1 program greys Default out in CR Mode");
+        app.v1.load(axon_core::v1::V1Identity { raw: [0x03, 0x02, 0x01, 0x08] }, block);
+        assert!(app.can_restore_defaults());
     }
 
     #[test]

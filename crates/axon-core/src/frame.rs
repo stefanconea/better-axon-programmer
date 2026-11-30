@@ -29,7 +29,7 @@ pub mod cmd {
 
     pub const TELEMETRY: u8 = 0xAF;
 
-    pub const RESTORE_DEFAULTS_UNKNOWN: u8 = 0x5A;
+    pub const RESTORE_DEFAULTS: u8 = 0x5A;
 }
 
 pub fn build(cmd: u8, p1: u8, p2: u8, data: &[u8]) -> Result<Frame, Error> {
@@ -43,6 +43,22 @@ pub fn build(cmd: u8, p1: u8, p2: u8, data: &[u8]) -> Result<Frame, Error> {
     f[4] = p2;
     f[5..5 + data.len()].copy_from_slice(data);
     Ok(f)
+}
+
+pub fn defaults_frame() -> Frame {
+    build(cmd::RESTORE_DEFAULTS, 0, 1, &[]).expect("no data")
+}
+
+pub fn is_defaults_response(r: &[u8]) -> bool {
+    r.len() >= 6 && r[0] == REPORT_ID && (r[1] == 0x01 || r[1] == cmd::RESTORE_DEFAULTS)
+}
+
+pub fn check_defaults_reply(r: &[u8]) -> Result<(), Error> {
+    if r.len() >= 6 && r[1] == 0x01 && r[2] == 0 && r[5] == 0xAA {
+        Ok(())
+    } else {
+        Err(Error::Protocol(format!("The servo did not accept the reset to factory settings (status 0x{:02X}).", r.get(2).copied().unwrap_or(0xFF))))
+    }
 }
 
 pub fn is_telemetry(r: &[u8]) -> bool {

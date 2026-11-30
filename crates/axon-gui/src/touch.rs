@@ -29,3 +29,13 @@ pub fn tap_number<N: Numeric>(response: &egui::Response, value: &mut N, min: f64
         }
     }
 }
+
+/// The drag speed of a `DragValue`. On a phone dragging is turned off (speed 0): a finger that starts a scroll on a number
+/// must not change it. Tapping the number types it instead (see [`tap_number`]).
+pub fn drag_speed(desktop: f64) -> f64 {
+    if cfg!(target_os = "android") {
+        0.0
+    } else {
+        desktop
+    }
+}

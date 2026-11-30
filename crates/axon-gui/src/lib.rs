@@ -617,7 +617,7 @@ You can still try: the update stops before erasing anything if the bootloader do
         let error = dialog.error.clone();
         let mut choice = None;
         egui::Window::new("Save settings to library").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            ui.set_max_width(420.0);
+            ui.set_max_width(window_width(ctx, 420.0));
             ui.label("Name for these settings:");
             let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(ui.available_width().min(380.0)));
             touch::tap_text(&edit, &mut name, "Name for these settings", false);
@@ -683,7 +683,7 @@ You can still try: the update stops before erasing anything if the bootloader do
         let entries = state.entries.clone();
         let mut todo = None;
         egui::Window::new("Settings library").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            ui.set_max_width(540.0);
+            ui.set_max_width(window_width(ctx, 540.0));
             ui.label("Saved settings").on_hover_text(format!("Stored in: {}", library.dir().display()));
             ui.add_space(2.0);
             if entries.is_empty() {
@@ -910,7 +910,7 @@ You can still try: the update stops before erasing anything if the bootloader do
             Confirm {
                 title: "Recover servo".into(),
                 message: format!(
-                    "{what}\n\nUse this only when the servo does not respond. The programmer will put the servo into its update mode and write this firmware, replacing everything on it, including its settings.\n\nDo not unplug the programmer or the servo, and do not let the PC sleep, until it says Done. If it fails, run Recover again with the same firmware."
+                    "{what}\n\nUse this only when the servo does not respond. The programmer will put the servo into its update mode and write this firmware, replacing everything on it, including its settings.\n\nDo not unplug the programmer or the servo, and do not let the {THIS_DEVICE} sleep, until it says Done. If it fails, run Recover again with the same firmware."
                 ),
                 button: "Recover".into(),
                 image: Box::new(image),
@@ -920,7 +920,7 @@ You can still try: the update stops before erasing anything if the bootloader do
             Confirm {
                 title: "Flash firmware".into(),
                 message: format!(
-                    "{what}\n\nThis erases the servo's current firmware and settings and writes this firmware.\n\nDo not unplug anything or let the PC sleep until it says Done. If it fails, use Recover to try again."
+                    "{what}\n\nThis erases the servo's current firmware and settings and writes this firmware.\n\nDo not unplug anything or let the {THIS_DEVICE} sleep until it says Done. If it fails, use Recover to try again."
                 ),
                 button: "Flash".into(),
                 image: Box::new(image),
@@ -1130,7 +1130,7 @@ impl App {
                     self.send(Cmd::Disconnect);
                 }
                 // The simulator is for trying the program without hardware; the Android app is only for the real programmer.
-                #[cfg(not(target_os = "android"))]
+                #[cfg(any(not(target_os = "android"), feature = "sim-ui"))]
                 ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.simulator, "Use simulator"));
                 if self.simulator {
                     ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.sim_v1, "v1")).on_hover_text("Simulate a v1 programmer and servo instead of a v2 (MK2) one.");
@@ -1160,7 +1160,7 @@ impl App {
             if self.flashing {
                 ui.add_space(2.0);
                 ui.add(egui::ProgressBar::new(self.flash_fraction).text(format!("Firmware update: {}", self.flash_phase)).desired_width(ui.available_width()));
-                ui.colored_label(danger_text(ui.visuals().dark_mode), "Do not unplug the programmer or the servo, and do not let the computer sleep, until this says Done.");
+                ui.colored_label(danger_text(ui.visuals().dark_mode), &format!("Do not unplug the programmer or the servo, and do not let the {} sleep, until this says Done.", if cfg!(target_os = "android") { "phone" } else { "computer" }));
             }
             ui.add_space(2.0);
         });
@@ -1252,11 +1252,11 @@ impl App {
                     ui.end_row();
 
                     field_label(ui, "Damping factor", dirty.damping);
-                    slider_with_value(ui, &mut self.s.damping, 0.0..=255.0, 0, "", "Damping factor (0 to 255)");
+                    let _ = slider_with_value(ui, &mut self.s.damping, 0.0..=255.0, 0, "", "Damping factor (0 to 255)");
                     ui.end_row();
 
                     field_label(ui, "PWM power", dirty.pwm_power);
-                    slider_with_value(ui, &mut self.s.pwm_power, 0.0..=100.0, 1, " %", "PWM power (0 to 100 %)");
+                    let _ = slider_with_value(ui, &mut self.s.pwm_power, 0.0..=100.0, 1, " %", "PWM power (0 to 100 %)");
                     ui.end_row();
 
                     field_label(ui, "Inversion", dirty.inversion);
@@ -1321,9 +1321,9 @@ impl App {
                     ui.end_row();
                     for i in 0..3 {
                         field_label(ui, &format!("Level {}", i + 1), dirty.ol_seconds[i] || dirty.ol_percent[i]);
-                        let r = ui.add(egui::DragValue::new(&mut self.s.over_load_seconds[i]).speed(0.1).range(0.5..=19.5).fixed_decimals(1).suffix(" s"));
+                        let r = ui.add(egui::DragValue::new(&mut self.s.over_load_seconds[i]).speed(touch::drag_speed(0.1)).range(0.5..=19.5).fixed_decimals(1).suffix(" s"));
                         touch::tap_number(&r, &mut self.s.over_load_seconds[i], 0.5, 19.5, &format!("Level {} time (s)", i + 1));
-                        let r = ui.add(egui::DragValue::new(&mut self.s.over_load_percent[i]).speed(0.5).range(10.0..=100.0).fixed_decimals(0).suffix(" %"));
+                        let r = ui.add(egui::DragValue::new(&mut self.s.over_load_percent[i]).speed(touch::drag_speed(0.5)).range(10.0..=100.0).fixed_decimals(0).suffix(" %"));
                         touch::tap_number(&r, &mut self.s.over_load_percent[i], 10.0, 100.0, &format!("Level {} power limit (%)", i + 1));
                         ui.end_row();
                     }
@@ -1339,11 +1339,11 @@ impl App {
                 ui.add_enabled_ui(editable, |ui| {
                     egui::Grid::new("manufacturer").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
                         field_label(ui, "MinPower", min_power_changed);
-                        let r = ui.add(egui::DragValue::new(&mut self.mfg.min_power).range(0..=255).speed(1.0));
+                        let r = ui.add(egui::DragValue::new(&mut self.mfg.min_power).range(0..=255).speed(touch::drag_speed(1.0)));
                         touch::tap_number(&r, &mut self.mfg.min_power, 0.0, 255.0, "MinPower (0 to 255)");
                         ui.end_row();
                         field_label(ui, "SysAmp", sys_amp_changed);
-                        let r = ui.add(egui::DragValue::new(&mut self.mfg.sys_amp).range(0..=255).speed(1.0));
+                        let r = ui.add(egui::DragValue::new(&mut self.mfg.sys_amp).range(0..=255).speed(touch::drag_speed(1.0)));
                         touch::tap_number(&r, &mut self.mfg.sys_amp, 0.0, 255.0, "SysAmp (0 to 255)");
                         ui.end_row();
                     });
@@ -1363,13 +1363,25 @@ impl App {
                 range_gauge(ui, &mut self.gauge, &mut self.s.left_range, &mut self.s.right_range, self.s.neutral, self.live_pulse, editable);
             });
             ui.add_enabled_ui(editable, |ui| {
-                ui.horizontal(|ui| {
-                    field_label(ui, "Left range", dirty.left);
-                    step_value(ui, &mut self.s.left_range, 10.0, 255.0, false);
-                    ui.add_space(24.0);
-                    field_label(ui, "Right range", dirty.right);
-                    step_value(ui, &mut self.s.right_range, 10.0, 255.0, false);
-                });
+                if self.stacked {
+                    // A phone: one value per row, so nothing runs past the edge.
+                    ui.horizontal(|ui| {
+                        field_label(ui, "Left range", dirty.left);
+                        step_value(ui, &mut self.s.left_range, 10.0, 255.0, false);
+                    });
+                    ui.horizontal(|ui| {
+                        field_label(ui, "Right range", dirty.right);
+                        step_value(ui, &mut self.s.right_range, 10.0, 255.0, false);
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        field_label(ui, "Left range", dirty.left);
+                        step_value(ui, &mut self.s.left_range, 10.0, 255.0, false);
+                        ui.add_space(24.0);
+                        field_label(ui, "Right range", dirty.right);
+                        step_value(ui, &mut self.s.right_range, 10.0, 255.0, false);
+                    });
+                }
                 ui.horizontal(|ui| {
                     field_label(ui, "Center offset", dirty.neutral);
                     step_value(ui, &mut self.s.neutral, -NEUTRAL_LIMIT, NEUTRAL_LIMIT, true);
@@ -1384,7 +1396,11 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Controlled by");
                 ui.strong(&self.control_text);
-                ui.add_space(14.0);
+                if self.stacked {
+                    ui.end_row();
+                } else {
+                    ui.add_space(14.0);
+                }
                 ui.label("Output pulse");
                 ui.add(egui::ProgressBar::new((self.live_pulse - 500.0) / 2000.0).corner_radius(egui::CornerRadius::ZERO).desired_width(70.0));
                 ui.label(format!("{:.0} us", self.live_pulse));
@@ -1395,15 +1411,22 @@ impl App {
                     self.pulse = pulse::NEUTRAL_US as f32;
                     self.send(Cmd::TakeControl);
                 }
+                let stacked = self.stacked;
                 ui.add_enabled_ui(self.position_enabled, |ui| {
-                    egui::Grid::new("position").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
+                    egui::Grid::new("position").num_columns(if stacked { 1 } else { 2 }).spacing([12.0, 3.0]).show(ui, |ui| {
                         ui.label("Pulse");
-                        if ui.add(egui::Slider::new(&mut self.pulse, 500.0..=2500.0).fixed_decimals(0).suffix(" us")).changed() {
+                        if stacked {
+                            ui.end_row();
+                        }
+                        if slider_with_value(ui, &mut self.pulse, 500.0..=2500.0, 0, " us", "Pulse (500 to 2500 us)") {
                             self.send(Cmd::SetPulse(self.pulse.round() as i32));
                         }
                         ui.end_row();
                         ui.label("Presets (us)");
-                        ui.horizontal(|ui| {
+                        if stacked {
+                            ui.end_row();
+                        }
+                        ui.horizontal_wrapped(|ui| {
                             for p in pulse::PRESETS {
                                 if ui.button(p.to_string()).clicked() {
                                     self.pulse = p as f32;
@@ -1414,7 +1437,10 @@ impl App {
                         ui.end_row();
                         // Mode (0xA9): Manual, or Auto Level 1..8 = the programmer sweeps the servo by itself.
                         ui.label("Mode");
-                        ui.horizontal(|ui| {
+                        if stacked {
+                            ui.end_row();
+                        }
+                        ui.horizontal_wrapped(|ui| {
                             let text = if self.mode == 0 { "Manual".to_string() } else { format!("Auto Level {}", self.mode) };
                             let before = self.mode;
                             egui::ComboBox::from_id_salt("mode").selected_text(text).show_ui(ui, |ui| {
@@ -1485,7 +1511,7 @@ impl App {
         let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model)).collect();
         let mut choice = None;
         egui::Window::new(if recover { "Recover servo" } else { "Flash firmware" }).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            ui.set_max_width(460.0);
+            ui.set_max_width(window_width(ctx, 460.0));
             if recover {
                 ui.label("The servo does not answer, so its model cannot be read. Pick the firmware that matches your servo, or choose a file.");
             } else if entries.is_empty() {
@@ -1552,7 +1578,7 @@ impl App {
             };
             let mut decision = None;
             egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-                ui.set_max_width(460.0);
+                ui.set_max_width(window_width(ctx, 460.0));
                 ui.label(body);
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
@@ -1580,7 +1606,7 @@ impl App {
             let message = w.message.clone();
             let mut decision = None;
             egui::Window::new("Write manufacturer settings").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-                ui.set_max_width(460.0);
+                ui.set_max_width(window_width(ctx, 460.0));
                 ui.label(message);
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
@@ -1610,7 +1636,7 @@ impl App {
             let (title, message, button) = (c.title.clone(), c.message.clone(), c.button.clone());
             let mut decision: Option<bool> = None;
             egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-                ui.set_max_width(480.0);
+                ui.set_max_width(window_width(ctx, 480.0));
                 // One label per line so the Recover bootloader result can be green; blank lines keep their spacing.
                 for line in message.split('\n') {
                     if line.is_empty() {
@@ -1742,6 +1768,14 @@ impl App {
     }
 }
 
+/// The widest a pop-up window may be: `max` on a desktop, never wider than a phone screen.
+fn window_width(ctx: &egui::Context, max: f32) -> f32 {
+    (ctx.screen_rect().width() - 32.0).clamp(220.0, max)
+}
+
+/// "PC" on the desktop, "phone" on Android, for the warnings that say not to let it sleep.
+const THIS_DEVICE: &str = if cfg!(target_os = "android") { "phone" } else { "PC" };
+
 /// Below this width (a phone) the two columns are stacked into one.
 const NARROW_WIDTH: f32 = 700.0;
 
@@ -1751,25 +1785,29 @@ fn is_narrow(ctx: &egui::Context) -> bool {
 
 /// A slider with its value. On the desktop the slider's own value box is used; on a phone the value is a separate box that
 /// opens the keyboard dialog when tapped (the slider's own box cannot be typed into there).
-fn slider_with_value(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, decimals: usize, suffix: &str, title: &str) {
+fn slider_with_value(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, decimals: usize, suffix: &str, title: &str) -> bool {
     #[cfg(not(target_os = "android"))]
     {
         let _ = title;
-        ui.add(egui::Slider::new(value, range).fixed_decimals(decimals).suffix(suffix));
+        ui.add(egui::Slider::new(value, range).fixed_decimals(decimals).suffix(suffix)).changed()
     }
     #[cfg(target_os = "android")]
-    ui.horizontal(|ui| {
-        ui.spacing_mut().slider_width = (ui.available_width() - 110.0).max(80.0);
-        ui.add(egui::Slider::new(value, range.clone()).show_value(false));
-        let r = ui.add(egui::DragValue::new(value).range(range.clone()).fixed_decimals(decimals).suffix(suffix));
-        touch::tap_number(&r, value, *range.start() as f64, *range.end() as f64, title);
-    });
+    {
+        let before = *value;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().slider_width = (ui.available_width() - 110.0).max(80.0);
+            ui.add(egui::Slider::new(value, range.clone()).show_value(false));
+            let r = ui.add(egui::DragValue::new(value).range(range.clone()).fixed_decimals(decimals).suffix(suffix));
+            touch::tap_number(&r, value, *range.start() as f64, *range.end() as f64, title);
+        });
+        *value != before
+    }
 }
 
 /// `[ value ] [-] [+]`: a number you can drag or type, with single-step buttons.
 fn step_value(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, signed: bool) {
     ui.horizontal(|ui| {
-        let mut drag = egui::DragValue::new(value).range(min..=max).speed(1.0).fixed_decimals(0);
+        let mut drag = egui::DragValue::new(value).range(min..=max).speed(touch::drag_speed(1.0)).fixed_decimals(0);
         if signed {
             drag = drag.custom_formatter(|v, _| format!("{v:+.0}")).custom_parser(|s| s.trim().parse::<f64>().ok());
         }

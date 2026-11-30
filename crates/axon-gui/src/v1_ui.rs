@@ -171,7 +171,7 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                         let r = ui.add(
                             egui::DragValue::new(&mut s.levels[i].power_pct)
                                 .range(LEVEL_POWER_LIMITS.0..=LEVEL_POWER_LIMITS.1)
-                                .speed(0.1)
+                                .speed(crate::touch::drag_speed(0.1))
                                 .fixed_decimals(1)
                                 .suffix(" %"),
                         );
@@ -179,7 +179,7 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                         let r = ui.add(
                             egui::DragValue::new(&mut s.levels[i].time_s)
                                 .range(LEVEL_TIME_LIMITS.0..=LEVEL_TIME_LIMITS.1)
-                                .speed(0.2)
+                                .speed(crate::touch::drag_speed(0.2))
                                 .fixed_decimals(1)
                                 .suffix(" s"),
                         );
@@ -277,7 +277,7 @@ fn agf_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                     let r = ui.add(
                         egui::DragValue::new(&mut c.over_load_percent[i])
                             .range(ConfigBlock::OVER_LOAD_PERCENT_MIN as f32..=ConfigBlock::OVER_LOAD_PERCENT_MAX as f32)
-                            .speed(1.0)
+                            .speed(crate::touch::drag_speed(1.0))
                             .fixed_decimals(0)
                             .suffix(" %"),
                     );
@@ -285,7 +285,7 @@ fn agf_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                     let r = ui.add(
                         egui::DragValue::new(&mut c.over_load_seconds[i])
                             .range(ConfigBlock::OVER_LOAD_SECONDS_MIN as f32..=ConfigBlock::OVER_LOAD_SECONDS_MAX as f32)
-                            .speed(0.1)
+                            .speed(crate::touch::drag_speed(0.1))
                             .fixed_decimals(1)
                             .suffix(" s"),
                     );

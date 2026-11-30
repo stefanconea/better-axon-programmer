@@ -29,7 +29,7 @@ mkdir -p "$out/classes" "$out/dex" "$out/apk"
 echo "== Rust library"
 target_args=()
 for abi in $abis; do target_args+=(-t "$abi"); done
-(cd "$root" && cargo ndk "${target_args[@]}" -P "$min_sdk" -o "$out/stage/lib" build --release -p axon-gui --lib)
+(cd "$root" && cargo ndk "${target_args[@]}" -P "$min_sdk" -o "$out/stage/lib" build --release -p axon-gui --lib ${FEATURES:+--features $FEATURES})
 
 echo "== Java"
 javac --release 8 -Xlint:-options -classpath "$android_jar" -d "$out/classes" "$here"/java/eu/qrobotics/axon/*.java

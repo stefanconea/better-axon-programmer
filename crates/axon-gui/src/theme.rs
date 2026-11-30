@@ -149,7 +149,7 @@ pub fn touch_sizes(ctx: &egui::Context) {
             s.spacing.icon_width = 24.0;
             s.spacing.icon_width_inner = 14.0;
             s.spacing.scroll = egui::style::ScrollStyle::solid();
-            s.spacing.scroll.bar_width = 10.0;
+            s.spacing.scroll.bar_width = 22.0; // wide enough to grab with a finger: a swipe that starts on a slider or gauge does not scroll
             s.text_styles.insert(TextStyle::Body, FontId::new(15.0, FontFamily::Proportional));
             s.text_styles.insert(TextStyle::Button, FontId::new(15.0, FontFamily::Proportional));
             s.text_styles.insert(TextStyle::Small, FontId::new(12.0, FontFamily::Proportional));

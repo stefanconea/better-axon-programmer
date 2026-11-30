@@ -49,7 +49,7 @@ pub fn show(ctx: &egui::Context, editor: &mut Editor) -> Outcome {
             ui.add_space(2.0);
             ui.horizontal(|ui| {
                 ui.label("Pitch correction").on_hover_text(HELP_PITCH);
-                let r = ui.add(egui::DragValue::new(&mut prefs.scale_percent).range(50..=200).speed(0.5).suffix(" %")).on_hover_text(HELP_PITCH);
+                let r = ui.add(egui::DragValue::new(&mut prefs.scale_percent).range(50..=200).speed(crate::touch::drag_speed(0.5)).suffix(" %")).on_hover_text(HELP_PITCH);
                 crate::touch::tap_number(&r, &mut prefs.scale_percent, 50.0, 200.0, "Pitch correction (%)");
                 if ui.button("Reset to the default jingle").clicked() {
                     prefs.rtttl = DEFAULT_RTTTL.to_string();

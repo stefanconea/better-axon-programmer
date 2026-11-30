@@ -15,6 +15,10 @@ crate-type = ["cdylib", "rlib"]
 name = "axon-programmer"
 path = "src/main.rs"
 
+[features]
+# Shows the simulator controls on Android (for looking at the whole UI without a programmer). Off in the shipped app.
+sim-ui = []
+
 [dependencies]
 axon-core = { path = "../axon-core" }
 axon-hid = { path = "../axon-hid" }

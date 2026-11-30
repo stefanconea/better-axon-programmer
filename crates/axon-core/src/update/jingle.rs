@@ -215,6 +215,61 @@ pub fn max_entries() -> usize {
     (FREE_END as usize + 1 - PLAYER as usize - assemble_player(0).len()) / 4 - 1
 }
 
+const PLAYBACK_CUTOFF_HZ: f64 = 2_500.0;
+const PLAYBACK_LEVEL: f64 = 0.12;
+
+pub fn step_times(jingle: &Jingle) -> Vec<(f64, f64)> {
+    let gap_ms = GAP_UNITS as f64 * DELAY_CYCLES_PER_UNIT / FSYS_HZ * 1000.0;
+    let mut t = 0.0;
+    jingle
+        .steps
+        .iter()
+        .map(|step| {
+            let length = match *step {
+                Step::Note { ms, .. } => ms as f64 + gap_ms,
+                Step::Rest { ms } => ms as f64,
+            };
+            let span = (t, t + length);
+            t += length;
+            span
+        })
+        .collect()
+}
+
+pub fn render(jingle: &Jingle, scale_percent: u16, sample_rate: u32) -> Vec<i16> {
+    let scale = scale_percent as f64 / 100.0;
+    let rate = sample_rate as f64;
+    let gap = (GAP_UNITS as f64 * DELAY_CYCLES_PER_UNIT / FSYS_HZ * rate) as usize;
+    let fade = (0.004 * rate) as usize;
+    let mut raw: Vec<f64> = Vec::new();
+    for step in &jingle.steps {
+        match *step {
+            Step::Note { midi, ms } => {
+                let wanted = midi_hz(midi) * scale;
+                let n = ((FSYS_HZ / wanted - BURST_BASE_CYCLES) / BURST_CYCLES_PER_N).round().clamp(1.0, MAX_N as f64);
+                let hz = FSYS_HZ / burst_cycles(n as u16);
+                let samples = (ms as f64 / 1000.0 * rate) as usize;
+                for i in 0..samples {
+                    let square = if (i as f64 * hz / rate).fract() < 0.5 { 1.0 } else { -1.0 };
+                    let edge = (i.min(samples - 1 - i) as f64 / fade.max(1) as f64).min(1.0);
+                    raw.push(square * edge);
+                }
+                raw.extend(std::iter::repeat(0.0).take(gap));
+            }
+            Step::Rest { ms } => raw.extend(std::iter::repeat(0.0).take((ms as f64 / 1000.0 * rate) as usize)),
+        }
+    }
+    let alpha = 1.0 - (-2.0 * std::f64::consts::PI * PLAYBACK_CUTOFF_HZ / rate).exp();
+    let (mut a, mut b) = (0.0, 0.0);
+    raw.into_iter()
+        .map(|x| {
+            a += alpha * (x - a);
+            b += alpha * (a - b);
+            (b * PLAYBACK_LEVEL * i16::MAX as f64) as i16
+        })
+        .collect()
+}
+
 pub fn plan(jingle: &Jingle, scale_percent: u16) -> Result<Plan, JingleError> {
     let scale = scale_percent as f64 / 100.0;
     let (mut entries, mut total_ms, mut driven_cycles) = (Vec::new(), 0.0, 0.0);
@@ -669,6 +724,31 @@ mod tests {
         let (p, _) = parse_rtttl("x:d=4,o=6,b=120:8c,p,4e.").unwrap();
         assert!(matches!(p.steps[1], Step::Rest { ms: 500 }) && matches!(p.steps[2], Step::Note { ms: 750, .. }));
         assert!(parse_rtttl("nonsense").is_err() && parse_rtttl("a:b=1:zz").is_err());
+    }
+
+    #[test]
+    fn render_has_the_right_length_and_pitch() {
+        let j = Jingle::parse("G7:100 r:50 G7:100").unwrap();
+        let pcm = render(&j, 100, 48_000);
+        let seconds = pcm.len() as f64 / 48_000.0;
+        assert!((seconds - 0.2604).abs() < 0.005, "{seconds}");
+        let window = &pcm[1_000..3_000];
+        let crossings = window.windows(2).filter(|w| (w[0] >= 0) != (w[1] >= 0)).count() as f64;
+        let hz = crossings / 2.0 / (2_000.0 / 48_000.0);
+        assert!((hz - 3136.0).abs() / 3136.0 < 0.05, "{hz}");
+        assert!(pcm[5_100..7_300].iter().all(|&v| v.abs() < 20));
+        assert!(pcm.iter().all(|&v| (v as i32).abs() < (0.13 * i16::MAX as f64) as i32));
+    }
+
+    #[test]
+    fn step_times_follow_the_rendered_length() {
+        let j = Jingle::parse("G7:100 r:50 G7:100").unwrap();
+        let times = step_times(&j);
+        assert_eq!(times.len(), 3);
+        assert_eq!(times[0].0, 0.0);
+        assert!((times[0].1 - times[1].0).abs() < 1e-9 && (times[1].1 - times[2].0).abs() < 1e-9);
+        let pcm = render(&j, 100, 48_000);
+        assert!((times[2].1 / 1000.0 - pcm.len() as f64 / 48_000.0).abs() < 0.002);
     }
 
     #[test]

@@ -1,6 +1,9 @@
 //! What differs between the desktop and Android: where the program keeps its files, and how the user picks or saves one.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub fn data_dir() -> Option<PathBuf> {
     imp::data_dir()
@@ -22,6 +25,34 @@ pub fn insets_points(pixels_per_point: f32) -> (f32, f32) {
 #[cfg(target_os = "android")]
 pub fn prompt_text(title: &str, initial: &str, multiline: bool, numeric: bool) -> Option<String> {
     imp::prompt_text(title, initial, multiline, numeric)
+}
+
+pub struct Playback {
+    started: Instant,
+    ends_at: Instant,
+    stop: Arc<AtomicBool>,
+}
+
+impl Playback {
+    pub fn is_playing(&self) -> bool {
+        !self.stop.load(Ordering::Relaxed) && Instant::now() < self.ends_at
+    }
+
+    pub fn elapsed_ms(&self) -> f64 {
+        self.started.elapsed().as_secs_f64() * 1000.0
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        imp::stop_playback();
+    }
+}
+
+pub fn play(samples: Vec<i16>, sample_rate: u32) -> Result<Playback, String> {
+    let ends_at = Instant::now() + Duration::from_secs_f64(samples.len() as f64 / sample_rate as f64 + 0.15);
+    let stop = Arc::new(AtomicBool::new(false));
+    imp::play(samples, sample_rate, stop.clone())?;
+    Ok(Playback { started: Instant::now(), ends_at, stop })
 }
 
 pub struct SaveTarget {
@@ -59,6 +90,29 @@ mod imp {
     pub fn finish(target: SaveTarget) -> Result<String, String> {
         Ok(target.path.display().to_string())
     }
+
+    pub fn play(samples: Vec<i16>, sample_rate: u32, stop: Arc<AtomicBool>) -> Result<(), String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let opened = rodio::OutputStream::try_default().map_err(|e| e.to_string()).and_then(|(stream, handle)| rodio::Sink::try_new(&handle).map(|sink| (stream, sink)).map_err(|e| e.to_string()));
+            let (_stream, sink) = match opened {
+                Ok(pair) => pair,
+                Err(e) => {
+                    let _ = tx.send(Err(format!("No audio output: {e}")));
+                    return;
+                }
+            };
+            sink.append(rodio::buffer::SamplesBuffer::new(1, sample_rate, samples));
+            let _ = tx.send(Ok(()));
+            while !sink.empty() && !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            sink.stop();
+        });
+        rx.recv_timeout(Duration::from_secs(3)).unwrap_or_else(|_| Err("The audio output did not start.".to_string()))
+    }
+
+    pub fn stop_playback() {}
 }
 
 #[cfg(target_os = "android")]
@@ -152,6 +206,20 @@ fn find_activity<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> jni::errors::Re
         .flatten()?;
         let safe: String = suggested_name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' }).collect();
         Some(SaveTarget { path: PathBuf::from(cache).join(&safe), display_name: safe })
+    }
+
+    pub fn play(samples: Vec<i16>, sample_rate: u32, _stop: Arc<AtomicBool>) -> Result<(), String> {
+        with_activity(|env, a| {
+            let arr = env.new_short_array(samples.len() as i32)?;
+            env.set_short_array_region(&arr, 0, &samples)?;
+            env.call_method(a, "playPcm", "([SI)V", &[JValue::Object(&arr), JValue::Int(sample_rate as i32)])?;
+            Ok(())
+        })
+        .ok_or_else(|| "Could not start the audio output.".to_string())
+    }
+
+    pub fn stop_playback() {
+        let _ = with_activity(|env, a| env.call_method(a, "stopPcm", "()V", &[]).map(|_| ()));
     }
 
     pub fn finish(target: SaveTarget) -> Result<String, String> {

@@ -29,7 +29,7 @@ Binaries end up in `target/release/`: `axon-programmer` (the app) and `axon-cli`
 
 Platform prerequisites:
 - **Windows:** the MSVC C++ build tools (Visual Studio Build Tools, workload "Desktop development with C++").
-- **Linux:** `pkg-config`, `libudev-dev` and a C compiler (`sudo apt install build-essential pkg-config libudev-dev`),
+- **Linux:** `pkg-config`, `libudev-dev libasound2-dev` and a C compiler (`sudo apt install build-essential pkg-config libudev-dev`),
   and a udev rule so the programmer is readable without root (below).
 - **macOS:** the Xcode command line tools (`xcode-select --install`). macOS may ask for Input Monitoring permission.
 

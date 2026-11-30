@@ -2580,4 +2580,16 @@ mod tests {
         let settings = harness.get_by_label("Sensitivity").raw_bounds().unwrap();
         assert!(settings.x1 < 400.0 && x("Sensitivity") < 200.0);
     }
+
+    #[test]
+    fn the_jingle_editor_has_a_play_button() {
+        let (mut harness, app) = connected_window();
+        app.borrow_mut().as_mut().unwrap().jingle_editor = Some(jingle_ui::Editor::new(JinglePrefs::default()));
+        harness.run();
+        assert!(!harness.get_by_label("Play").is_disabled());
+        app.borrow_mut().as_mut().unwrap().jingle.rtttl = "x".into();
+        app.borrow_mut().as_mut().unwrap().jingle_editor = Some(jingle_ui::Editor::new(JinglePrefs { rtttl: "nonsense".into(), ..JinglePrefs::default() }));
+        harness.run();
+        assert!(harness.get_by_label("Play").is_disabled());
+    }
 }

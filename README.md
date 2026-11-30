@@ -61,7 +61,7 @@ into its bootloader itself, so it works as long as the bootloader is alive.
 `.axoncfg` files. Handy when you have six servos on a robot that should all behave the same.
 
 **Custom startup jingle.** The beep a servo makes at power-up can be replaced with your own tune, written as an RTTTL
-ringtone. There's a small editor for it and a switch to patch it into every Servo Mode firmware you flash. It was tested
+ringtone. There's a small editor for it with a Play button so you can hear it before flashing, and a switch to patch it into every Servo Mode firmware you flash. It was tested
 on a real MAX MK2. The CR Mode images are not patched yet.
 
 <p align="center">
@@ -87,7 +87,7 @@ Tick "Use simulator" to try it without hardware, or plug in the programmer and p
 
 - **Windows:** you need the MSVC build tools (Visual Studio Build Tools, "Desktop development with C++").
 - **macOS:** `xcode-select --install`. macOS may ask for Input Monitoring permission the first time it talks to the programmer.
-- **Linux:** `sudo apt install build-essential pkg-config libudev-dev libgtk-3-dev`, and add a udev rule so you don't need root,
+- **Linux:** `sudo apt install build-essential pkg-config libudev-dev libgtk-3-dev libasound2-dev`, and add a udev rule so you don't need root,
   then replug the programmer:
 
   ```

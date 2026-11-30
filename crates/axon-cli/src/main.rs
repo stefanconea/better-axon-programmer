@@ -93,16 +93,86 @@ enum Cmd {
     },
 }
 
-fn open(sim: bool) -> Result<Client<Box<dyn ProgrammerLink>>, String> {
-    let link: Box<dyn ProgrammerLink> = if sim {
-        Box::new(SimulatedDevice::new())
-    } else {
-        Box::new(HidLink::open().map_err(|e| e.to_string())?)
-    };
-    if link.generation() == axon_core::Generation::V1 {
-        return Err("This is a v1 programmer (VID 0x0471). The command line tool supports v2 (MK2) servos only so far; use the app for v1 servos.".into());
+fn open_link(sim: bool) -> Result<Box<dyn ProgrammerLink>, String> {
+    Ok(if sim { Box::new(SimulatedDevice::new()) } else { Box::new(HidLink::open().map_err(|e| e.to_string())?) })
+}
+
+/// The commands that work with a v1 programmer (VID 0x0471): the bootloader check and the firmware flash. Everything else on a
+/// v1 servo is done in the app.
+fn run_v1(link: Box<dyn ProgrammerLink>, cmd: Cmd) -> Result<u8, String> {
+    use axon_core::v1::V1Client;
+    let mut v = V1Client::new(link);
+    println!("Connected: {}", v.description());
+    v.handshake().map_err(|e| e.to_string())?;
+    match cmd {
+        Cmd::Bootprobe => {
+            let info = update::check_bootloader(&mut v.link, &FlashOptions::default())?;
+            println!("Bootloader: {} / id {}", info.version, info.id);
+            Ok(0)
+        }
+        Cmd::Flash { file, yes } => {
+            let image = SfmFile::load(&file).map_err(|e| e.to_string())?;
+            let (lo, hi) = image.address_range();
+            println!(
+                "Firmware: model {}, bootloader {}, {} pages, {} records, 0x{lo:04X}..0x{hi:04X}",
+                image.model,
+                image.bootloader_id,
+                image.erase_pages.len(),
+                image.records.len()
+            );
+            // The same check as the stock program: the firmware must be for this servo model. (A Mini and a Max share the
+            // bootloader id 0801, so the id alone would not stop a wrong-model flash.) Plug the servo in after the software
+            // connected, as the v1 programmer needs.
+            let mut found = None;
+            for _ in 0..20 {
+                if let Some(id) = v.try_read_identity().map_err(|e| e.to_string())? {
+                    found = Some(id);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            let Some(_) = found else {
+                eprintln!("Programmer found, but no servo is attached. Plug the servo in now that the software is connected, then run the command again.");
+                return Ok(3);
+            };
+            let model = v.read_block().map_err(|e| e.to_string())?.model();
+            println!("Servo model: {model}");
+            if !model.eq_ignore_ascii_case(&image.model) {
+                eprintln!("This firmware is for {} but the servo is {}. Nothing was changed.", image.model, if model.is_empty() { "unknown".to_string() } else { model });
+                return Ok(5);
+            }
+            if !yes {
+                eprintln!("This ERASES the servo's firmware and settings. Re-run with --yes to confirm.");
+                return Ok(2);
+            }
+            let mut last = String::new();
+            let mut rng = |n: usize| {
+                let mut b = vec![0u8; n];
+                rand::thread_rng().fill(&mut b[..]);
+                b
+            };
+            let mut progress = |p: update::FlashProgress| {
+                if p.phase != last && (p.phase.starts_with("Erasing") || p.done % 50 == 0 || p.phase == "Done" || p.phase == "Finishing") {
+                    println!("  {} ({}/{})", p.phase, p.done, p.total);
+                }
+                last = p.phase;
+            };
+            match update::flash(&mut v.link, &image, &FlashOptions::default(), &mut rng, &mut progress) {
+                Ok(()) => {
+                    println!("Flash finished. The servo restarts; its settings were reset by the update.");
+                    Ok(0)
+                }
+                Err(e) => {
+                    eprintln!("FLASH FAILED: {e}");
+                    if e.servo_may_be_unbootable {
+                        eprintln!("The servo may not start until it is flashed again. Run the same command again.");
+                    }
+                    Ok(4)
+                }
+            }
+        }
+        _ => Err("This is a v1 programmer (VID 0x0471). The command line tool supports flash and bootprobe for v1 servos; use the app for the rest.".into()),
     }
-    Ok(Client::new(link))
 }
 
 fn wait_for_servo(c: &mut Client<Box<dyn ProgrammerLink>>) -> Result<Option<ServoIdentity>, String> {
@@ -210,7 +280,11 @@ fn run(cli: Cli) -> Result<u8, String> {
         }
         return Ok(0);
     }
-    let mut c = open(cli.sim)?;
+    let link = open_link(cli.sim)?;
+    if link.generation() == axon_core::Generation::V1 {
+        return run_v1(link, cli.cmd);
+    }
+    let mut c = Client::new(link);
     println!("Connected: {}", c.description());
     c.handshake().map_err(|e| e.to_string())?;
 

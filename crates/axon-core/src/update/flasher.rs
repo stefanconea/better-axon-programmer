@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::frames::{self, Rng};
 use super::sfm::SfmFile;
 use crate::error::Error;
-use crate::link::ProgrammerLink;
+use crate::link::{Generation, ProgrammerLink};
 use crate::pulse;
 
 #[derive(Clone, Debug)]
@@ -58,8 +58,37 @@ impl Default for FlashOptions {
     }
 }
 
+struct Style {
+    v1: bool,
+}
+
+impl Style {
+    fn of(link: &dyn ProgrammerLink) -> Self {
+        Self { v1: link.generation() == Generation::V1 }
+    }
+    fn is_enter_reply(&self) -> fn(&[u8]) -> bool {
+        if self.v1 { frames::is_enter_reply_v1 } else { frames::is_enter_reply }
+    }
+    fn finish_frame(&self) -> crate::frame::Frame {
+        if self.v1 { frames::finish_frame_v1() } else { frames::finish_frame() }
+    }
+    fn is_finish_reply(&self) -> fn(&[u8]) -> bool {
+        if self.v1 { frames::is_finish_reply_v1 } else { frames::is_finish_reply }
+    }
+    fn needs_pulse_off(&self) -> bool {
+        !self.v1
+    }
+    fn shape(&self, mut frame: crate::frame::Frame) -> crate::frame::Frame {
+        if self.v1 {
+            frame[3 + frames::REGION_LEN..].fill(0);
+        }
+        frame
+    }
+}
+
 pub fn probe_bootloader(link: &mut dyn ProgrammerLink, opts: &FlashOptions) -> Result<String, Error> {
-    let enter = link.exchange(&frames::enter_frame(), &frames::is_enter_reply, opts.ack_timeout)?;
+    let style = Style::of(link);
+    let enter = link.exchange(&frames::enter_frame(), &style.is_enter_reply(), opts.ack_timeout)?;
     Ok(frames::bootloader_id(&enter))
 }
 
@@ -71,13 +100,16 @@ pub struct BootloaderInfo {
 }
 
 pub fn check_bootloader(link: &mut dyn ProgrammerLink, opts: &FlashOptions) -> Result<BootloaderInfo, String> {
-    link.exchange(&pulse::pulse_off_frame(), &pulse::is_pulse_off_reply, opts.ack_timeout)
-        .map_err(|e| io(e, "The programmer did not answer the preparation frame"))?;
+    let style = Style::of(link);
+    if style.needs_pulse_off() {
+        link.exchange(&pulse::pulse_off_frame(), &pulse::is_pulse_off_reply, opts.ack_timeout)
+            .map_err(|e| io(e, "The programmer did not answer the preparation frame"))?;
+    }
     let enter = link
-        .exchange(&frames::enter_frame(), &frames::is_enter_reply, opts.ack_timeout)
+        .exchange(&frames::enter_frame(), &style.is_enter_reply(), opts.ack_timeout)
         .map_err(|e| io(e, "The bootloader did not respond"))?;
     let info = BootloaderInfo { version: frames::bootloader_version(&enter), id: frames::bootloader_id(&enter) };
-    let _ = link.exchange(&frames::finish_frame(), &frames::is_finish_reply, opts.ack_timeout);
+    let _ = link.exchange(&style.finish_frame(), &style.is_finish_reply(), opts.ack_timeout);
     Ok(info)
 }
 
@@ -97,7 +129,8 @@ pub fn flash(
         Ok(()) => Ok(()),
         Err(e) => {
             if !erased {
-                let _ = link.exchange(&frames::finish_frame(), &frames::is_finish_reply, opts.ack_timeout);
+                let style = Style::of(link);
+                let _ = link.exchange(&style.finish_frame(), &style.is_finish_reply(), opts.ack_timeout);
             }
             Err(FlashError { message: e, servo_may_be_unbootable: erased })
         }
@@ -119,17 +152,20 @@ fn run(
     progress: &mut dyn FnMut(FlashProgress),
     erased: &mut bool,
 ) -> Result<(), String> {
+    let style = Style::of(link);
     let total = image.erase_pages.len() + image.records.len();
     let mut done = 0usize;
     let mut report = |phase: String, done: usize| progress(FlashProgress { phase, done, total });
 
     report("Preparing".into(), 0);
-    link.exchange(&pulse::pulse_off_frame(), &pulse::is_pulse_off_reply, opts.ack_timeout)
-        .map_err(|e| io(e, "The update preparation failed"))?;
+    if style.needs_pulse_off() {
+        link.exchange(&pulse::pulse_off_frame(), &pulse::is_pulse_off_reply, opts.ack_timeout)
+            .map_err(|e| io(e, "The update preparation failed"))?;
+    }
 
     report("Entering update mode".into(), 0);
     let enter = link
-        .exchange(&frames::enter_frame(), &frames::is_enter_reply, opts.ack_timeout)
+        .exchange(&frames::enter_frame(), &style.is_enter_reply(), opts.ack_timeout)
         .map_err(|e| io(e, "The update request failed"))?;
     let boot_id = frames::bootloader_id(&enter);
     if !boot_id.eq_ignore_ascii_case(&image.bootloader_id) {
@@ -150,8 +186,8 @@ fn run(
 
     for &page in &image.erase_pages {
         report(format!("Erasing 0x{page:04X}"), done);
-        let frame = frames::erase_page_frame(page, &key, rng);
-        *erased = true;
+        let frame = style.shape(frames::erase_page_frame(page, &key, rng));
+        *erased = true; // from the moment an erase command is sent, the old firmware may already be gone
         send_data(link, &frame, frames::ERASE_ACK, opts, &format!("erase page 0x{page:04X}"))?;
         done += 1;
     }
@@ -160,13 +196,13 @@ fn run(
         if done % 8 == 0 {
             report(format!("Writing 0x{:04X}", rec.address), done);
         }
-        let frame = frames::record_frame(rec, &key, rng).map_err(|e| e.to_string())?;
+        let frame = style.shape(frames::record_frame(rec, &key, rng).map_err(|e| e.to_string())?);
         send_data(link, &frame, rec.checksum(), opts, &format!("record at 0x{:04X}", rec.address))?;
         done += 1;
     }
 
     report("Finishing".into(), done);
-    link.exchange(&frames::finish_frame(), &frames::is_finish_reply, opts.ack_timeout)
+    link.exchange(&style.finish_frame(), &style.is_finish_reply(), opts.ack_timeout)
         .map_err(|e| io(e, "The programmer did not confirm the end of the update"))?;
     report("Done".into(), total);
     Ok(())

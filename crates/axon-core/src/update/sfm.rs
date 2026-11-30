@@ -245,10 +245,10 @@ mod sfw_tests {
     #[test]
     fn every_v1_sfw_file_opens_with_the_v1_bootloader_id() {
         for (name, model, erases) in [
-            ("Axon_Mini_Servo_Mode (1).sfw", "SA33", 13),
+            ("Axon_Mini_Servo_Mode.sfw", "SA33", 13),
             ("Axon_Mini_CR_Mode.sfw", "SA33", 13),
-            ("Axon_Max_Servo_Mode (1).sfw", "SA81BHMW", 13),
-            ("Axon_Max_CR_Mode (2).sfw", "SA81BHMW", 13),
+            ("Axon_Max_Servo_Mode.sfw", "SA81BHMW", 13),
+            ("Axon_Max_CR_Mode.sfw", "SA81BHMW", 13),
         ] {
             let f = SfmFile::parse(&firmware(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(f.bootloader_id, "0801", "{name}");
@@ -267,7 +267,7 @@ mod sfw_tests {
 
     #[test]
     fn the_flashed_mini_image_matches_the_records_sent_to_the_servo() {
-        let f = SfmFile::parse(&firmware("Axon_Mini_Servo_Mode (1).sfw")).unwrap();
+        let f = SfmFile::parse(&firmware("Axon_Mini_Servo_Mode.sfw")).unwrap();
         let first = &f.records[0];
         assert_eq!((first.address, first.data.len()), (0x1A96, 16));
         assert_eq!(first.data[..8], [0xF7, 0xFD, 0xFB, 0xFB, 0xFE, 0xFE, 0xFD, 0x00]);

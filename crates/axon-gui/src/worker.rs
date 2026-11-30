@@ -299,8 +299,8 @@ impl Worker {
             }
             Cmd::Flash { image, recover } => self.run_flash(&image, recover),
             Cmd::CheckBootloader { image, source } => {
-                let result = match self.client.as_mut() {
-                    Some(c) => update::check_bootloader(&mut c.link, &FlashOptions::default()),
+                let result = match self.update_link() {
+                    Some(link) => update::check_bootloader(link, &FlashOptions::default()),
                     None => Err("The programmer is not connected".to_string()),
                 };
                 match &result {
@@ -365,12 +365,20 @@ impl Worker {
             c.try_read_identity().and_then(|id| {
                 let id = id.ok_or_else(|| axon_core::Error::Protocol("No servo is attached to the programmer.".into()))?;
                 match id.kind() {
-                    V1Kind::Axon => c.read_block().map(|b| Read::Axon(id, b)),
+                    V1Kind::Axon | V1Kind::AxonCr => c.read_block().map(|b| Read::Axon(id, b)),
                     V1Kind::Agfrc => c.read_agf_block().map(|b| Read::Agf(id, b)),
-                    V1Kind::Other(k) => Err(axon_core::Error::Protocol(format!(
-                        "This servo (identity {}, type 0x{k:02X}) is not supported yet. Nothing was read or written.",
-                        id.version()
-                    ))),
+                    V1Kind::Other(k) => {
+                        // Not shown or edited, but the settings block is read (a read changes nothing) and put into the message,
+                        // so a new servo type can be added from a log.
+                        let raw = match c.read_block() {
+                            Ok(b) => format!(" Raw settings block: {}", axon_core::frame::hex(b.bytes())),
+                            Err(e) => format!(" The settings could not be read either: {e}"),
+                        };
+                        Err(axon_core::Error::Protocol(format!(
+                            "This servo (identity {}, type 0x{k:02X}) is not supported yet. Nothing was written.{raw}",
+                            id.version()
+                        )))
+                    }
                 }
             })
         };
@@ -460,14 +468,22 @@ impl Worker {
         }
     }
 
+    /// The raw link of whichever programmer is connected (v2 or v1): the update frames go through it either way.
+    fn update_link(&mut self) -> Option<&mut Box<dyn ProgrammerLink>> {
+        if let Some(c) = self.client.as_mut() {
+            return Some(&mut c.link);
+        }
+        self.v1.as_mut().map(|c| &mut c.link)
+    }
+
     fn run_flash(&mut self, image: &SfmFile, recover: bool) {
-        if self.client.is_none() {
+        if self.client.is_none() && self.v1.is_none() {
             return;
         }
         self.log(format!("{} started.", if recover { "Recover" } else { "Flash" }));
-        let Some(c) = self.client.as_mut() else { return };
         let tx = self.ev_tx.clone();
         let ctx = self.ctx.clone();
+        let Some(link) = self.update_link() else { return };
         let mut progress = |p: FlashProgress| {
             let _ = tx.send(Event::FlashProgress(p));
             ctx.request_repaint();
@@ -477,8 +493,7 @@ impl Worker {
             rand::thread_rng().fill(&mut v[..]);
             v
         };
-
-        let result = update::flash(&mut c.link, image, &FlashOptions::default(), &mut rng, &mut progress);
+        let result = update::flash(link, image, &FlashOptions::default(), &mut rng, &mut progress);
         match &result {
             Ok(()) => {
                 self.log("Update finished. The servo is restarting...");

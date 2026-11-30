@@ -69,9 +69,14 @@ impl V1Identity {
         self.raw.iter().map(|b| format!("{b:02X}")).collect()
     }
 
+    pub fn firmware(&self) -> String {
+        format!("V{:02X}{:02X}{:02X}", self.raw[1], self.raw[2], self.raw[3])
+    }
+
     pub fn kind(&self) -> V1Kind {
         match (self.raw[0], self.raw[2]) {
             (0x03, 0x01) => V1Kind::Axon,
+            (0x04, 0x01) => V1Kind::AxonCr,
             (0x33, 0x01) => V1Kind::Agfrc,
             (k, _) => V1Kind::Other(k),
         }
@@ -81,7 +86,7 @@ impl V1Identity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum V1Kind {
     Axon,
-
+    AxonCr,
     Agfrc,
 
     Other(u8),
@@ -227,6 +232,12 @@ impl V1Block {
             .and_then(|s| s.try_into().ok())
             .ok_or_else(|| Error::Protocol(format!("v1 settings block needs {BLOCK_SIZE} bytes, got {}", data.len())))?;
         Ok(V1Block { bytes })
+    }
+
+    /// The servo's model name, printable text from 0x40 with the `*` padding removed (`SA33****` on a Mini, `SA81BHMW` on a Max); the firmware files carry the same
+    /// name in their first line (`@0801SA33`), which is what the stock program compares before it flashes.
+    pub fn model(&self) -> String {
+        self.bytes[0x40..].iter().take_while(|&&b| (0x20..0x7F).contains(&b)).map(|&b| b as char).collect::<String>().trim_end_matches(|c: char| c == '*' || c == ' ').to_string()
     }
 
     pub fn bytes(&self) -> &[u8; BLOCK_SIZE] {
@@ -536,6 +547,52 @@ impl V1Settings {
     }
 }
 
+/// The settings the stock v1 program offers for a servo with the CR Mode firmware (identity type `04`): its second tab shows only
+/// **PWM Power**, **ProPTL** and **Inversion** (read from its code: `0x4054A0` fills the tab from the block, `0x406248` writes it back).
+/// PWM Power is byte 0x12 (`n / 255` as a percentage), ProPTL is byte 0x36 shown in tenths of a second (slider 0..=255, so 0.0..25.5 s),
+/// Inversion is bit 0x02 of byte 0x25 (written together with the opposite value of bit 0x01, as in Servo Mode). Nothing else is
+/// written for a CR servo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct V1CrSettings {
+    pub max_power: u8,
+    /// Raw byte 0x36, in tenths of a second.
+    pub ptl: u8,
+    pub inversion: bool,
+}
+
+impl V1CrSettings {
+    pub fn from_block(block: &V1Block) -> V1CrSettings {
+        let b = &block.bytes;
+        V1CrSettings { max_power: b[0x12], ptl: b[0x36], inversion: b[FLAGS_ADDR] & INVERSION_BIT != 0 }
+    }
+
+    /// The block to write: `block` with only the fields that differ from `baseline` changed, exactly the bytes the stock program
+    /// writes for a CR servo.
+    pub fn apply(&self, block: &V1Block, baseline: &V1CrSettings) -> V1Block {
+        let mut out = block.clone();
+        let b = &mut out.bytes;
+        if self.max_power != baseline.max_power {
+            b[0x12] = self.max_power.max(MAX_POWER_LIMITS.0);
+        }
+        if self.ptl != baseline.ptl {
+            b[0x36] = self.ptl;
+        }
+        if self.inversion != baseline.inversion {
+            set_bit(&mut b[FLAGS_ADDR], INVERSION_BIT, self.inversion);
+            b[FLAGS_ADDR] ^= 0x01;
+        }
+        out
+    }
+
+    pub fn changed(&self, baseline: &V1CrSettings) -> usize {
+        [self.max_power != baseline.max_power, self.ptl != baseline.ptl, self.inversion != baseline.inversion].iter().filter(|&&c| c).count()
+    }
+
+    pub fn ptl_seconds(&self) -> f32 {
+        self.ptl as f32 / 10.0
+    }
+}
+
 fn set_bit(byte: &mut u8, bit: u8, on: bool) {
     if on {
         *byte |= bit;
@@ -656,6 +713,43 @@ pub struct SimulatedV1Device {
     pub link_broken: bool,
 
     agf: Option<[u8; AGF_BLOCK_SIZE]>,
+    /// The bootloader side, for testing the firmware update (docs/captures/v1-firmware-update-hid.txt).
+    pub boot: V1Bootloader,
+}
+
+/// A simulated v1 bootloader: enter, challenge, erase, records, finish, with the reply layouts seen on the real programmer.
+pub struct V1Bootloader {
+    pub id: String,
+    /// True after the enter frame, until the finish frame.
+    pub active: bool,
+    pub finished: bool,
+    /// Pages (address >> 9) erased in this session.
+    pub erased_pages: std::collections::BTreeSet<u16>,
+    /// Flash bytes written in this session, by address.
+    pub flash: std::collections::BTreeMap<u16, u8>,
+    key: Option<[u8; 22]>,
+    /// The 22 bytes the device answers a challenge with (the real one differs per session; this one is the captured stream).
+    pub device_stream: [u8; 22],
+    /// Every data frame's tail (bytes 25..) must be zero, as the stock software sends it. Counts frames that were not.
+    pub nonzero_tails: usize,
+}
+
+impl Default for V1Bootloader {
+    fn default() -> Self {
+        let stream = from_hex("a5b4c3d2e1f0ffa4b3c2d1e0effea3b2c1d0dfeefda2").expect("valid hex");
+        let mut device_stream = [0u8; 22];
+        device_stream.copy_from_slice(&stream);
+        Self {
+            id: "0801".into(),
+            active: false,
+            finished: false,
+            erased_pages: Default::default(),
+            flash: Default::default(),
+            key: None,
+            device_stream,
+            nonzero_tails: 0,
+        }
+    }
 }
 
 pub const PROBED_AGF_BLOCK_HEX: &str = "3e8c1c48f02ff064828208dcca735234689cdc0a69900000000301010101011c031841353042484c572aff";
@@ -670,7 +764,7 @@ impl SimulatedV1Device {
     pub fn new() -> Self {
         let mut block = [0u8; BLOCK_SIZE];
         block.copy_from_slice(&from_hex(CAPTURED_BLOCK_HEX).expect("valid hex"));
-        Self { block, servo_present: true, write_count: 0, frames_seen: Vec::new(), last_reply: None, link_broken: false, agf: None }
+        Self { block, servo_present: true, write_count: 0, frames_seen: Vec::new(), last_reply: None, link_broken: false, agf: None, boot: V1Bootloader::default() }
     }
 
     pub fn block(&self) -> V1Block {
@@ -693,6 +787,45 @@ impl SimulatedV1Device {
         self.link_broken = false;
     }
 
+    /// An erase or record frame in the bootloader: decrypt with the session key, apply, answer with the echo and the ack byte.
+    fn boot_data(&mut self, f: &[u8]) -> Vec<u8> {
+        use crate::update::frames as uf;
+        let key = self.boot.key.expect("key");
+        if f[3 + uf::REGION_LEN..].iter().any(|&b| b != 0) {
+            self.boot.nonzero_tails += 1;
+        }
+        let mut ack = f.to_vec();
+        ack[1] = 0x01;
+        ack[2] = 0x00;
+        let mut plain = [0u8; uf::REGION_LEN];
+        for i in 0..uf::REGION_LEN {
+            plain[i] = f[3 + i] ^ key[i];
+        }
+        let mut answer = 0xEEu8;
+        if plain[0] == uf::ERASE_MARKER {
+            let page = u16::from_be_bytes([plain[1], plain[2]]);
+            self.boot.erased_pages.insert(page >> 9);
+            for a in page..page.saturating_add(0x200) {
+                self.boot.flash.remove(&a);
+            }
+            answer = uf::ERASE_ACK;
+        } else if plain[0] == uf::RECORD_MARKER && (plain[1] as usize) <= 16 {
+            let len = plain[1] as usize;
+            let raw = &plain[1..1 + len + 5];
+            let addr = u16::from_be_bytes([raw[1], raw[2]]);
+            let last = addr as usize + len.max(1) - 1;
+            let sum = raw.iter().fold(0u8, |a, &b| a.wrapping_add(b));
+            if sum == 0 && self.boot.erased_pages.contains(&(addr >> 9)) && self.boot.erased_pages.contains(&((last >> 9) as u16)) {
+                for i in 0..len {
+                    self.boot.flash.insert(addr + i as u16, raw[4 + i]);
+                }
+                answer = raw[len + 4];
+            }
+        }
+        ack[5] = answer;
+        ack
+    }
+
     fn handle(&mut self, f: &[u8]) -> Vec<u8> {
         let mut r = [0u8; FRAME_LEN];
         r[0] = REPORT_ID;
@@ -712,6 +845,35 @@ impl SimulatedV1Device {
                     r[2] = 0xFA;
                     r[4] = 0x01;
                 }
+            }
+            crate::update::frames::ENTER => {
+                let id = &self.boot.id;
+                r[3] = 0x01;
+                r[4] = 0x02;
+                r[5..9].copy_from_slice(b"V0.3");
+                r[9] = u8::from_str_radix(&id[..2], 16).unwrap_or(0);
+                r[10] = u8::from_str_radix(&id[2..], 16).unwrap_or(0);
+                self.boot.active = true;
+                self.boot.finished = false;
+                self.boot.key = None;
+                self.boot.erased_pages.clear();
+                self.boot.flash.clear();
+            }
+            crate::update::frames::CHALLENGE if self.boot.active => {
+                r[3] = f[3];
+                r[4] = f[4];
+                let mut key = [0u8; 22];
+                for i in 0..22 {
+                    r[5 + i] = self.boot.device_stream[i];
+                    key[i] = f[3 + i] ^ self.boot.device_stream[i];
+                }
+                self.boot.key = Some(key);
+            }
+            crate::update::frames::DATA if self.boot.active && self.boot.key.is_some() => return self.boot_data(f),
+            crate::update::frames::FINISH if self.boot.active => {
+                self.boot.active = false;
+                self.boot.finished = true;
+                r[3..6].copy_from_slice(&f[3..6]);
             }
             cmd::READ_BLOCK | cmd::WRITE_BLOCK if self.link_broken && self.servo_present => {
                 r[2] = 0x02;
@@ -769,7 +931,8 @@ impl SimulatedV1Device {
 impl ProgrammerLink for SimulatedV1Device {
     fn exchange(&mut self, frame: &[u8], is_reply: &dyn Fn(&[u8]) -> bool, _timeout: Duration) -> Result<Vec<u8>> {
         self.frames_seen.push(frame.to_vec());
-        if self.last_reply.is_some_and(|t| t.elapsed() < Duration::from_millis(20)) {
+        let update = (crate::update::frames::ENTER..=crate::update::frames::FINISH).contains(&frame[1]);
+        if !update && self.last_reply.is_some_and(|t| t.elapsed() < Duration::from_millis(20)) {
             self.link_broken = true;
         }
         let reply = self.handle(frame);

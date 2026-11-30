@@ -157,6 +157,20 @@ tools/             scripts for decrypting and re-encrypting firmware, the icon g
 We haven't been able to tell which microcontroller is inside the servos, so the register names in the disassembly are
 guesses borrowed from a similar chip. Don't trust them.
 
+## Firmware file keys
+
+| Servo generation | File | Cipher | Key | Notes |
+|---|---|---|---|---|
+| v2 (MK2, programmer VID 0x0473) | `.sfm` | AES-128-CBC, zero IV, no padding | `77 0B AC D9 28 01 CE 8A 30 2D A2 10 CD 24 8D 1F` | 16-byte opaque header, then the encrypted text. Bootloader id `0822`. |
+| v1 (Axon v1, programmer VID 0x0471) | `.sfw` | AES-128, header block in ECB, body in CBC with a zero IV, no padding | `54 54 54 54 54 54 54 54 54 54 54 54 54 54 54 54` (sixteen times ASCII `T`) | Header block = `<u32 LE text length> + 12 x 'x'`, encrypted on its own, then the encrypted text padded to 16 bytes. Bootloader id `0801`. |
+| v2 program cards | `.pcf` | other key and IV | not recorded here | |
+
+Both file types decrypt to the same text layout (`@<id><model>`, `$<page>` erase lines, `:<record>` Intel HEX
+records, `:00000001FF`). The v1 key was found by hooking the key setup of the stock v1 program while it opened a
+`.sfw` file (it is a native program with a Rijndael implementation, so the key is not a constant in the file).
+The v1 models are named `SA33` (Axon Mini) and `SA81BHMW` (Axon Max) in the files. Details and the update
+protocol are in `docs/hid-protocol.md` (sections 3.2d and 9).
+
 ## Who made this
 
 Made by Andrei "PzmuV1517" Banu and Stefan Conea of QuantumRobotics #14270 <3

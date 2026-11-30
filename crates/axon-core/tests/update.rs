@@ -352,3 +352,94 @@ fn recover_check_fails_with_a_message_when_nothing_answers() {
     let msg = check_bootloader(&mut Dead, &FlashOptions::default()).unwrap_err();
     assert!(msg.contains("did not answer") && msg.contains("no answer"), "{msg}");
 }
+
+// ---- the v1 programmer ---------------------------------------------------------------------------------
+
+mod v1_flash {
+    use std::collections::BTreeMap;
+
+    use axon_core::sim::SimulatedDevice;
+    use axon_core::update::frames;
+    use axon_core::update::{check_bootloader, flash, probe_bootloader, FlashOptions, SfmFile};
+    use axon_core::v1::SimulatedV1Device;
+
+    use super::common::random_bytes;
+
+    fn sfw(name: &str) -> SfmFile {
+        let bytes = std::fs::read(format!("{}/../../firmware/original/{name}", env!("CARGO_MANIFEST_DIR"))).expect("vendor firmware");
+        SfmFile::parse(&bytes).unwrap()
+    }
+
+    fn run(dev: &mut dyn axon_core::link::ProgrammerLink, image: &SfmFile) -> Result<(), axon_core::update::FlashError> {
+        let mut rng = |n: usize| random_bytes(n);
+        flash(dev, image, &FlashOptions::default(), &mut rng, &mut |_| {})
+    }
+
+    #[test]
+    fn the_v1_frames_match_the_stock_software_capture() {
+        // docs/captures/v1-firmware-update-hid.txt: enter reply, finish frame and its echo
+        let enter_reply = hex("04010001025630 2e33 0801".replace(' ', "").as_str());
+        assert!(frames::is_enter_reply_v1(&enter_reply));
+        assert!(!frames::is_enter_reply(&enter_reply), "the v2 check must not accept the v1 reply");
+        assert_eq!(frames::bootloader_version(&enter_reply), "V0.3");
+        assert_eq!(frames::bootloader_id(&enter_reply), "0801");
+        assert_eq!(frames::finish_frame_v1()[..6], [0x04, 0x83, 0x16, 0xFF, 0x55, 0xAA]);
+        assert!(frames::is_finish_reply_v1(&hex("040100ff55aa544314134e")));
+    }
+
+    fn hex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_v1_firmware_flashes_into_the_simulated_v1_bootloader() {
+        for name in ["Axon_Mini_Servo_Mode.sfw", "Axon_Max_CR_Mode.sfw"] {
+            let image = sfw(name);
+            let mut dev = SimulatedV1Device::new();
+            run(&mut dev, &image).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(dev.boot.finished, "{name}");
+            let mut expected = BTreeMap::new();
+            for r in &image.records {
+                for (i, b) in r.data.iter().enumerate() {
+                    expected.insert(r.address + i as u16, *b);
+                }
+            }
+            assert_eq!(dev.boot.flash, expected, "{name}");
+            assert_eq!(dev.boot.erased_pages.len(), image.erase_pages.len(), "{name}");
+            assert_eq!(dev.boot.nonzero_tails, 0, "the v1 frames carry zeros after the 22 encrypted bytes");
+            // enter + challenge + erases + records + finish, and no pulse-off frame
+            assert_eq!(dev.frames_seen.len(), 1 + 1 + image.erase_pages.len() + image.records.len() + 1, "{name}");
+            assert!(dev.frames_seen.iter().all(|f| f[1] != 0x91 && f[1] != 0xAC), "{name}: no v2 preparation frame");
+            assert!(!dev.link_broken);
+        }
+    }
+
+    #[test]
+    fn a_v2_firmware_is_refused_by_a_v1_bootloader_before_anything_is_erased() {
+        let image = SfmFile::load(format!("{}/../../firmware/original/Axon_MINI_MK2_Servo_Mode.sfm", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let mut dev = SimulatedV1Device::new();
+        let err = run(&mut dev, &image).unwrap_err();
+        assert!(!err.servo_may_be_unbootable, "{err}");
+        assert!(err.message.contains("0822") && err.message.contains("0801"), "{err}");
+        assert!(dev.boot.erased_pages.is_empty() && dev.boot.flash.is_empty());
+    }
+
+    #[test]
+    fn a_v1_firmware_is_refused_by_a_v2_bootloader_before_anything_is_erased() {
+        let image = sfw("Axon_Mini_Servo_Mode.sfw");
+        let mut dev = SimulatedDevice::new();
+        let err = run(&mut dev, &image).unwrap_err();
+        assert!(!err.servo_may_be_unbootable, "{err}");
+        assert!(dev.flash.is_empty());
+    }
+
+    #[test]
+    fn the_recover_pre_check_and_the_probe_work_on_a_v1_programmer() {
+        let mut dev = SimulatedV1Device::new();
+        let info = check_bootloader(&mut dev, &FlashOptions::default()).unwrap();
+        assert_eq!((info.version.as_str(), info.id.as_str()), ("V0.3", "0801"));
+        assert!(dev.boot.erased_pages.is_empty(), "nothing is erased by the pre-check");
+        let mut dev = SimulatedV1Device::new();
+        assert_eq!(probe_bootloader(&mut dev, &FlashOptions::default()).unwrap(), "0801");
+    }
+}

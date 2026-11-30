@@ -20,9 +20,15 @@ impl StockFirmware {
         let model = match self.model {
             "MAXMK2" => "MAX MK2",
             "MINIMK2" => "MINI MK2",
+            "SA33" => "Axon Mini (v1)",
+            "SA81BHMW" => "Axon Max (v1)",
             other => other,
         };
         format!("{model}, {}", self.mode)
+    }
+
+    pub fn is_v1(&self) -> bool {
+        self.file_name.ends_with(".sfw")
     }
 
     pub fn load(&self) -> Result<SfmFile> {
@@ -34,7 +40,7 @@ impl StockFirmware {
     }
 }
 
-pub const STOCK_FIRMWARE: [StockFirmware; 4] = [
+pub const STOCK_FIRMWARE: [StockFirmware; 8] = [
     StockFirmware {
         model: "MAXMK2",
         mode: "Servo Mode",
@@ -58,6 +64,31 @@ pub const STOCK_FIRMWARE: [StockFirmware; 4] = [
         mode: "CR Mode",
         file_name: "Axon_MINI_MK2_CR_Mode.sfm",
         bytes: include_bytes!("../../../../firmware/original/Axon_MINI_MK2_CR_Mode.sfm"),
+    },
+    // the older v1 servos (v1 programmer, `.sfw` files); the model is the name the servo reports, without its `*` padding
+    StockFirmware {
+        model: "SA81BHMW",
+        mode: "Servo Mode",
+        file_name: "Axon_Max_Servo_Mode.sfw",
+        bytes: include_bytes!("../../../../firmware/original/Axon_Max_Servo_Mode.sfw"),
+    },
+    StockFirmware {
+        model: "SA81BHMW",
+        mode: "CR Mode",
+        file_name: "Axon_Max_CR_Mode.sfw",
+        bytes: include_bytes!("../../../../firmware/original/Axon_Max_CR_Mode.sfw"),
+    },
+    StockFirmware {
+        model: "SA33",
+        mode: "Servo Mode",
+        file_name: "Axon_Mini_Servo_Mode.sfw",
+        bytes: include_bytes!("../../../../firmware/original/Axon_Mini_Servo_Mode.sfw"),
+    },
+    StockFirmware {
+        model: "SA33",
+        mode: "CR Mode",
+        file_name: "Axon_Mini_CR_Mode.sfw",
+        bytes: include_bytes!("../../../../firmware/original/Axon_Mini_CR_Mode.sfw"),
     },
 ];
 
@@ -90,6 +121,10 @@ mod tests {
             ("Axon_MAX_MK2_CR_Mode.sfm", "eb6874e2769f8475ca5ab3bc42c6e3de2078171587809bd73246b5a626241587"),
             ("Axon_MINI_MK2_Servo_Mode.sfm", "07f0976f7cf6cd2404f3efcaf8d109f191d73a5958474065bd0d863e1abde418"),
             ("Axon_MINI_MK2_CR_Mode.sfm", "a00f203ca736220d583dd4043c2b638347adb4ae02542df8b17677816157d6d0"),
+            ("Axon_Max_Servo_Mode.sfw", "6573946de5eeeb3dbf739ea79cfc71c649ba7cbd29bb3e781227a32cdca7db2e"),
+            ("Axon_Max_CR_Mode.sfw", "1e7428593cac311dea15f470f6ae194ff128bef9de134d6679b4fefbd1985631"),
+            ("Axon_Mini_Servo_Mode.sfw", "c9f038a854629c1f237e5008c9444a829d2fe5744203bcc959c8fd0c2e95c2c3"),
+            ("Axon_Mini_CR_Mode.sfw", "684ba8d5f904b183e635469b6f55341b0bf7cb49546a6f069d59504cf9ae6380"),
         ];
         for (file, hash) in expected {
             let f = STOCK_FIRMWARE.iter().find(|f| f.file_name == file).unwrap_or_else(|| panic!("{file} is not built in"));

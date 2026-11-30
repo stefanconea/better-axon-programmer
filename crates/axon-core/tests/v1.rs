@@ -323,7 +323,8 @@ fn overload_levels_round_trip_every_byte_and_only_changed_levels_are_written() {
 fn identities_pick_the_servo_kind() {
     assert_eq!(V1Identity { raw: [0x03, 0x21, 0x01, 0x08] }.kind(), V1Kind::Axon);
     assert_eq!(V1Identity { raw: [0x33, 0x32, 0x01, 0x02] }.kind(), V1Kind::Agfrc);
-    assert_eq!(V1Identity { raw: [0x04, 0x00, 0x01, 0x00] }.kind(), V1Kind::Other(0x04));
+    assert_eq!(V1Identity { raw: [0x04, 0x02, 0x01, 0x08] }.kind(), V1Kind::AxonCr);
+    assert_eq!(V1Identity { raw: [0x05, 0x00, 0x01, 0x00] }.kind(), V1Kind::Other(0x05));
 }
 
 #[test]
@@ -510,4 +511,67 @@ fn the_v1_wire_capture_is_well_formed_and_the_write_changes_only_sensitivity() {
 
     let ours = write_frame(0x00, &written.bytes()[..0x3B]).unwrap();
     assert_eq!(ours[5..5 + 0x3B], w1[6..6 + 0x3B]);
+}
+
+#[test]
+fn the_model_name_of_the_captured_servo_is_read_from_the_block() {
+    // docs: "SA81BHMW" at 0x40 on the captured servo; the firmware files for it start with `@0801SA81BHMW`
+    let dev = SimulatedV1Device::new();
+    assert_eq!(dev.block().model(), "SA81BHMW");
+}
+
+#[test]
+fn the_model_name_drops_the_star_padding_of_a_mini() {
+    // reported by the app on a real Mini: the block holds `SA33****`, the firmware files say `SA33`
+    let mut raw = *SimulatedV1Device::new().block().bytes();
+    raw[0x40..].fill(0);
+    raw[0x40..0x48].copy_from_slice(b"SA33****");
+    assert_eq!(V1Block::new(&raw).unwrap().model(), "SA33");
+}
+
+#[test]
+fn the_v1_firmware_text_is_v_and_three_identity_bytes() {
+    // identity 03 21 01 08 (the captured Max servo) and 03 02 01 08 (a Mini after the update capture): the stock v1 program prints
+    // "V%.2X%.2X%.2X" of the bytes after the kind byte
+    assert_eq!(V1Identity { raw: [0x03, 0x21, 0x01, 0x08] }.firmware(), "V210108");
+    assert_eq!(V1Identity { raw: [0x03, 0x02, 0x01, 0x08] }.firmware(), "V020108");
+    assert_eq!(V1Identity { raw: [0x33, 0x32, 0x01, 0x02] }.firmware(), "V320102");
+}
+
+#[test]
+fn a_cr_mode_mini_block_is_read_like_any_other_axon_block() {
+    // read by the app from a real Mini after flashing Axon_Mini_CR_Mode.sfw (identity 04 02 01 08)
+    let hex = "3bd00bf624210003000a00bafa0000dc0cdcdcdc050505050a002d002d002d000000000001a30001c201c201c20000001e08160000a01e805040782420000000534133332a2a2a2a0000000000000000000000000000000000000000000000";
+    let raw = from_hex(hex).unwrap();
+    let block = V1Block::new(&raw).unwrap();
+    assert_eq!(block.model(), "SA33");
+    let id = V1Identity { raw: [0x04, 0x02, 0x01, 0x08] };
+    assert_eq!(id.kind(), V1Kind::AxonCr);
+    assert_eq!(id.firmware(), "V020108");
+    let s = V1Settings::from_block(&block);
+    // writing back an unchanged window changes nothing in the block
+    let again = s.apply(&block, &s);
+    assert_eq!(again.bytes(), block.bytes());
+}
+
+#[test]
+fn a_cr_servo_writes_only_the_bytes_the_stock_cr_tab_writes() {
+    use axon_core::v1::V1CrSettings;
+    let hex = "3bd00bf624210003000a00bafa0000dc0cdcdcdc050505050a002d002d002d000000000001a30001c201c201c20000001e08160000a01e805040782420000000534133332a2a2a2a0000000000000000000000000000000000000000000000";
+    let raw = from_hex(hex).unwrap();
+    let block = V1Block::new(&raw).unwrap();
+    let base = V1CrSettings::from_block(&block);
+    assert_eq!((base.max_power, base.ptl, base.inversion), (220, 30, true)); // what the stock window showed: 86.3 %, 3.0 s, on
+    assert_eq!(base.ptl_seconds(), 3.0);
+    let mut s = base;
+    s.max_power = 200;
+    s.ptl = 45;
+    s.inversion = false;
+    let out = s.apply(&block, &base);
+    let diff: Vec<usize> = (0..raw.len()).filter(|&i| out.bytes()[i] != raw[i]).collect();
+    assert_eq!(diff, vec![0x12, 0x25, 0x36], "power, the flags byte (inversion) and ProPTL only");
+    assert_eq!((out.bytes()[0x12], out.bytes()[0x36]), (200, 45));
+    assert_eq!(V1CrSettings::from_block(&out), s);
+    assert_eq!(s.changed(&base), 3);
+    assert_eq!(base.apply(&block, &base).bytes(), block.bytes(), "nothing changed, nothing written");
 }

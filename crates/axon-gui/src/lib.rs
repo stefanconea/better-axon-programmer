@@ -351,8 +351,9 @@ impl App {
                 }
                 Event::V1Settings { identity, block } => {
                     let name = block.name();
-                    self.model = if name.is_empty() { "v1 servo".into() } else { name };
-                    self.firmware = identity.version();
+                    let cr = if identity.kind() == axon_core::v1::V1Kind::AxonCr { " (CR Mode)" } else { "" };
+                    self.model = if name.is_empty() { format!("v1 servo{cr}") } else { format!("{name}{cr}") };
+                    self.firmware = identity.firmware();
                     self.v1.load(identity, *block);
                     self.servo_present = true;
                 }
@@ -483,6 +484,20 @@ You can still try: the update stops before erasing anything if the bootloader do
 
     fn is_v1(&self) -> bool {
         self.connected && self.generation == Generation::V1
+    }
+
+    /// Flashing needs a servo whose model is known: a v2 servo, or an Axon v1 servo (not an AGFRC one, which has no firmware file).
+    fn can_flash_here(&self) -> bool {
+        !self.is_v1() || self.v1.block.is_some()
+    }
+
+    /// The model name of the connected servo (what a firmware file's first line must name), empty when unknown.
+    fn servo_model(&self) -> String {
+        if self.is_v1() {
+            self.v1.block.as_ref().map(|b| b.model()).unwrap_or_default()
+        } else {
+            self.block.as_ref().map(|b| b.model()).unwrap_or_default()
+        }
     }
 
     fn has_changes(&self) -> bool {
@@ -786,7 +801,7 @@ You can still try: the update stops before erasing anything if the bootloader do
     }
 
     fn start_flash(&mut self, recover: bool) {
-        let Some(path) = platform::pick_file("Choose a firmware file (.sfm)", "Axon firmware (*.sfm)", &["sfm"]) else {
+        let Some(path) = platform::pick_file("Choose a firmware file (.sfm or .sfw)", "Axon firmware (*.sfm, *.sfw)", &["sfm", "sfw"]) else {
             return;
         };
         let image = match SfmFile::load(&path) {
@@ -827,7 +842,7 @@ You can still try: the update stops before erasing anything if the bootloader do
     }
 
     fn build_confirm(&mut self, image: SfmFile, source: String, recover: bool, bootloader_note: String) {
-        let servo_model = self.block.as_ref().map(|b| b.model()).unwrap_or_default();
+        let servo_model = self.servo_model();
         if !recover && !servo_model.eq_ignore_ascii_case(&image.model) {
             self.status = format!(
                 "Firmware is for {} but the servo is {}. Nothing was changed.",
@@ -839,7 +854,7 @@ You can still try: the update stops before erasing anything if the bootloader do
         }
         let mut image = image;
         let mut jingle_note = String::new();
-        if self.jingle.enabled && !recover {
+        if self.jingle.enabled && !recover && !self.is_v1() {
             let applied = self.jingle.resolve().and_then(|(j, _)| jingle::apply(&image, &j, self.jingle.scale_percent));
             match applied {
                 Ok((patched, _)) => {
@@ -1020,11 +1035,11 @@ impl App {
                         self.write_clicked();
                     }
                     ui.separator();
-                    if ui.add_enabled(self.servo_present && idle && !self.is_v1(), Button::new("Flash firmware...")).clicked() {
+                    if ui.add_enabled(self.servo_present && idle && self.can_flash_here(), Button::new("Flash firmware...")).clicked() {
                         ui.close_menu();
                         self.open_picker(false);
                     }
-                    if ui.add_enabled(self.connected && idle && !self.is_v1(), Button::new("Recover servo...")).clicked() {
+                    if ui.add_enabled(self.connected && idle, Button::new("Recover servo...")).clicked() {
                         ui.close_menu();
                         self.open_picker(true);
                     }
@@ -1106,10 +1121,10 @@ impl App {
                     self.revert_clicked();
                 }
                 ui.separator();
-                if ui.add_enabled(self.servo_present && idle && !self.is_v1(), Button::new("Flash...")).on_hover_text("Flash firmware: flash a .sfm file to the detected servo (the model must match).").clicked() {
+                if ui.add_enabled(self.servo_present && idle && self.can_flash_here(), Button::new("Flash...")).on_hover_text("Flash firmware: flash a .sfm file to the detected servo (the model must match).").clicked() {
                     self.open_picker(false);
                 }
-                if ui.add_enabled(self.connected && idle && !self.is_v1(), Button::new("Recover...")).on_hover_text("Recover servo: for a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
+                if ui.add_enabled(self.connected && idle, Button::new("Recover...")).on_hover_text("Recover servo: for a servo that no longer answers: flash a .sfm file through the programmer's update mode.").clicked() {
                     self.open_picker(true);
                 }
             });
@@ -1453,9 +1468,9 @@ impl App {
             Continue,
         }
         let Some((recover, mut selected)) = self.picker.as_ref().map(|p| (p.recover, p.selected)) else { return };
-        let servo_model = self.block.as_ref().map(|b| b.model()).unwrap_or_default();
-
-        let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model)).collect();
+        let servo_model = self.servo_model();
+        let v1 = self.is_v1();
+        let entries: Vec<usize> = (0..STOCK_FIRMWARE.len()).filter(|&i| STOCK_FIRMWARE[i].is_v1() == v1 && (recover || STOCK_FIRMWARE[i].model.eq_ignore_ascii_case(&servo_model))).collect();
         let mut choice = None;
         egui::Window::new(if recover { "Recover servo" } else { "Flash firmware" }).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.set_max_width(window_width(ctx, 460.0));
@@ -2006,6 +2021,56 @@ mod tests {
         assert!(harness.query_by_label_contains("CR Mode   (tag ASSV34 08/06/25)").is_some());
         assert!(harness.query_by_label_contains("MINI").is_none(), "MINI firmware must not be offered for a MAX servo");
         assert!(harness.get_by_label("Continue").is_disabled(), "nothing is chosen yet, so Continue must be disabled");
+    }
+
+    #[test]
+    fn a_v1_servo_is_offered_its_built_in_firmware_and_flashes_it() {
+        let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
+        let shared = app.clone();
+        let mut harness = Harness::builder().with_size(egui::vec2(720.0, 640.0)).with_max_steps(HARNESS_MAX_STEPS).build(move |ctx| {
+            let mut slot = shared.borrow_mut();
+            let app = slot.get_or_insert_with(|| {
+                theme::apply(ctx);
+                let mut a = App::with_library(ctx, None);
+                a.simulator = true;
+                a.sim_v1 = true;
+                a.send(Cmd::Connect { simulator: true, sim_v1: true });
+                a
+            });
+            app.ui(ctx);
+        });
+        for _ in 0..400 {
+            harness.step();
+            if app.borrow().as_ref().is_some_and(|a| a.v1.block.is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.borrow().as_ref().is_some_and(|a| a.v1.block.is_some()), "the simulated v1 servo was never read");
+        harness.run();
+        harness.get_by_label("Flash...").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("Axon Max (v1)").is_none(), "the radio list shows the mode, the model is in the heading");
+        assert!(harness.query_by_label_contains("Built-in firmware for SA81BHMW").is_some());
+        assert!(harness.query_by_label_contains("CR Mode").is_some() && harness.query_by_label_contains("Servo Mode").is_some());
+        assert!(harness.query_by_label_contains("MINI").is_none() && harness.query_by_label_contains("MAX MK2").is_none());
+        harness.get_by_label_contains("Servo Mode").click();
+        harness.run();
+        harness.get_by_label("Continue").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("Built-in firmware: Axon Max (v1), Servo Mode").is_some(), "the confirmation does not name the firmware");
+        harness.get_by_label("Flash").click();
+        let mut phase = String::new();
+        for _ in 0..3000 {
+            harness.step();
+            phase = app.borrow().as_ref().unwrap().flash_phase.clone();
+            if phase == "Done" || phase == "Failed" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let status = app.borrow().as_ref().unwrap().status.clone();
+        assert_eq!(phase, "Done", "status: {status}");
     }
 
     #[test]

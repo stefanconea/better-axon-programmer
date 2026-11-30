@@ -1,5 +1,5 @@
 # USB (HID) traffic between the stock v1 software (v1.0.5) and the v1 programmer (VID 0x0471 PID 0x13AA) during a firmware update with
-# Axon_Mini_Servo_Mode (1).sfw, captured passively with Frida hooks on WriteFile / ReadFile. W = host to programmer, R = programmer to host,
+# Axon_Mini_Servo_Mode.sfw, captured passively with Frida hooks on WriteFile / ReadFile. W = host to programmer, R = programmer to host,
 # each line is one 64-byte report (trailing zeros kept) after the report-id byte 04. Left column: seconds since the start of the capture.
 # Only the update is kept (identity polls and 'servo not connected' replies are left out). Commands: 80 enter (04 80 04 01 02 03 04), reply
 # 56 30 2e 33 08 01 (V0.3, 0x0801); 81 challenge (22 bytes), reply = 22-byte stream at bytes 5..26; 82 data (13 erase frames then 400 record

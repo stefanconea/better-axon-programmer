@@ -11,6 +11,14 @@ const HIGHEST: u8 = 108;
 
 pub struct Editor {
     pub prefs: Prefs,
+    rtttl: String,
+    import_message: String,
+}
+
+impl Editor {
+    pub fn new(prefs: Prefs) -> Self {
+        Editor { prefs, rtttl: String::new(), import_message: String::new() }
+    }
 }
 
 pub enum Outcome {
@@ -89,6 +97,22 @@ pub fn show(ctx: &egui::Context, editor: &mut Editor) -> Outcome {
         });
         prefs.jingle.steps = steps;
 
+        ui.collapsing("Import a ringtone (RTTTL)", |ui| {
+            ui.label("Paste a ringtone such as Name:b=95,o=5,d=4:c4,8c6,8d#6. It replaces the steps above.");
+            ui.add(egui::TextEdit::multiline(&mut editor.rtttl).desired_rows(2).desired_width(f32::INFINITY));
+            if ui.add_enabled(!editor.rtttl.trim().is_empty(), Button::new("Import")).clicked() {
+                match jingle::parse_rtttl(&editor.rtttl) {
+                    Ok((j, moved)) => {
+                        prefs.jingle = j;
+                        editor.import_message = format!("Imported {} steps. The tune was moved {moved:+} octaves to fit the servo's range (about 1.5 to 8 kHz); notes still outside it were moved by octaves on their own.", prefs.jingle.steps.len());
+                    }
+                    Err(e) => editor.import_message = e.to_string(),
+                }
+            }
+            if !editor.import_message.is_empty() {
+                ui.label(&editor.import_message);
+            }
+        });
         ui.horizontal(|ui| {
             ui.label("Pitch correction").on_hover_text(HELP_PITCH);
             ui.add(egui::DragValue::new(&mut prefs.scale_percent).range(50..=200).speed(0.5).suffix(" %")).on_hover_text(HELP_PITCH);
@@ -98,7 +122,10 @@ pub fn show(ctx: &egui::Context, editor: &mut Editor) -> Outcome {
         let plan = jingle::plan(&prefs.jingle, prefs.scale_percent);
         match &plan {
             Ok(p) => {
-                ui.label(format!("About {:.0} ms long. The motor is driven for {:.0} ms of the {:.0} ms allowed.", p.total_ms, p.driven_ms, jingle::max_driven_ms()));
+                ui.label(format!("About {:.1} s long. The motor is driven for {:.1} s.", p.total_ms / 1000.0, p.driven_ms / 1000.0));
+                if p.beyond_checked_length {
+                    ui.label(RichText::new(format!("This is longer than the {:.2} s of motor drive the safety checks covered (3x the stock beep). The motor and its driver can warm up. There is no limit; this is your call.", jingle::max_driven_ms() / 1000.0)).color(danger_text(ui.visuals().dark_mode)));
+                }
             }
             Err(e) => {
                 ui.label(RichText::new(e.to_string()).color(danger_text(ui.visuals().dark_mode)));

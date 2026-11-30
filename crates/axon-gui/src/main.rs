@@ -938,7 +938,7 @@ impl App {
                     }
                     if ui.add_enabled(idle, Button::new("Edit jingle...")).clicked() {
                         ui.close_menu();
-                        self.jingle_editor = Some(jingle_ui::Editor { prefs: self.jingle.clone() });
+                        self.jingle_editor = Some(jingle_ui::Editor::new(self.jingle.clone()));
                     }
                 });
                 if self.simulator {
@@ -2092,7 +2092,7 @@ mod tests {
             let mut slot = app.borrow_mut();
             let a = slot.as_mut().unwrap();
             a.jingle_path = Some(dir.join("jingle.txt"));
-            a.jingle_editor = Some(jingle_ui::Editor { prefs: JinglePrefs { enabled: true, ..JinglePrefs::default() } });
+            a.jingle_editor = Some(jingle_ui::Editor::new(JinglePrefs { enabled: true, ..JinglePrefs::default() }));
         }
         harness.run();
         assert!(harness.query_by_label("Startup jingle").is_some());
@@ -2110,12 +2110,23 @@ mod tests {
     #[test]
     fn cancelling_the_jingle_editor_changes_nothing() {
         let (mut harness, app) = connected_window();
-        app.borrow_mut().as_mut().unwrap().jingle_editor = Some(jingle_ui::Editor { prefs: JinglePrefs { enabled: true, ..JinglePrefs::default() } });
+        app.borrow_mut().as_mut().unwrap().jingle_editor = Some(jingle_ui::Editor::new(JinglePrefs { enabled: true, ..JinglePrefs::default() }));
         harness.run();
         harness.get_by_label("Cancel").click();
         harness.run();
         let slot = app.borrow();
         let a = slot.as_ref().unwrap();
         assert!(a.jingle_editor.is_none() && !a.jingle.enabled);
+    }
+
+    /// There is no length limit, but a jingle past what the safety checks covered says so, and can still be saved.
+    #[test]
+    fn a_very_long_jingle_is_allowed_but_flagged() {
+        let (mut harness, app) = connected_window();
+        let long = JinglePrefs { enabled: true, jingle: jingle::parse_rtttl("Amongus:b=95,o=5,d=4:c4,8c6,8d#6,8f6,8f#6,8f6,8d#6,c6,8c6,16a#,16d6,c6").unwrap().0, scale_percent: 100 };
+        app.borrow_mut().as_mut().unwrap().jingle_editor = Some(jingle_ui::Editor::new(long));
+        harness.run();
+        assert!(harness.query_by_label_contains("longer than the").is_some());
+        assert!(!harness.get_by_label("Save").is_disabled());
     }
 }

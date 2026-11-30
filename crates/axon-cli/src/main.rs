@@ -59,7 +59,7 @@ enum Cmd {
         input: PathBuf,
         /// Where to write the patched image.
         output: PathBuf,
-        /// Notes like "G6:70 C7:70 r:40 E7:200" (note, colon, ms; r = rest). Default: the built-in rising jingle.
+        /// Notes like "G6:70 C7:70 r:40 E7:200" (note, colon, ms; r = rest), or an RTTTL ringtone. Default: the built-in jingle.
         #[arg(long)]
         notes: Option<String>,
         /// Pitch correction in percent (100 = as written).
@@ -103,10 +103,15 @@ fn run(cli: Cli) -> Result<u8, String> {
     if let Cmd::Jingle { input, output, notes, scale } = &cli.cmd {
         let image = SfmFile::load(input).map_err(|e| e.to_string())?;
         let jingle = match notes {
-            Some(t) => update::jingle::Jingle::parse(t),
-            None => Ok(update::jingle::Jingle::default()),
-        }
-        .map_err(|e| e.to_string())?;
+            Some(t) => {
+                let (j, moved) = update::jingle::parse_any(t).map_err(|e| e.to_string())?;
+                if let Some(o) = moved {
+                    println!("Ringtone read; the tune was moved {o:+} octaves to fit the servo's range (notes still outside it were moved on their own).");
+                }
+                j
+            }
+            None => update::jingle::Jingle::default(),
+        };
         let (patched, plan) = update::jingle::apply(&image, &jingle, *scale).map_err(|e| e.to_string())?;
         std::fs::write(output, patched.to_bytes()).map_err(|e| e.to_string())?;
         println!("Jingle: {}", jingle.to_text());
@@ -116,7 +121,10 @@ fn run(cli: Cli) -> Result<u8, String> {
                 update::jingle::Entry::Rest { units } => println!("  rest {units} units"),
             }
         }
-        println!("Sound about {:.0} ms (motor driven {:.0} ms of at most {:.0}). Wrote {}", plan.total_ms, plan.driven_ms, update::jingle::max_driven_ms(), output.display());
+        println!("Sound about {:.0} ms (motor driven {:.0} ms). Wrote {}", plan.total_ms, plan.driven_ms, output.display());
+        if plan.beyond_checked_length {
+            println!("Note: the motor is driven for longer than the {:.0} ms the checks covered (3x the stock beep).", update::jingle::max_driven_ms());
+        }
         return Ok(0);
     }
     let mut c = open(cli.sim)?;

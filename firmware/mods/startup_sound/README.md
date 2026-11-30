@@ -77,9 +77,14 @@ is kept in `jingle.txt` next to the settings library.
 axon-cli jingle firmware/original/Axon_MAX_MK2_Servo_Mode.sfm out.sfm --notes "G6:70 C7:70 r:40 E7:200" [--scale 95]
 ```
 
-Notes are `C`..`B` with `#` or `b` and an octave, `:` and milliseconds; `r` is a rest. The lowest allowed pitch is about
-1.2 kHz (a state may not be held longer than 1.3x the stock beep) and the motor may be driven for at most 3x the stock
-beep in total (about 460 ms of sound); the editor and the command refuse anything outside that.
+Notes are `C`..`B` with `#` or `b` and an octave, `:` and milliseconds; `r` is a rest. `--notes` and the editor's
+*Import a ringtone* box also take an RTTTL ringtone (`Name:b=95,o=5,d=4:c4,8c6,...`).
+
+Limits: the pitch must be about 1.5 to 8 kHz (a motor state may not be held longer than 1.3x the stock beep does), so an
+imported ringtone is moved up by whole octaves to fit, and a note still outside is moved by octaves on its own. There is
+**no limit on length** (the player table holds about 27 notes/rests). The emulator checks covered motor drive up to 3x the
+stock beep (about 460 ms); past that the app and CLI say so, and the motor and its driver may warm up. Set
+`ALLOW_LONG=1` for the verifier to accept a longer jingle.
 To check a result against the stock beep in the emulator:
 
 ```

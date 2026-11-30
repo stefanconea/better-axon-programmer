@@ -13,8 +13,8 @@
 //!
 //! * no motor state is held longer than [`MAX_DWELL_RATIO`] times as long as the stock beep holds it, which sets the
 //!   lowest pitch;
-//! * the motor is driven for at most [`MAX_DRIVEN_RATIO`] times as long in total as in the stock beep, which sets the
-//!   longest jingle;
+//! * the total time the motor is driven is **not** capped (by the user's choice). [`MAX_DRIVEN_RATIO`] is the length the
+//!   emulator check covered; [`Plan::beyond_checked_length`] tells the UI when a jingle goes past it;
 //! * the player never touches a register the stock beep does not touch.
 //!
 //! Pitches assume one machine cycle per 1/16 MHz ([`FSYS_HZ`]). The chip's real clock is not known, so the absolute pitch
@@ -60,11 +60,11 @@ pub const MAX_DWELL_RATIO: f64 = 1.3;
 pub const MAX_DRIVEN_RATIO: f64 = 3.0;
 /// Highest pitch offered (the player works above it, but it is shrill and the motor barely follows).
 pub const MAX_HZ: f64 = 8000.0;
-const MAX_N: u16 = (STOCK_N as f64 * MAX_DWELL_RATIO) as u16;
+const MAX_N: u16 = (STOCK_N as f64 * MAX_DWELL_RATIO) as u16; // 222: about 1.49 kHz is the lowest pitch
 /// Silence between two notes, in units of the delay routine (about 5 ms).
 const GAP_UNITS: u8 = 6;
 /// Longest single note or rest.
-pub const MAX_STEP_MS: u16 = 2000;
+pub const MAX_STEP_MS: u16 = 10_000;
 pub const MIN_STEP_MS: u16 = 10;
 
 /// The longest total sound this limit allows, in milliseconds of motor drive.
@@ -92,8 +92,6 @@ pub enum JingleError {
     TooHigh { index: usize, hz: f64, max_hz: f64 },
     #[error("Step {index}: a length of {ms} ms is not allowed. Use {MIN_STEP_MS} to {MAX_STEP_MS} ms.")]
     BadLength { index: usize, ms: u16 },
-    #[error("This jingle drives the motor for {driven_ms:.0} ms, more than the {max_ms:.0} ms allowed (about 3 times the stock beep). Make it shorter.")]
-    TooLong { driven_ms: f64, max_ms: f64 },
     #[error("This jingle has too many steps. At most {max} fit in the firmware.")]
     TooManySteps { max: usize },
     #[error("{0}")]
@@ -203,6 +201,8 @@ pub enum Entry {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub entries: Vec<Entry>,
+    /// True when the motor is driven for longer than [`MAX_DRIVEN_RATIO`] times the stock beep.
+    pub beyond_checked_length: bool,
     /// Sound and silence the jingle plays, in milliseconds (model).
     pub total_ms: f64,
     /// How long the motor is driven, in milliseconds (model); limited by [`max_driven_ms`].
@@ -258,13 +258,10 @@ pub fn plan(jingle: &Jingle, scale_percent: u16) -> Result<Plan, JingleError> {
         }
     }
     let driven_ms = driven_cycles / FSYS_HZ * 1000.0;
-    if driven_ms > max_driven_ms() {
-        return Err(JingleError::TooLong { driven_ms, max_ms: max_driven_ms() });
-    }
     if entries.len() > max_entries() {
         return Err(JingleError::TooManySteps { max: max_entries() });
     }
-    Ok(Plan { entries, total_ms, driven_ms })
+    Ok(Plan { entries, beyond_checked_length: driven_ms > max_driven_ms(), total_ms, driven_ms })
 }
 
 fn table_bytes(plan: &Plan) -> Vec<u8> {
@@ -440,6 +437,111 @@ pub fn apply(image: &SfmFile, jingle: &Jingle, scale_percent: u16) -> Result<(Sf
     Ok((patched, plan))
 }
 
+/// Reads either the app's own text (`G6:70 C7:70 r:40`) or an RTTTL ringtone. The number is how many octaves an RTTTL
+/// tune was moved to fit the servo's range (None for the app's own text).
+pub fn parse_any(text: &str) -> Result<(Jingle, Option<i32>), JingleError> {
+    if text.contains('=') {
+        parse_rtttl(text).map(|(j, o)| (j, Some(o)))
+    } else {
+        Jingle::parse(text).map(|j| (j, None))
+    }
+}
+
+// ---- ringtone (RTTTL) import -------------------------------------------------------------------------------------------
+
+/// Reads an RTTTL ringtone like `Name:b=95,o=5,d=4:c4,8c6,8d#6,16p,8f6.`. The servo can only play about 1.5 to 8 kHz, so the
+/// whole tune is moved by whole octaves to where the fewest notes fall outside that range, and any note still outside is
+/// moved by octaves on its own (it keeps its letter, only the octave changes). Returns the jingle and how many octaves the
+/// whole tune was moved.
+pub fn parse_rtttl(text: &str) -> Result<(Jingle, i32), JingleError> {
+    let err = |m: String| JingleError::Parse(m);
+    let mut parts = text.trim().splitn(3, ':');
+    let (_name, settings, notes) = (parts.next(), parts.next(), parts.next());
+    let (Some(settings), Some(notes)) = (settings, notes) else { return Err(err("A ringtone looks like Name:b=95,o=5,d=4:c4,8c6,... (name, settings, notes separated by colons).".into())) };
+    let (mut bpm, mut octave, mut duration) = (63.0, 6i32, 4u32);
+    for item in settings.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let (k, v) = item.split_once('=').ok_or_else(|| err(format!("'{item}' in the ringtone settings should look like b=95.")))?;
+        let num: f64 = v.trim().parse().map_err(|_| err(format!("'{item}' in the ringtone settings is not a number.")))?;
+        match k.trim() {
+            "b" => bpm = num,
+            "o" => octave = num as i32,
+            "d" => duration = num as u32,
+            _ => {}
+        }
+    }
+    if bpm <= 0.0 || duration == 0 {
+        return Err(err("The ringtone's tempo (b) and default length (d) must be above zero.".into()));
+    }
+    let whole_ms = 240_000.0 / bpm;
+    let mut steps: Vec<(Option<i32>, u16)> = Vec::new(); // (midi, ms)
+    for token in notes.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+        let mut c = token.chars().peekable();
+        let mut digits = String::new();
+        while let Some(d) = c.peek().copied().filter(char::is_ascii_digit) {
+            digits.push(d);
+            c.next();
+        }
+        let len: u32 = if digits.is_empty() { duration } else { digits.parse().map_err(|_| err(format!("'{token}': bad length.")))? };
+        let letter = c.next().ok_or_else(|| err(format!("'{token}' has no note.")))?.to_ascii_lowercase();
+        let mut sharp = false;
+        let mut dotted = false;
+        let mut oct = octave;
+        for ch in c {
+            match ch {
+                '#' => sharp = true,
+                '.' => dotted = true,
+                d if d.is_ascii_digit() => oct = d as i32 - '0' as i32,
+                _ => return Err(err(format!("'{token}': unexpected '{ch}'."))),
+            }
+        }
+        if len == 0 {
+            return Err(err(format!("'{token}': the length cannot be zero.")));
+        }
+        let ms = (whole_ms / len as f64 * if dotted { 1.5 } else { 1.0 }).round().clamp(1.0, MAX_STEP_MS as f64) as u16;
+        if letter == 'p' {
+            steps.push((None, ms));
+            continue;
+        }
+        let base = match letter {
+            'c' => 0,
+            'd' => 2,
+            'e' => 4,
+            'f' => 5,
+            'g' => 7,
+            'a' => 9,
+            'b' => 11,
+            _ => return Err(err(format!("'{token}': '{letter}' is not a note (use a to g, or p for a pause)."))),
+        };
+        steps.push((Some(12 * (oct + 1) + base + sharp as i32), ms));
+    }
+    let midis: Vec<i32> = steps.iter().filter_map(|s| s.0).collect();
+    if midis.is_empty() {
+        return Err(err("The ringtone has no notes.".into()));
+    }
+    let hz = |m: i32| midi_hz(m.clamp(0, 127) as u8);
+    let (low_hz, high_hz) = (FSYS_HZ / burst_cycles(MAX_N), MAX_HZ);
+    let outside = |o: i32| midis.iter().filter(|&&m| m + 12 * o < 0 || m + 12 * o > 127 || hz(m + 12 * o) < low_hz || hz(m + 12 * o) > high_hz).count();
+    // the move (fewest octaves on a tie) that leaves the fewest notes outside the range
+    let moved = (-6..=6).min_by_key(|&o| (outside(o), o.abs())).unwrap_or(0);
+    let steps = steps
+        .into_iter()
+        .map(|(m, ms)| match m {
+            None => Step::Rest { ms },
+            Some(mut m) => {
+                m += 12 * moved;
+                while m < 127 - 12 && hz(m) < low_hz {
+                    m += 12;
+                }
+                while m > 12 && hz(m) > high_hz {
+                    m -= 12;
+                }
+                Step::Note { midi: m as u8, ms }
+            }
+        })
+        .collect();
+    Ok((Jingle { steps }, moved))
+}
+
 // ---- the user's saved choice ---------------------------------------------------------------------------------------
 
 /// What the app remembers: whether to patch, the jingle, and the pitch correction.
@@ -521,7 +623,9 @@ mod tests {
         assert!(matches!(plan(&Jingle::parse("C4:100").unwrap(), 100), Err(JingleError::TooLow { .. })));
         assert!(matches!(plan(&Jingle::parse("C9:100").unwrap(), 100), Err(JingleError::TooHigh { .. })));
         assert!(matches!(plan(&Jingle::parse("G6:5").unwrap(), 100), Err(JingleError::BadLength { .. })));
-        assert!(matches!(plan(&Jingle::parse("G6:2000 G6:2000").unwrap(), 100), Err(JingleError::TooLong { .. })));
+        let long = plan(&Jingle::parse("G6:2000 G6:2000").unwrap(), 100).unwrap();
+        assert!(long.beyond_checked_length, "past the checked length is allowed but flagged");
+        assert!(!plan(&Jingle::default(), 100).unwrap().beyond_checked_length);
         let many = vec!["G6:10"; 40].join(" ");
         assert!(matches!(plan(&Jingle::parse(&many).unwrap(), 100), Err(JingleError::TooManySteps { .. })));
     }
@@ -561,6 +665,21 @@ mod tests {
         assert_eq!(Prefs::from_text(&p.to_text()), p);
         let junk = Prefs::from_text("enabled=1\nscale=9999\nnotes=nonsense\n???");
         assert!(junk.enabled && junk.scale_percent == 100 && junk.jingle == Jingle::default());
+    }
+
+    #[test]
+    fn rtttl_is_read_and_moved_into_range() {
+        let (j, octaves) = parse_rtttl("Amongus:b=95,o=5,d=4:c4,8c6,8d#6,8f6,8f#6,8f6,8d#6,c6,8c6,16a#,16d6,c6").unwrap();
+        assert_eq!(j.steps.len(), 12);
+        assert_eq!(octaves, 1);
+        // "c4" is the note C in octave 4 (a quarter note at 95 bpm). The tune moves up one octave; that note is still too low
+        // and moves up two more on its own, to C7
+        assert_eq!(j.steps[0], Step::Note { midi: 96, ms: 632 });
+        assert_eq!(j.steps[1], Step::Note { midi: 96, ms: 316 }); // 8c6 -> C7
+        assert!(plan(&j, 100).is_ok());
+        let (p, _) = parse_rtttl("x:d=4,o=6,b=120:8c,p,4e.").unwrap();
+        assert!(matches!(p.steps[1], Step::Rest { ms: 500 }) && matches!(p.steps[2], Step::Note { ms: 750, .. }));
+        assert!(parse_rtttl("nonsense").is_err() && parse_rtttl("a:b=1:zz").is_err());
     }
 
     #[test]

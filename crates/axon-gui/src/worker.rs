@@ -26,6 +26,8 @@ pub enum Cmd {
     Write(ConfigBlock),
     /// Write a v1 settings block (built from what was read; only the edited settings differ).
     V1Write(V1Block),
+    /// Write an AGFRC servo's 43 bytes (built from what was read; only the edited settings differ), then read back.
+    AgfWrite(AgfBlock),
     TakeControl,
     SetPulse(i32),
     /// Mode dropdown: 0 = Manual, 1..=8 = Auto Level (the programmer sweeps the servo).
@@ -280,6 +282,7 @@ impl Worker {
             Cmd::Read if self.v1.is_some() => self.read_v1(),
             Cmd::Read => self.read_settings(),
             Cmd::V1Write(block) => self.write_v1(&block),
+            Cmd::AgfWrite(block) => self.write_agf(&block),
             Cmd::Write(block) => self.write_settings(&block),
             Cmd::TakeControl => {
                 if let Some(c) = self.client.as_mut() {
@@ -387,8 +390,8 @@ impl Worker {
             }
             Ok(Read::Agf(identity, block)) => {
                 self.send(Event::AgfSettings { identity, block: Box::new(block) });
-                self.log("Read AGFRC parameters OK (read only: this app does not write AGFRC servos yet).");
-                self.send(Event::Status("Read OK (AGFRC servo, read only).".into()));
+                self.log("Read AGFRC parameters OK.");
+                self.send(Event::Status("Read OK (AGFRC servo).".into()));
             }
             Err(e) => {
                 self.log(format!("Read failed: {e}"));
@@ -412,6 +415,26 @@ impl Worker {
             Err(e) => {
                 self.log(format!("Write failed: {e}"));
                 self.send(Event::Status(format!("Write failed: {e}")));
+            }
+        }
+    }
+
+    /// AGFRC write: one 43-byte frame, then the client reads it back and requires it to match.
+    fn write_agf(&mut self, block: &AgfBlock) {
+        let result = match self.v1.as_mut() {
+            Some(c) => c.write_agf_block(block),
+            None => return,
+        };
+        match result {
+            Ok(()) => {
+                self.log("Write OK (AGFRC servo; read back and checked).");
+                self.read_v1();
+                self.send(Event::Status("Write OK.".into()));
+            }
+            Err(e) => {
+                self.log(format!("Write failed: {e}"));
+                self.send(Event::Status(format!("Write failed: {e}")));
+                self.read_v1(); // show what the servo holds now
             }
         }
     }

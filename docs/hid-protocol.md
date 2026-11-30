@@ -456,9 +456,14 @@ read routine for it (0x4084b8) uses the same bytes and bits as the v2 stock prog
 Load (0x0C..0x11), and the flags at 0x14 (signal type with 0x12, inversion, lose signal). The difference: Sensitivity
 (0x02) is a plain number, 5..100 in the AGF window. Printable text at 0x22.. (`A50BHLW*`).
 
-Not used by this app yet: the AGF program **writes** 95 bytes in two frames even to an AGFRC servo (the extra 52 bytes
-are whatever is in its buffer) and does not check the reply status. This app shows AGFRC servos read only until that
-write has been seen on the wire.
+Writing: the AGF program writes 95 bytes in two frames even to an AGFRC servo (the extra 52 bytes are whatever is in
+its buffer) and does not check the reply status. This app instead writes exactly the 43 bytes it read, in one frame
+`04 cb 00 00 2b <43 bytes>` (the layout of the 43-byte read that works, and within the v2 firmware's 44-byte write
+limit), with only the changed settings re-encoded (v2 encoders; compared field by field with the AGF program's write
+routine 0x40ad80; Sensitivity = byte 0x02, 5..100), then reads the block back and requires it to match. Not yet
+confirmed on hardware. Over Load time is stored as seconds x 13 (v2) where the AGF program uses x 12.987, so a changed
+time can land one step apart. Bytes 0x00, 0x18 and 0x19 (written by the AGF program, probably OCP / OTP) are never
+touched.
 
 The AGF program on an Axon v1 servo (95-byte block) writes Sensitivity as the raw slider value (5..100) into 0x0C, and
 Soft Start as a level in byte 7 plus bit 0x10 of 0x25 for levels 1..10, while Level 11 clears bit 0x10 (Soft Start

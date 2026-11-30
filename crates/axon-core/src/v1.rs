@@ -166,6 +166,62 @@ impl AgfBlock {
     }
 }
 
+/// AGF window's Sensitivity slider limits (its form: Min 5, Max 100).
+pub const AGF_SENSITIVITY_LIMITS: (u8, u8) = (5, 100);
+
+/// The editable settings of an AGFRC servo: the v2 settings (same bytes and encodings, compared field by field with the
+/// AGF program's write routine at 0x40ad80) plus Sensitivity as the plain byte 0x02. Only fields that differ from what
+/// was read are written; every other byte of the 43 keeps its value (bytes the AGF program also writes but this app
+/// does not offer, such as 0x00, 0x18 and 0x19, are never touched).
+///
+/// One small difference from the AGF program: Over Load time is stored as seconds x 13 here (the v2 rule) and as
+/// seconds x 12.987 by the AGF program, so a changed time can land one step (0.08 s) apart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgfSettings {
+    pub common: crate::settings::EditableSettings,
+    pub sensitivity: u8,
+}
+
+impl AgfSettings {
+    pub fn from_block(b: &AgfBlock) -> AgfSettings {
+        AgfSettings { common: crate::settings::EditableSettings::from_block(&b.as_v2()), sensitivity: b.sensitivity() }
+    }
+
+    /// The block to write: `block` with only the changed fields re-encoded.
+    pub fn apply(&self, block: &AgfBlock, baseline: &AgfSettings) -> AgfBlock {
+        let mut v2 = block.as_v2();
+        self.common.apply(&mut v2, &baseline.common);
+        let mut out = AgfBlock::new(&v2.raw()[..AGF_BLOCK_SIZE]).expect("size");
+        if self.sensitivity != baseline.sensitivity {
+            out.bytes[0x02] = self.sensitivity.clamp(AGF_SENSITIVITY_LIMITS.0, AGF_SENSITIVITY_LIMITS.1);
+        }
+        out
+    }
+
+    /// How many settings differ from `baseline`.
+    pub fn changed(&self, baseline: &AgfSettings) -> usize {
+        let (a, b) = (&self.common, &baseline.common);
+        [
+            self.sensitivity != baseline.sensitivity,
+            a.damping != b.damping,
+            a.pwm_power != b.pwm_power,
+            a.inversion != b.inversion,
+            a.soft_start != b.soft_start,
+            a.signal_type != b.signal_type,
+            a.lose_signal != b.lose_signal,
+            a.startup_beep != b.startup_beep,
+            a.left_range != b.left_range,
+            a.right_range != b.right_range,
+            a.neutral != b.neutral,
+            a.over_load_seconds != b.over_load_seconds,
+            a.over_load_percent != b.over_load_percent,
+        ]
+        .iter()
+        .filter(|&&c| c)
+        .count()
+    }
+}
+
 // ---- settings block ------------------------------------------------------------------------------------------
 
 /// Sensitivity of a v1 servo, in the order of the stock slider (position 0..3).
@@ -625,6 +681,24 @@ impl<L: ProgrammerLink> V1Client<L> {
         AgfBlock::new(&r[5..5 + AGF_BLOCK_SIZE])
     }
 
+    /// Writes an AGFRC servo's 43 bytes in one frame, `04 cb 00 00 2b <43 bytes>`, then reads them back and requires them
+    /// to match. **Not the AGF program's own write** (it sends 95 bytes in two frames, padding with whatever is in its
+    /// buffer); this one sends exactly what was read, with only the changed settings re-encoded, in the frame layout of
+    /// the 43-byte read that works on the real servo. Unconfirmed on hardware until the first real write.
+    pub fn write_agf_block(&mut self, block: &AgfBlock) -> Result<()> {
+        let count = AGF_BLOCK_SIZE as u8;
+        self.chunk(&write_frame(0x00, block.bytes())?, 0x00, count)?;
+        let back = self.read_agf_block()?;
+        if back != *block {
+            let diff: Vec<String> = (0..AGF_BLOCK_SIZE)
+                .filter(|&i| back.bytes[i] != block.bytes[i])
+                .map(|i| format!("0x{i:02X}: wrote {:02X}, reads {:02X}", block.bytes[i], back.bytes[i]))
+                .collect();
+            return Err(Error::Protocol(format!("The servo did not keep the new settings ({}).", diff.join("; "))));
+        }
+        Ok(())
+    }
+
     /// Writes the whole block in two chunks, as the stock program does, and requires each echo to match what was sent.
     /// Every write reprograms the servo's settings: call it on explicit user action only.
     pub fn write_block(&mut self, block: &V1Block) -> Result<()> {
@@ -680,6 +754,11 @@ impl SimulatedV1Device {
         V1Block::new(&self.block).expect("size")
     }
 
+    /// The simulated AGFRC servo's block (`None` for the Axon v1 servo).
+    pub fn agf_block(&self) -> Option<AgfBlock> {
+        self.agf.map(|a| AgfBlock::new(&a).expect("size"))
+    }
+
     /// The same programmer with the probed AGFRC servo plugged in.
     pub fn agfrc() -> Self {
         let mut d = Self::new();
@@ -733,11 +812,19 @@ impl SimulatedV1Device {
                 let n = count.min(AGF_BLOCK_SIZE);
                 r[5..5 + n].copy_from_slice(&a[..n]);
             }
-            cmd::WRITE_BLOCK if self.agf.is_some() => {
-                // writing an AGFRC servo is not modelled (the app does not write it yet): refuse
-                r[2] = 0x02;
+            cmd::WRITE_BLOCK if self.servo_present && self.agf.is_some() => {
+                // a write that fits the 43 bytes is stored and echoed; anything else refused (not modelled further)
+                let count = f[4] as usize;
                 r[3] = f[3];
                 r[4] = f[4];
+                if f[3] == 0 && count <= AGF_BLOCK_SIZE {
+                    let a = self.agf.as_mut().expect("agf");
+                    a[..count].copy_from_slice(&f[5..5 + count]);
+                    r[5..5 + count].copy_from_slice(&f[5..5 + count]);
+                    self.write_count += 1;
+                } else {
+                    r[2] = 0x02;
+                }
             }
             cmd::READ_BLOCK | cmd::WRITE_BLOCK => {
                 let (off, count) = (f[3] as usize, f[4] as usize);

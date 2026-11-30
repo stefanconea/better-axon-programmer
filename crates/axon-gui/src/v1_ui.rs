@@ -3,8 +3,10 @@
 //! Write sends the servo's whole settings block back with only the changed settings re-encoded; every other byte keeps
 //! the value it was read with. See `axon_core::v1::V1Settings` for where each value lives and how it is encoded.
 
+use axon_core::config::{ConfigBlock, RANGE_MAX, RANGE_MIN};
+use axon_core::settings::NEUTRAL_LIMIT;
 use axon_core::v1::{
-    AgfBlock, V1Block, V1Identity, V1LosePpm, V1Sensitivity, V1Settings, DAMPING_LIMITS, LEVEL_POWER_LIMITS,
+    AgfBlock, AgfSettings, AGF_SENSITIVITY_LIMITS, V1Block, V1Identity, V1LosePpm, V1Sensitivity, V1Settings, DAMPING_LIMITS, LEVEL_POWER_LIMITS,
     LEVEL_TIME_LIMITS, MAX_POWER_LIMITS, NEUTRAL_LIMITS, RANGE_LIMITS,
 };
 use eframe::egui::{self, RichText};
@@ -20,13 +22,15 @@ pub struct V1State {
     pub base: Option<V1Settings>,
     pub edits: Option<V1Settings>,
     pub version: String,
-    /// An AGFRC servo (read only): then `block`, `base` and `edits` are `None`.
+    /// An AGFRC servo: then `block`, `base` and `edits` are `None` and these three are used.
     pub agf: Option<AgfBlock>,
+    pub agf_base: Option<AgfSettings>,
+    pub agf_edits: Option<AgfSettings>,
 }
 
 impl Default for V1State {
     fn default() -> Self {
-        Self { block: None, base: None, edits: None, version: "-".into(), agf: None }
+        Self { block: None, base: None, edits: None, version: "-".into(), agf: None, agf_base: None, agf_edits: None }
     }
 }
 
@@ -39,11 +43,19 @@ impl V1State {
         self.block = Some(block);
     }
 
-    /// An AGFRC servo: shown read only, nothing can be changed or written.
+    /// An AGFRC servo.
     pub fn load_agf(&mut self, identity: V1Identity, block: AgfBlock) {
         *self = V1State::default();
         self.version = identity.version();
+        let s = AgfSettings::from_block(&block);
+        self.agf_base = Some(s.clone());
+        self.agf_edits = Some(s);
         self.agf = Some(block);
+    }
+
+    /// The AGFRC block to write: as read, with only the changed settings re-encoded. `None` for an Axon v1 servo.
+    pub fn agf_block_to_write(&self) -> Option<AgfBlock> {
+        Some(self.agf_edits.as_ref()?.apply(self.agf.as_ref()?, self.agf_base.as_ref()?))
     }
 
     pub fn clear(&mut self) {
@@ -52,6 +64,9 @@ impl V1State {
 
     /// Number of settings changed and not written yet.
     pub fn changes(&self) -> usize {
+        if let (Some(e), Some(b)) = (&self.agf_edits, &self.agf_base) {
+            return e.changed(b);
+        }
         match (&self.edits, &self.base) {
             (Some(e), Some(b)) => e.changed(b),
             _ => 0,
@@ -65,13 +80,14 @@ impl V1State {
 
     pub fn revert(&mut self) {
         self.edits = self.base;
+        self.agf_edits = self.agf_base.clone();
     }
 }
 
 /// Left column for a servo behind the v1 programmer: an Axon v1 servo (editable) or an AGFRC servo (read only).
 pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
-    if let Some(agf) = &st.agf {
-        agf_panel(ui, agf, &st.version);
+    if st.agf.is_some() {
+        agf_panel(ui, st, editable);
         return;
     }
     group_box(ui, "Servo (v1)", None, |ui| {
@@ -174,40 +190,105 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
     });
 }
 
-const HELP_AGF: &str = "AGFRC servo, decoded as the AGF programmer software reads it. Read only: this app does not write AGFRC servos yet (the AGF software's own write still has to be confirmed on the wire).";
+const HELP_AGF: &str = "AGFRC servo, decoded as the AGF programmer software does it. A * marks a setting you changed that is not written yet. Write sends the servo's 43 settings bytes with only the settings marked * re-encoded, then reads them back and checks them.";
 
-/// An AGFRC servo, read only: the AGF program's view of its 43-byte block.
-fn agf_panel(ui: &mut egui::Ui, agf: &AgfBlock, version: &str) {
+/// An AGFRC servo: the settings of the AGF program's window for it.
+fn agf_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
+    let name = st.agf.as_ref().map(|b| b.name()).filter(|n| !n.is_empty()).unwrap_or_else(|| "-".into());
     group_box(ui, "Servo (AGFRC)", None, |ui| {
         egui::Grid::new("agf_identity").num_columns(4).spacing([16.0, 2.0]).show(ui, |ui| {
             ui.label("Name");
-            let n = agf.name();
-            ui.strong(if n.is_empty() { "-".to_string() } else { n });
+            ui.strong(&name);
             ui.label("Version");
-            ui.strong(version);
+            ui.strong(&st.version);
             ui.end_row();
         });
     });
-    let s = axon_core::EditableSettings::from_block(&agf.as_v2());
-    group_box(ui, "Settings (AGFRC, read only)", Some(HELP_AGF), |ui| {
-        egui::Grid::new("agf_settings").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
-            let mut row = |name: &str, value: String| {
-                ui.label(name);
-                ui.label(value);
+    let (Some(base), Some(s)) = (st.agf_base.clone(), st.agf_edits.as_mut()) else { return };
+    let (b, c) = (&base.common, &mut s.common);
+    group_box(ui, "Settings (AGFRC)", Some(HELP_AGF), |ui| {
+        ui.add_enabled_ui(editable, |ui| {
+            egui::Grid::new("agf_settings").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
+                field_label(ui, "Sensitivity", s.sensitivity != base.sensitivity);
+                ui.add(egui::Slider::new(&mut s.sensitivity, AGF_SENSITIVITY_LIMITS.0..=AGF_SENSITIVITY_LIMITS.1));
                 ui.end_row();
-            };
-            row("Sensitivity", agf.sensitivity().to_string());
-            row("Damping factor", format!("{:.0}", s.damping));
-            row("PWM power", format!("{:.1} %", s.pwm_power));
-            row("Soft start", s.soft_start.map(|l| format!("Level {l}")).unwrap_or_else(|| "?".into()));
-            row("Range left / right", format!("{:.0} / {:.0}", s.left_range, s.right_range));
-            row("Neutral", format!("{:+.0}", s.neutral));
-            row("Signal", s.signal_type.map(|t| t.label().to_string()).unwrap_or_else(|| "?".into()));
-            row("Lose PPM", s.lose_signal.map(|l| l.label().to_string()).unwrap_or_else(|| "?".into()));
-            row("Inversion", if s.inversion { "On".into() } else { "Off".into() });
-            for i in 0..3 {
-                row(&format!("Over Load level {}", i + 1), format!("{:.0} % after {:.1} s", s.over_load_percent[i], s.over_load_seconds[i]));
-            }
+
+                field_label(ui, "Damping factor", c.damping != b.damping);
+                ui.add(egui::Slider::new(&mut c.damping, 50.0..=255.0).fixed_decimals(0));
+                ui.end_row();
+
+                field_label(ui, "PWM power", c.pwm_power != b.pwm_power);
+                ui.add(egui::Slider::new(&mut c.pwm_power, 0.0..=100.0).fixed_decimals(1).suffix(" %"));
+                ui.end_row();
+
+                field_label(ui, "Soft start", c.soft_start != b.soft_start);
+                let text = c.soft_start.map(|l| format!("Level {l}")).unwrap_or_else(|| "?".into());
+                egui::ComboBox::from_id_salt("agf_soft").selected_text(text).show_ui(ui, |ui| {
+                    for l in 1..=11u8 {
+                        ui.selectable_value(&mut c.soft_start, Some(l), format!("Level {l}"));
+                    }
+                });
+                ui.end_row();
+
+                field_label(ui, "Range left", c.left_range != b.left_range);
+                ui.add(egui::Slider::new(&mut c.left_range, RANGE_MIN as f32..=RANGE_MAX as f32).fixed_decimals(0));
+                ui.end_row();
+
+                field_label(ui, "Range right", c.right_range != b.right_range);
+                ui.add(egui::Slider::new(&mut c.right_range, RANGE_MIN as f32..=RANGE_MAX as f32).fixed_decimals(0));
+                ui.end_row();
+
+                field_label(ui, "Neutral", c.neutral != b.neutral);
+                ui.add(egui::Slider::new(&mut c.neutral, -NEUTRAL_LIMIT..=NEUTRAL_LIMIT).fixed_decimals(0));
+                ui.end_row();
+
+                field_label(ui, "Signal", c.signal_type != b.signal_type);
+                let text = c.signal_type.map(|t| t.label()).unwrap_or("?");
+                egui::ComboBox::from_id_salt("agf_signal").selected_text(text).show_ui(ui, |ui| {
+                    for t in axon_core::SignalType::ALL {
+                        ui.selectable_value(&mut c.signal_type, Some(t), t.label());
+                    }
+                });
+                ui.end_row();
+
+                field_label(ui, "Lose PPM", c.lose_signal != b.lose_signal);
+                let text = c.lose_signal.map(|l| l.label()).unwrap_or("?");
+                egui::ComboBox::from_id_salt("agf_lose").selected_text(text).show_ui(ui, |ui| {
+                    for l in axon_core::LoseSignal::ALL {
+                        ui.selectable_value(&mut c.lose_signal, Some(l), l.label());
+                    }
+                });
+                ui.end_row();
+
+                field_label(ui, "Inversion", c.inversion != b.inversion);
+                ui.checkbox(&mut c.inversion, "On");
+                ui.end_row();
+            });
+        });
+    });
+    group_box(ui, "Over Load protection (AGFRC)", None, |ui| {
+        ui.add_enabled_ui(editable, |ui| {
+            egui::Grid::new("agf_levels").num_columns(3).spacing([12.0, 3.0]).show(ui, |ui| {
+                for i in 0..3 {
+                    let changed = c.over_load_percent[i] != b.over_load_percent[i] || c.over_load_seconds[i] != b.over_load_seconds[i];
+                    field_label(ui, &format!("Level {}", i + 1), changed);
+                    ui.add(
+                        egui::DragValue::new(&mut c.over_load_percent[i])
+                            .range(ConfigBlock::OVER_LOAD_PERCENT_MIN as f32..=ConfigBlock::OVER_LOAD_PERCENT_MAX as f32)
+                            .speed(1.0)
+                            .fixed_decimals(0)
+                            .suffix(" %"),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut c.over_load_seconds[i])
+                            .range(ConfigBlock::OVER_LOAD_SECONDS_MIN as f32..=ConfigBlock::OVER_LOAD_SECONDS_MAX as f32)
+                            .speed(0.1)
+                            .fixed_decimals(1)
+                            .suffix(" s"),
+                    );
+                    ui.end_row();
+                }
+            });
         });
     });
 }
@@ -228,18 +309,27 @@ mod tests {
     use egui_kittest::kittest::Queryable;
     use egui_kittest::Harness;
 
-    /// An AGFRC servo is shown read only with the AGF program's values, and nothing can be written.
+    /// An AGFRC servo shows the AGF program's values; an edit changes only its own byte in the block to write.
     #[test]
-    fn an_agfrc_servo_is_shown_read_only() {
+    fn an_agfrc_servo_is_shown_and_edited() {
         let mut st = V1State::default();
         let block = AgfBlock::new(&from_hex(PROBED_AGF_BLOCK_HEX).unwrap()).unwrap();
-        st.load_agf(V1Identity { raw: [0x33, 0x32, 0x01, 0x02] }, block);
+        st.load_agf(V1Identity { raw: [0x33, 0x32, 0x01, 0x02] }, block.clone());
         assert_eq!(st.changes(), 0);
-        assert!(st.block_to_write().is_none(), "no write for an AGFRC servo");
+        assert_eq!(st.agf_block_to_write().unwrap(), block, "unchanged: written back as read");
+        assert!(st.block_to_write().is_none(), "not an Axon v1 block");
+
+        st.agf_edits.as_mut().unwrap().common.soft_start = Some(3);
+        assert_eq!(st.changes(), 1);
+        let w = st.agf_block_to_write().unwrap();
+        assert_eq!(w.bytes()[0x0A], 3);
+        st.revert();
+        assert_eq!(st.changes(), 0);
 
         let mut harness = Harness::new_ui(move |ui| settings_panel(ui, &mut st, true));
         harness.run();
-        for text in ["A50BHLW", "33320102", "28", "Level 8", "140", "94.1 %", "130 / 130", "Go Neutral Position", "79 % after 4.0 s"] {
+        // plain labels (the values in sliders and drop-downs are checked through the state above)
+        for text in ["A50BHLW", "33320102", "Sensitivity", "Soft start", "Range left", "Lose PPM"] {
             assert!(harness.query_by_label(text).is_some(), "{text} is not shown");
         }
     }

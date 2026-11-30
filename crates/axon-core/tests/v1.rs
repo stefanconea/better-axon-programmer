@@ -374,3 +374,68 @@ fn an_agfrc_servo_is_read_in_one_43_byte_request() {
     let err = c.read_block().unwrap_err().to_string();
     assert!(err.contains("0x04"), "{err}");
 }
+
+#[test]
+fn agfrc_edits_change_only_their_bytes() {
+    use axon_core::{LoseSignal, SignalType};
+    let b = AgfBlock::new(&from_hex(PROBED_AGF_BLOCK_HEX).unwrap()).unwrap();
+    let base = AgfSettings::from_block(&b);
+    assert_eq!(base.apply(&b, &base), b, "nothing changed: the block goes back as read");
+
+    let mut s = base.clone();
+    s.sensitivity = 50;
+    s.common.soft_start = Some(3);
+    let out = s.apply(&b, &base);
+    assert_eq!(out.bytes()[0x02], 50);
+    assert_eq!(out.bytes()[0x0A], 3);
+    for i in (0..AGF_BLOCK_SIZE).filter(|&i| i != 0x02 && i != 0x0A) {
+        assert_eq!(out.bytes()[i], b.bytes()[i], "byte 0x{i:02X} changed");
+    }
+    assert_eq!(s.changed(&base), 2);
+
+    // the encodings the AGF program's write routine uses (0x40ad80)
+    let mut s = base.clone();
+    s.common.soft_start = Some(11);
+    s.common.left_range = 120.0;
+    s.common.right_range = 110.0;
+    s.common.neutral = -5.0;
+    s.common.damping = 150.0;
+    s.common.signal_type = Some(SignalType::SanwaSr);
+    s.common.lose_signal = Some(LoseSignal::KeepPosition);
+    s.common.inversion = false;
+    let o = s.apply(&b, &base);
+    let o = o.bytes();
+    assert_eq!(o[0x0A], 0xFF, "level 11");
+    assert_eq!((o[0x09], o[0x08]), (120, 110), "left / right");
+    assert_eq!((o[0x16], o[0x17]), (0xFB, 0xFF), "neutral -5, little-endian");
+    assert_eq!(o[0x01], 150);
+    assert_eq!(o[0x12], 0xDC, "SANWA SR");
+    assert_eq!(o[0x14] & 0x91, 0x80, "SANWA SR bit 0x80, FUTABA SR bit clear, inversion off");
+    assert_eq!(o[0x14] & 0x48, 0x40, "Keep Position");
+    for i in [0x00, 0x18, 0x19] {
+        assert_eq!(o[i], b.bytes()[i], "byte 0x{i:02X} is never touched");
+    }
+    let mut over = base.clone();
+    over.sensitivity = 200;
+    assert_eq!(over.apply(&b, &base).bytes()[0x02], 100, "clamped to the AGF window's 5..=100");
+}
+
+#[test]
+fn an_agfrc_write_is_one_43_byte_frame_and_is_read_back() {
+    let mut c = V1Client::new(SimulatedV1Device::agfrc());
+    c.handshake().unwrap();
+    c.try_read_identity().unwrap().unwrap();
+    let b = c.read_agf_block().unwrap();
+    let base = AgfSettings::from_block(&b);
+    let mut s = base.clone();
+    s.sensitivity = 60;
+    s.common.soft_start = Some(5);
+    let new = s.apply(&b, &base);
+    c.write_agf_block(&new).unwrap();
+    let write = c.link.frames_seen.iter().find(|f| f[1] == 0xCB).unwrap();
+    assert_eq!(write[..5], [0x04, 0xCB, 0x00, 0x00, 0x2B]);
+    assert_eq!(write[5..5 + AGF_BLOCK_SIZE], new.bytes()[..]);
+    assert_eq!(c.link.agf_block().unwrap(), new);
+    assert_eq!(c.link.write_count, 1);
+    assert_eq!(c.link.frames_seen.last().unwrap()[1], 0xCD, "the write is followed by a read-back");
+}

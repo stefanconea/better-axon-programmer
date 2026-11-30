@@ -498,8 +498,10 @@ You can still try: the update stops before erasing anything if the bootloader do
 
     fn write_clicked(&mut self) {
         if self.is_v1() {
-            // v1: the block as read, with only the edited settings changed
-            if let Some(b) = self.v1.block_to_write() {
+            // v1 programmer: the block as read, with only the edited settings changed
+            if let Some(b) = self.v1.agf_block_to_write() {
+                self.send(Cmd::AgfWrite(b));
+            } else if let Some(b) = self.v1.block_to_write() {
                 self.send(Cmd::V1Write(b));
             }
             return;
@@ -1001,7 +1003,7 @@ impl App {
                         ui.close_menu();
                         self.send(Cmd::Read);
                     }
-                    let has_block = self.block.is_some() || (self.is_v1() && self.v1.block.is_some());
+                    let has_block = self.block.is_some() || (self.is_v1() && (self.v1.block.is_some() || self.v1.agf.is_some()));
                     if ui.add_enabled(self.servo_present && idle && has_block && self.has_changes(), Button::new("Write to servo")).clicked() {
                         ui.close_menu();
                         self.write_clicked();
@@ -1059,7 +1061,7 @@ impl App {
     // ---- toolbar ----------------------------------------------------------------------------------------
     fn toolbar(&mut self, ctx: &egui::Context, idle: bool) {
         let dirty = if self.is_v1() { self.v1.changes() } else { self.dirty().count() + self.mfg.count() };
-        let has_block = self.block.is_some() || (self.is_v1() && self.v1.block.is_some());
+        let has_block = self.block.is_some() || (self.is_v1() && (self.v1.block.is_some() || self.v1.agf.is_some()));
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
             ui.add_space(2.0);
             ui.horizontal_wrapped(|ui| {

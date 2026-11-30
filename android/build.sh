@@ -11,10 +11,11 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
-sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* | sort -V | tail -1)}"
 build_tools="$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)"
 platform="$sdk/platforms/android-34"
+[ -d "$platform" ] || platform="$(ls -d "$sdk"/platforms/android-* | sort -V | tail -1)"
 android_jar="$platform/android.jar"
 abis="${ABIS:-arm64-v8a}"
 min_sdk=26

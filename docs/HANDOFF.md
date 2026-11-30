@@ -170,6 +170,17 @@ Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
 - `gauge.rs` — the custom travel/position gauge widget (drag handles; the L/Center/R values are typed or stepped in
   fields under it), "the original gauge but better" per an early user request, and `current_bar` (flat 0-5 A bar).
 
+## Firmware work (reverse engineering)
+
+- `firmware/disasm/README.md` (the chip is **not identified**; register names are labels), `firmware/mods/startup_sound/`
+  (a custom startup melody, confirmed on a real MAX MK2: reuses the stock beep's own code and register writes, which is
+  why it is safe to try), `tools/emu8051.py` (an 8051 emulator that runs the real firmware bytes to measure behaviour),
+  `tools/startup_sound.py` and `tools/verify_startup_sound.py`.
+- Rule of thumb that has worked: a firmware change may **reuse what the stock firmware already does** (same registers,
+  same values, same patterns) and change only counts and timing, and must be checked in the emulator against the stock
+  behaviour first. Anything that drives the motor in a way the stock firmware never does needs the chip identified first.
+- Flashing a servo is always an explicit decision of the user (see the hard rules above).
+
 ## Session conventions worth keeping
 
 - When something is decoded from the stock exe's code (not guessed, not just "looks right from a sweep"), say so

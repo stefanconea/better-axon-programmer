@@ -1,3 +1,7 @@
+> **SUPERSEDED. Do not flash these files.** They drive `PWM2` with period/duty tricks that do not match how the
+> firmware makes sound, and they never played anything audible. The working mod is `firmware/mods/startup_sound/`,
+> which reuses the firmware's own beep routine and was confirmed on a real MAX MK2. This page is kept as history.
+
 # Startup jingle mod
 
 Plays a short original ~1-second ascending chime through the motor coil

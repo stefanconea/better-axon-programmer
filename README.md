@@ -11,11 +11,15 @@ can run our own custom firmware on servos we own.
   through our own tools. See `firmware/spec/sfm_format.md`.
 - **Firmware decrypted** and the plaintext Intel HEX is checked into the
   repo under `firmware/plaintext/`.
-- **Target chip identified**: **Nuvoton N76E003** (8-bit 8051 core, 18 KB
-  APROM). Confirmed by three independent SFR accesses — `SFRS` page
-  selector, `IAPTRG`/`IAPUEN` IAP registers, N76E003-specific PWM map.
-- **Firmware disassembled** with a patched `d52` that uses N76E003 SFR
-  names. Output is in `firmware/disasm/`.
+- **Target chip: not identified.** Early notes called it a Nuvoton N76E003,
+  but later reading of the code does not fit that part cleanly (see
+  `firmware/disasm/README.md`). The register names in the disassembly are
+  labels borrowed from that part's header, not facts.
+- **Firmware disassembled** with a patched `d52` (register names borrowed
+  from the N76E003 header, see above). Output is in `firmware/disasm/`.
+- **Custom startup sound works** (confirmed on a real MAX MK2): a rising
+  four-note melody replaces the beep, built only from code and register
+  writes the stock beep already uses. See `firmware/mods/startup_sound/`.
 - **Embedded metadata recovered**: version `ASSV32 07/07/25` at
   `0x1AF0`, serial-number slot at `0x1C21`, model `MAXMK2` at `0x1C30`.
 - **No additional firmware blobs in the stock exe** — the `.sfm` key is
@@ -27,9 +31,8 @@ can run our own custom firmware on servos we own.
 - ✅ **Full application firmware**: 6240 bytes from `0x0400` to `0x1C5F`.
   This is everything that goes into the chip's APROM.
 - ❌ **Bootloader (LDROM, `0x0000..0x03FF`)**: lives in the chip, not in
-  the `.sfm` file. The stock Nuvoton IAP bootloader is freely available
-  as an N76E003 BSP example; replacing it would need a NuLink programmer
-  (physical SWD-style ICP), not our `.sfm` pipeline.
+  the `.sfm` file. Replacing it would need a hardware programmer for the
+  chip (not identified yet), not our `.sfm` pipeline.
 
 ## Layout
 
@@ -42,7 +45,7 @@ firmware/
   plaintext/*.header.bin                 16-byte .sfm header, for round-trip
   spec/sfm_format.md                 Container + crypto + plaintext spec
   disasm/README.md                   Shared chip ID + cross-cutting notes
-  disasm/<name>/firmware.d52         3000-ish-line 8051 disassembly (N76E003 SFRs)
+  disasm/<name>/firmware.d52         3000-ish-line 8051 disassembly (register names unverified)
   disasm/<name>/firmware.ctl         d52's control file (code vs data decisions)
   disasm/<name>/summary.txt          header, erase map, flash range, embedded strings
   disasm/<name>/walkthrough.md       deep notes (Servo-Mode has the big one)
@@ -53,6 +56,9 @@ tools/
   sfr_n76e003_patch.txt              SFR-name patch applied by build_d52.sh
   build_d52.sh                       rebuild d52 from source + patch
   process_sfm.sh                     .sfm → firmware/{original,plaintext,disasm}/
+  emu8051.py                         8051 emulator: runs the real firmware bytes to measure behaviour
+  startup_sound.py                   builds the custom startup melody (reuses the stock beep's code)
+  verify_startup_sound.py            checks a patched beep stays inside the stock beep's envelope
 ```
 
 ## Quick start

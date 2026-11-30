@@ -5,10 +5,9 @@ Continuous-Rotation mode. Separate codebase from Servo Mode (version
 (4526 code bytes vs 6007), and at 85% bytes-differ it is a wholly
 different program — not a patch of the Servo-Mode firmware.
 
-- Same chip (Nuvoton N76E003) — the shared chip-ID evidence in
-  `firmware/disasm/README.md` was gathered from the Servo-Mode build
-  and the same SFR pattern holds here (SFRS at 0x91, IAP at 0xA4..0xAF,
-  identical PWM/ADC map).
+- Same chip as the Servo-Mode build (the part is not identified, see
+  `firmware/disasm/README.md`); the same register accesses appear here
+  (0x91, 0xA4..0xAF, the PWM3H/P1 tone states).
 - Same `.sfm` wrapper, same AES key/IV.
 - Same flash layout bounds (`0x0400..0x1C5F`) and same erase-sector
   map (`$0400`..`$1C00` every `0x200`).

@@ -23,21 +23,30 @@ tools/process_sfm.sh ~/Downloads/Axon_MAX_MK2_CR_Mode.sfm
 The script copies the `.sfm` into `firmware/original/`, decrypts it,
 runs d52, and writes the summary.
 
-## Target chip: Nuvoton N76E003 (shared across all MK2 variants)
+## Chip: not identified
 
-Confirmed on the MAX MK2 Servo Mode build; identical SFR access pattern
-is expected on the other three. Three independent pieces of evidence
-pin it to N76E003:
+An early note here called the chip a **Nuvoton N76E003** and said it was confirmed. It is not. The register names in
+the `.d52` files come from that part's header (`tools/sfr_n76e003_patch.txt`), chosen because a few addresses looked
+alike. Treat them as labels, not meaning.
 
-1. **SFRS page selector at 0x91** — init writes `0x04`; only the
-   N76E003-family has a two-page SFR map addressed this way.
-2. **IAP registers at 0xA4..0xAF** — writes to `IAPTRG` (0xA4) and
-   `IAPUEN` (0xA5), the N76E003's in-application self-programming.
-3. **PWM/ADC/UART SFR layout matches the N76E003 datasheet exactly**
-   (`PWM0H..PWM3L` at 0xD2..0xDD, `PWMCON0` at 0xD8, `ADCCON*` at
-   0xE1..0xE8, `SCON_1` at 0xF8).
+What fits the N76E003: a page-select register at `0x91`, writes to `0xA4`/`0xA5` that look like its IAP registers, an
+`0xDE`/`0xAD` write pair at `0x97`.
 
-Datasheet / SDK: <https://www.nuvoton.com/products/microcontrollers/8bit-8051-mcus/n76e003-series/>.
+What does not fit, or is unexplained (found while reading the startup beep, `firmware/mods/startup_sound/`):
+
+- `0xFB` / `0xFC` (named PMEN / PMD) are written as a pair holding the complement of a **16-bit counter**, bracketed by
+  clearing and setting bit `0xDE`, and set to `0xFF` / `0xFF` right after. As an N76E003 PWM mask that makes no sense.
+- `0xD4` / `0xD5` (named PWM2H / PWM3H) are given 8-bit-looking values (`0x7F`, `0xFB`, `0xFE`) and are used as one half
+  of a motor-drive state together with `P1` values `0x10` / `0x20` / `0x40`.
+- `docs/hid-protocol.md` already notes accesses (`IPH` written with `A5`/`F1`, `IAPTRG` with `02`/`12`) that do not look
+  like a standard N76E003 sequence.
+
+What the code does is still readable, and the startup-sound mod only reuses code and register writes the firmware already
+performs, so it did not need the chip's name. **Confirm the part before writing any custom firmware that does something
+the stock firmware does not already do** (anything that changes flash, clocks or new outputs).
+
+Timing in this repository (`tools/emu8051.py`) counts classic 8051 machine cycles and assumes 16 MHz. The chip's real
+clock and instruction timing are unknown, so absolute times and pitches are a model; counts and ratios are exact.
 
 ## Shared boilerplate (common to all four MK2 .sfm files)
 

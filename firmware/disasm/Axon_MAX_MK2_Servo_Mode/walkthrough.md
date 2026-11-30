@@ -98,17 +98,13 @@ So on power-up the firmware:
 5. Configures Timer0 for 16-bit mode (used by the capture ISR at 0x1977).
 6. Initializes the ADC (channels filtered by `AINDIDS`).
 
-## N76E003 pinout recap (TSSOP-20 is the common servo footprint)
+## Pins and registers: what the code shows (chip not identified)
 
-```
-P0.7 ← RXD                  P2.0 ← reset (shared with ICP)
-P0.6 ← TXD                  P3.0 → (output)
-P0.5 ← STADC (ext trigger)
-P0.4 ← capture in
-P0.1 ← MISO / PWM0
-P0.0 ← MOSI / PWM1
-P1.4 ← SDA
-P1.3 ← SCL
-P1.6 ← TXD_1
-P1.0..P1.7 ← PWM2..PWM5 outputs (motor drive)
-```
+The register names in `firmware.d52` come from a Nuvoton N76E003 header and are only labels (see `firmware/disasm/README.md`).
+An earlier version of this file listed an N76E003 pinout here; it was a guess and is removed. What the code itself shows:
+
+- Port 1 pins P1.4 / P1.5 / P1.6 are driven with `0x10` / `0x20` / `0x40` one at a time, together with a value in `0xD5`:
+  the tables at `0x199A` and `0x19A2` hold `FB FE FD` against `10 20 40`. That looks like stepping a three-phase motor.
+  The startup beep plays two of those states (`firmware/mods/startup_sound/README.md`).
+- `0xFB` / `0xFC` are written as a pair, bracketed by clearing and setting bit `0xDE`.
+- The timing loops (`0x195E`, the tone routine at `0x1829`) are plain counting loops on R4:R5 against R6:R7.

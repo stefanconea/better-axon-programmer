@@ -261,7 +261,9 @@ been tried on a real servo.**
 - Chip ID: `reverse-engineer-sfm` names the MCU a Nuvoton N76E003. Some disassembled accesses
   (`IPH` written with `A5`/`F1`, `IAPTRG` written with `02`/`12` around every reply) do not look
   like a standard N76E003 IAP/TX sequence. The protocol conclusions above do not depend on the
-  chip, but **confirm the part before flashing any custom firmware.**
+  chip, but **confirm the part before flashing any custom firmware.** (A custom startup sound has since been flashed to
+  a real MAX MK2 without knowing the part, by reusing only code and register writes the stock firmware already
+  performs: `firmware/mods/startup_sound/`. See also `firmware/disasm/README.md`, "Chip: not identified".)
 - Test servo: model `MAXMK2`, firmware `AISV112208`, date 2025/08/20. One test (FUTABA UR) left a
   byte changed and had to be restored by replaying a captured frame. Always capture the block
   first (`04 cd 00 00 3b`) so any experiment can be undone.

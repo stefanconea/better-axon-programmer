@@ -283,3 +283,48 @@ fn untouched_flag_fields_are_never_rewritten() {
     base.clone().apply(&mut b, &base);
     assert_eq!(b, orig);
 }
+
+// ---- manufacturer-restricted bytes (MinPower 0x08, SysAmp 0x01) ------------------------------------------
+
+#[test]
+fn the_manufacturer_bytes_are_read_from_their_addresses() {
+    let b = real();
+    assert_eq!((b.min_power(), b.sys_amp()), (b.at(0x08), b.at(0x01)));
+}
+
+#[test]
+fn setting_a_manufacturer_byte_changes_only_that_byte() {
+    for (set, address) in [(ConfigBlock::set_min_power as fn(&mut ConfigBlock, u8), 0x08usize), (ConfigBlock::set_sys_amp, 0x01)] {
+        let orig = real();
+        let mut b = orig.clone();
+        set(&mut b, orig.at(address).wrapping_add(1));
+        assert_eq!(changed(&orig, &b), vec![address]);
+    }
+}
+
+/// The rule that matters most: an ordinary Write never changes the two manufacturer bytes, however many other fields
+/// the user edited. Only the GUI's Manufacturer section may change them.
+#[test]
+fn normal_settings_never_touch_the_manufacturer_bytes() {
+    let orig = real();
+    let base = EditableSettings::from_block(&orig);
+    let mut edited = base.clone();
+    edited.sensitivity = Some(Sensitivity::UltraHigh);
+    edited.damping = 7.0;
+    edited.pwm_power = 50.0;
+    edited.inversion = !edited.inversion;
+    edited.soft_start = Some(3);
+    edited.signal_type = Some(SignalType::FutabaUr);
+    edited.lose_signal = Some(LoseSignal::KeepPosition);
+    edited.startup_beep = !edited.startup_beep;
+    edited.left_range = 100.0;
+    edited.right_range = 120.0;
+    edited.neutral = 5.0;
+    edited.over_load_seconds = [1.0, 2.0, 3.0];
+    edited.over_load_percent = [20.0, 30.0, 40.0];
+    let mut b = orig.clone();
+    edited.apply(&mut b, &base);
+    assert_ne!(b, orig, "the test must really have edited something");
+    assert_eq!((b.min_power(), b.sys_amp()), (orig.min_power(), orig.sys_amp()));
+}
+

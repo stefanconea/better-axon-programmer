@@ -21,7 +21,7 @@ Install Rust from https://rustup.rs, then:
 ```
 cargo build --release
 cargo test --workspace
-cargo run --release -p axon-gui            # tick "Simulator" to run without hardware
+cargo run --release -p axon-gui            # the Simulator box is unticked at start: tick it to run without hardware
 cargo run --release -p axon-cli -- info    # read only
 ```
 
@@ -91,7 +91,7 @@ cd better-axon-programmer
 
 1. **Build and unit tests (no hardware).** `cargo build --release` then `cargo test --workspace`. All tests should pass
    (CI runs exactly this on macOS, so a failure here means something differs on your machine: report the first error).
-2. **UI with the simulator (no hardware).** `cargo run --release -p axon-gui`, leave "Simulator" ticked, click Connect.
+2. **UI with the simulator (no hardware).** `cargo run --release -p axon-gui`, tick "Simulator" (it is off when the app opens), click Connect.
    You should see a servo (MAXMK2), the settings, the travel gauge (drag the round handles) and a live needle.
    "Flash firmware..." and "Recover servo..." work against the simulated device with a built-in firmware or any valid `.sfm`.
 3. **Programmer plugged in, read only (first hardware test).** `cargo run --release -p axon-cli -- info`. Expect
@@ -101,7 +101,7 @@ cd better-axon-programmer
    - `Programmer found, but no servo is attached to it`: plug a servo into the programmer, wait 2 s, retry.
    - A timeout or a reply that does not match: report it. The report framing (first byte = report ID `04`, 64 bytes)
      is the thing most likely to differ per OS.
-4. **App with the real servo.** Untick Simulator, Connect, wait for "Servo plug-in!". The settings should match what the
+4. **App with the real servo.** Leave Simulator unticked (the default), Connect, wait for "Servo plug-in!". The settings should match what the
    stock Windows program shows, and the needle should follow the programmer's joystick.
 5. **Only after 1 to 4:** position control moves the servo, and Write / Flash change what is stored on it. Do those only
    on a servo you can afford to lose. Back up first (`axon-cli dump` prints the 59-byte settings block as hex). If a servo
@@ -110,7 +110,7 @@ cd better-axon-programmer
 **What to report:** OS, version and CPU (Intel or Apple Silicon), `rustc --version`, the exact error text or the app's log
 box, and for USB problems the output of `info`. A screenshot of the window helps for drawing problems.
 
-## Settings files and Over Load protection
+## Settings library and Over Load protection
 
 - **Over load protection** (levels 1 to 3, time and power limit) is editable in the app. Time is stored as seconds x 13,
   the power limit as percent x 255 / 100 (see `docs/hid-protocol.md`). The app clamps what it writes to 0.5..19.5 s and
@@ -118,7 +118,12 @@ box, and for USB problems the output of `info`. A screenshot of the window helps
 - **Only the fields you change are written.** Converting a stored byte to a display value and back can change the byte
   even when you touched nothing (Over Load percent `0xCA` is 79.2 %, shown as 79 %). So each field is compared with what
   the servo held when it was read, and unchanged fields keep their exact bytes (`crates/axon-core/src/settings.rs`).
-- **Save settings to file...** (File menu) writes the settings shown in the window to a small text file (`.axoncfg`: format, model, firmware
-  and the 59-byte block as hex). **Open settings from file...** loads only the editable settings from such a file into the window
-  and refuses a file for a different model. Nothing is sent to the servo until you click Write, and serial, date and
-  every other byte are never taken from a file.
+- **The settings library** keeps saved settings inside the program, so you never have to choose a place on disk.
+  **File > Save settings to library...** asks only for a name (the model's name is suggested; an existing name is
+  refused, never overwritten). **File > Settings library...** lists everything saved; select an entry for **Load**,
+  **Rename...**, **Export...** (a copy as a `.axoncfg` file anywhere you like) and **Delete...** (asks first, cannot be
+  undone), and **Import file...** adds a `.axoncfg` file to the library. Load puts the editable settings into the window
+  and refuses settings for a different model. Nothing is sent to the servo until you click Write, and serial, date,
+  every other byte and the manufacturer values are never taken from saved settings. Saving does not include manufacturer
+  edits that are not written. Each entry is a small text file (`.axoncfg`: format, model, firmware and the 59-byte block
+  as hex) in the `library` folder of the program's data folder (hover "Saved settings" in the library window for the path).

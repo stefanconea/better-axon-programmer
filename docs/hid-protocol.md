@@ -463,7 +463,8 @@ try) was refused with status 0x02, after which the programmer lost the servo unt
 written. (An earlier note here, from reading the code, said the AGF program writes 95 bytes: that routine was its
 file save, not the servo write.) This app now writes like the AGF program: the 24 bytes, with only the changed settings
 re-encoded (v2 encoders, compared field by field with the AGF program's write routine 0x40ad80; Sensitivity = byte
-0x02, 5..100), checks the echo, reads back and requires the 24 bytes to match. Every setting it offers lies in them. Over Load time is stored as seconds x 13 (v2) where the AGF program uses x 12.987, so a changed
+0x02, 5..100), checks the echo, reads back and requires the 24 bytes to match. Every setting it offers lies in them.
+**Confirmed on the real AGFRC servo:** a Soft Start change written by this app was accepted (echo and read-back matched). Over Load time is stored as seconds x 13 (v2) where the AGF program uses x 12.987, so a changed
 time can land one step apart. Bytes 0x00, 0x18 and 0x19 (written by the AGF program, probably OCP / OTP) are never
 touched.
 

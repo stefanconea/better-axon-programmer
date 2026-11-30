@@ -50,7 +50,7 @@ pub enum Event {
     ServoPresent(bool),
     Settings { identity: ServoIdentity, block: Box<ConfigBlock> },
     V1Settings { identity: V1Identity, block: Box<V1Block> },
-    /// An AGFRC servo behind the v1 programmer (read only so far).
+    /// An AGFRC servo behind the v1 programmer.
     AgfSettings { identity: V1Identity, block: Box<AgfBlock> },
     Telemetry(Telemetry),
     FlashProgress(FlashProgress),

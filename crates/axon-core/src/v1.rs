@@ -130,7 +130,7 @@ pub const AGF_BLOCK_SIZE: usize = 0x2B;
 /// Byte 0x19 (outside them) counts writes: it went 03 -> 04 after one.
 pub const AGF_WRITE_SIZE: usize = 0x18;
 
-/// An AGFRC servo's settings, read only so far. Laid out like the first 43 bytes of the v2 (MK2) block (byte `i` here
+/// An AGFRC servo's settings block. Laid out like the first 43 bytes of the v2 (MK2) block (byte `i` here
 /// is v2 address `i + 1`): the AGF program's own read routine for this servo (0x4084b8) reads the same bytes and bits
 /// as the v2 stock program for damping, PWM power, soft start, ranges, neutral, signal type, inversion, lose signal and
 /// Over Load. The one difference: Sensitivity is a plain number, 5..=100 in the AGF window, not one of v2's four presets.

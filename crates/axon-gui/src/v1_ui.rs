@@ -190,7 +190,7 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
     });
 }
 
-const HELP_AGF: &str = "AGFRC servo, decoded as the AGF programmer software does it. A * marks a setting you changed that is not written yet. Write sends the servo's 43 settings bytes with only the settings marked * re-encoded, then reads them back and checks them.";
+const HELP_AGF: &str = "AGFRC servo, decoded as the AGF programmer software does it. A * marks a setting you changed that is not written yet. Write sends the 24 settings bytes the AGF program writes, with only the settings marked * re-encoded, then reads them back and checks them.";
 
 /// An AGFRC servo: the settings of the AGF program's window for it.
 fn agf_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {

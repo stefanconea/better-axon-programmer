@@ -124,6 +124,12 @@ pub enum V1Kind {
 /// more (the Axon v1's 59-byte chunk) is answered with status 0x04 (seen on the real servo).
 pub const AGF_BLOCK_SIZE: usize = 0x2B;
 
+/// How much of it the AGF program writes: bytes 0x00..0x18, in one frame `04 cb 00 00 18 <24 bytes>`, echoed back with
+/// status 0 (captured, `docs/captures/agfrc-read-write.txt`). A 43-byte write was refused (status 0x02) on the real
+/// servo, after which the programmer lost it until it was re-plugged. Every setting the app offers lives in these bytes.
+/// Byte 0x19 (outside them) counts writes: it went 03 -> 04 after one.
+pub const AGF_WRITE_SIZE: usize = 0x18;
+
 /// An AGFRC servo's settings, read only so far. Laid out like the first 43 bytes of the v2 (MK2) block (byte `i` here
 /// is v2 address `i + 1`): the AGF program's own read routine for this servo (0x4084b8) reads the same bytes and bits
 /// as the v2 stock program for damping, PWM power, soft start, ranges, neutral, signal type, inversion, lose signal and
@@ -681,19 +687,22 @@ impl<L: ProgrammerLink> V1Client<L> {
         AgfBlock::new(&r[5..5 + AGF_BLOCK_SIZE])
     }
 
-    /// Writes an AGFRC servo's 43 bytes in one frame, `04 cb 00 00 2b <43 bytes>`, then reads them back and requires them
-    /// to match. **Not the AGF program's own write** (it sends 95 bytes in two frames, padding with whatever is in its
-    /// buffer); this one sends exactly what was read, with only the changed settings re-encoded, in the frame layout of
-    /// the 43-byte read that works on the real servo. Unconfirmed on hardware until the first real write.
+    /// Writes an AGFRC servo exactly as the AGF program does (captured): bytes 0x00..0x18 in one frame
+    /// `04 cb 00 00 18 <24 bytes>`, whose echo must match; then reads the block back and requires those 24 bytes to
+    /// match (the rest is not written; byte 0x19, a write counter, changes on every write).
     pub fn write_agf_block(&mut self, block: &AgfBlock) -> Result<()> {
-        let count = AGF_BLOCK_SIZE as u8;
-        self.chunk(&write_frame(0x00, block.bytes())?, 0x00, count)?;
+        let n = AGF_WRITE_SIZE;
+        let data = &block.bytes()[..n];
+        let r = self.chunk(&write_frame(0x00, data)?, 0x00, n as u8)?;
+        if &r[5..5 + n] != data {
+            return Err(Error::Protocol("The servo did not confirm the new settings (its echo differs).".into()));
+        }
         let back = self.read_agf_block()?;
-        if back != *block {
-            let diff: Vec<String> = (0..AGF_BLOCK_SIZE)
-                .filter(|&i| back.bytes[i] != block.bytes[i])
-                .map(|i| format!("0x{i:02X}: wrote {:02X}, reads {:02X}", block.bytes[i], back.bytes[i]))
-                .collect();
+        let diff: Vec<String> = (0..n)
+            .filter(|&i| back.bytes[i] != block.bytes[i])
+            .map(|i| format!("0x{i:02X}: wrote {:02X}, reads {:02X}", block.bytes[i], back.bytes[i]))
+            .collect();
+        if !diff.is_empty() {
             return Err(Error::Protocol(format!("The servo did not keep the new settings ({}).", diff.join("; "))));
         }
         Ok(())
@@ -799,7 +808,7 @@ impl SimulatedV1Device {
                 r[3] = f[3];
                 r[4] = f[4];
             }
-            cmd::READ_BLOCK if self.servo_present && self.agf.is_some() => {
+            cmd::READ_BLOCK if self.servo_present && self.agf.is_some() && !self.link_broken => {
                 // as probed: a read that fits the 43 bytes is answered normally; a larger one with status 0x04 and the
                 // block from its start (whatever the offset)
                 let a = self.agf.expect("agf");
@@ -813,17 +822,20 @@ impl SimulatedV1Device {
                 r[5..5 + n].copy_from_slice(&a[..n]);
             }
             cmd::WRITE_BLOCK if self.servo_present && self.agf.is_some() => {
-                // a write that fits the 43 bytes is stored and echoed; anything else refused (not modelled further)
+                // as on the real servo: the AGF program's 24-byte write is stored, echoed, and counted in byte 0x19;
+                // a longer one (the app's first try, 43 bytes) is refused with status 0x02 and the link breaks
                 let count = f[4] as usize;
                 r[3] = f[3];
                 r[4] = f[4];
-                if f[3] == 0 && count <= AGF_BLOCK_SIZE {
+                if f[3] == 0 && count <= AGF_WRITE_SIZE {
                     let a = self.agf.as_mut().expect("agf");
                     a[..count].copy_from_slice(&f[5..5 + count]);
+                    a[0x19] = a[0x19].wrapping_add(1);
                     r[5..5 + count].copy_from_slice(&f[5..5 + count]);
                     self.write_count += 1;
                 } else {
                     r[2] = 0x02;
+                    self.link_broken = true;
                 }
             }
             cmd::READ_BLOCK | cmd::WRITE_BLOCK => {

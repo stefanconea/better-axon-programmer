@@ -420,8 +420,41 @@ fn agfrc_edits_change_only_their_bytes() {
     assert_eq!(over.apply(&b, &base).bytes()[0x02], 100, "clamped to the AGF window's 5..=100");
 }
 
+/// (time, 'W' or 'R', frame) from the AGF program's capture.
+fn agf_capture() -> Vec<(f64, char, Vec<u8>)> {
+    include_str!("../../../docs/captures/agfrc-read-write.txt")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#') && !l.trim().is_empty())
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            let t: f64 = it.next()?.parse().ok()?;
+            let d = it.next()?.chars().next()?;
+            Some((t, d, from_hex(it.next()?).ok()?))
+        })
+        .collect()
+}
+
 #[test]
-fn an_agfrc_write_is_one_43_byte_frame_and_is_read_back() {
+fn agfrc_writes_match_the_agf_programs_captured_frames() {
+    let cap = agf_capture();
+    let writes: Vec<&Vec<u8>> = cap.iter().filter(|(_, d, f)| *d == 'W' && f[1] == 0xCB).map(|(_, _, f)| f).collect();
+    assert_eq!(writes.len(), 2);
+    let b = AgfBlock::new(&from_hex(PROBED_AGF_BLOCK_HEX).unwrap()).unwrap();
+    let base = AgfSettings::from_block(&b);
+    // Write without changes, then Write with Soft Start Level 1 (byte 0x0A 0x08 -> 0x01)
+    let mut level1 = base.clone();
+    level1.common.soft_start = Some(1);
+    for (w, s) in [(writes[0], &base), (writes[1], &level1)] {
+        let ours = write_frame(0x00, &s.apply(&b, &base).bytes()[..AGF_WRITE_SIZE]).unwrap();
+        assert_eq!(ours[..5 + AGF_WRITE_SIZE], w[..5 + AGF_WRITE_SIZE]);
+    }
+    // its echo: status 0 and the same 24 bytes
+    let echo = cap.iter().find(|(_, d, f)| *d == 'R' && f[1] == 0x01 && f[4] == 0x18).map(|(_, _, f)| f).unwrap();
+    assert!(is_chunk_reply(echo, 0x00, 0x18));
+}
+
+#[test]
+fn an_agfrc_write_is_24_bytes_echoed_and_read_back() {
     let mut c = V1Client::new(SimulatedV1Device::agfrc());
     c.handshake().unwrap();
     c.try_read_identity().unwrap().unwrap();
@@ -433,9 +466,32 @@ fn an_agfrc_write_is_one_43_byte_frame_and_is_read_back() {
     let new = s.apply(&b, &base);
     c.write_agf_block(&new).unwrap();
     let write = c.link.frames_seen.iter().find(|f| f[1] == 0xCB).unwrap();
-    assert_eq!(write[..5], [0x04, 0xCB, 0x00, 0x00, 0x2B]);
-    assert_eq!(write[5..5 + AGF_BLOCK_SIZE], new.bytes()[..]);
-    assert_eq!(c.link.agf_block().unwrap(), new);
-    assert_eq!(c.link.write_count, 1);
+    assert_eq!(write[..5], [0x04, 0xCB, 0x00, 0x00, 0x18]);
+    assert_eq!(write[5..5 + AGF_WRITE_SIZE], new.bytes()[..AGF_WRITE_SIZE]);
+    let now = c.link.agf_block().unwrap();
+    assert_eq!(now.bytes()[..AGF_WRITE_SIZE], new.bytes()[..AGF_WRITE_SIZE]);
+    assert_eq!(now.bytes()[0x19], b.bytes()[0x19] + 1, "the servo counts the write");
     assert_eq!(c.link.frames_seen.last().unwrap()[1], 0xCD, "the write is followed by a read-back");
+}
+
+#[test]
+fn every_agfrc_setting_lives_in_the_24_written_bytes() {
+    use axon_core::{LoseSignal, SignalType};
+    let b = AgfBlock::new(&from_hex(PROBED_AGF_BLOCK_HEX).unwrap()).unwrap();
+    let base = AgfSettings::from_block(&b);
+    let mut s = base.clone();
+    s.sensitivity = 45;
+    s.common.damping = 90.0;
+    s.common.pwm_power = 50.0;
+    s.common.inversion = false;
+    s.common.soft_start = Some(11);
+    s.common.signal_type = Some(SignalType::FutabaUr);
+    s.common.lose_signal = Some(LoseSignal::Release);
+    s.common.left_range = 100.0;
+    s.common.right_range = 90.0;
+    s.common.neutral = 7.0;
+    s.common.over_load_percent = [50.0, 40.0, 30.0];
+    s.common.over_load_seconds = [2.0, 3.0, 4.0];
+    let out = s.apply(&b, &base);
+    assert_eq!(out.bytes()[AGF_WRITE_SIZE..], b.bytes()[AGF_WRITE_SIZE..], "nothing past byte 0x17 changes");
 }

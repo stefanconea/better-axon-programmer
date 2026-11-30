@@ -16,7 +16,7 @@
 //!
 //! Every other byte is sent back exactly as it was read.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
 use crate::frame::{build, cmd, from_hex, Frame, FRAME_LEN, REPORT_ID};
@@ -33,6 +33,11 @@ pub const SOFT_START_BIT: u8 = 0x10;
 pub const INVERSION_BIT: u8 = 0x02;
 
 const T: Duration = Duration::from_secs(3);
+
+/// Pause between a reply and the next request. Measured on real hardware: a read sent about 1 ms after the previous
+/// reply was refused (status 0x02) and from then on every settings request failed until the servo was re-plugged;
+/// with 40 ms before every request all reads worked. The stock v1 program leaves 30..80 ms. 50 ms for margin.
+pub const REQUEST_GAP: Duration = Duration::from_millis(50);
 
 // ---- frames --------------------------------------------------------------------------------------------------
 
@@ -66,7 +71,17 @@ pub fn write_frame(offset: u8, data: &[u8]) -> Result<Frame> {
 
 /// Reply to a read or write of one chunk: `04 01 00 <offset> <count> data...` (a write echoes the data).
 pub fn is_chunk_reply(r: &[u8], offset: u8, count: u8) -> bool {
-    r.len() >= 5 + count as usize && r[0] == REPORT_ID && r[1] == 0x01 && r[2] == 0 && r[3] == offset && r[4] == count
+    is_chunk_response(r, offset, count) && r[1] == 0x01 && r[2] == 0
+}
+
+/// Any answer to a chunk request, including a refusal (status byte 2 not zero). Seen on real hardware:
+/// `04 01 02 3b 24 ...` after a request came too soon, `04 cd 02 00 3b ...` with no servo.
+pub fn is_chunk_response(r: &[u8], offset: u8, count: u8) -> bool {
+    r.len() >= 5 + count as usize
+        && r[0] == REPORT_ID
+        && (r[1] == 0x01 || r[1] == cmd::READ_BLOCK || r[1] == cmd::WRITE_BLOCK)
+        && r[3] == offset
+        && r[4] == count
 }
 
 // ---- identity ------------------------------------------------------------------------------------------------
@@ -218,11 +233,37 @@ impl V1Edits {
 /// The v1 protocol over any link.
 pub struct V1Client<L: ProgrammerLink> {
     pub link: L,
+    last_reply: Option<Instant>,
 }
 
 impl<L: ProgrammerLink> V1Client<L> {
     pub fn new(link: L) -> Self {
-        Self { link }
+        Self { link, last_reply: None }
+    }
+
+    /// Every request goes through here: it keeps [`REQUEST_GAP`] after the previous reply.
+    fn exchange(&mut self, frame: &[u8], is_reply: &dyn Fn(&[u8]) -> bool, timeout: Duration) -> Result<Vec<u8>> {
+        if let Some(t) = self.last_reply {
+            let wait = REQUEST_GAP.saturating_sub(t.elapsed());
+            if !wait.is_zero() {
+                std::thread::sleep(wait);
+            }
+        }
+        let r = self.link.exchange(frame, is_reply, timeout);
+        self.last_reply = Some(Instant::now());
+        r
+    }
+
+    /// One chunk request; a refusal (status not zero) is an error with a message for the user.
+    fn chunk(&mut self, frame: &[u8], offset: u8, count: u8) -> Result<Vec<u8>> {
+        let r = self.exchange(frame, &|r| is_chunk_response(r, offset, count), T)?;
+        if r[1] != 0x01 || r[2] != 0 {
+            return Err(Error::Protocol(format!(
+                "The v1 programmer refused the request (status 0x{:02X}). Unplug the servo and plug it back in, then read again.",
+                r[2]
+            )));
+        }
+        Ok(r)
     }
 
     pub fn description(&self) -> String {
@@ -231,13 +272,13 @@ impl<L: ProgrammerLink> V1Client<L> {
 
     /// The v1 start-up: only the hello (the stock v1 program sends no `0xB0` init).
     pub fn handshake(&mut self) -> Result<()> {
-        self.link.exchange(&hello_frame(), &is_hello_reply, T)?;
+        self.exchange(&hello_frame(), &is_hello_reply, T)?;
         Ok(())
     }
 
     /// `None` when the programmer reports no servo (status 0xFA). An error means the programmer itself did not answer.
     pub fn try_read_identity(&mut self) -> Result<Option<V1Identity>> {
-        let r = self.link.exchange(&identity_frame(), &is_identity_response, Duration::from_millis(1500))?;
+        let r = self.exchange(&identity_frame(), &is_identity_response, Duration::from_millis(1500))?;
         if r[2] == 0xFA {
             return Ok(None);
         }
@@ -248,7 +289,7 @@ impl<L: ProgrammerLink> V1Client<L> {
     pub fn read_block(&mut self) -> Result<V1Block> {
         let mut data = Vec::with_capacity(BLOCK_SIZE);
         for (offset, count) in CHUNKS {
-            let r = self.link.exchange(&read_frame(offset, count), &|r| is_chunk_reply(r, offset, count), T)?;
+            let r = self.chunk(&read_frame(offset, count), offset, count)?;
             data.extend_from_slice(&r[5..5 + count as usize]);
         }
         V1Block::new(&data)
@@ -259,7 +300,7 @@ impl<L: ProgrammerLink> V1Client<L> {
     pub fn write_block(&mut self, block: &V1Block) -> Result<()> {
         for (offset, count) in CHUNKS {
             let data = &block.bytes()[offset as usize..offset as usize + count as usize];
-            let r = self.link.exchange(&write_frame(offset, data)?, &|r| is_chunk_reply(r, offset, count), T)?;
+            let r = self.chunk(&write_frame(offset, data)?, offset, count)?;
             if &r[5..5 + count as usize] != data {
                 return Err(Error::Protocol(format!("The servo did not confirm the settings at offset 0x{offset:02X}.")));
             }
@@ -281,6 +322,10 @@ pub struct SimulatedV1Device {
     pub servo_present: bool,
     pub write_count: u32,
     pub frames_seen: Vec<Vec<u8>>,
+    last_reply: Option<Instant>,
+    /// Set when a request comes within 20 ms of the previous reply: like the real programmer, every settings request is
+    /// then refused (status 0x02) until the servo is re-plugged (`replug`).
+    pub link_broken: bool,
 }
 
 impl Default for SimulatedV1Device {
@@ -293,11 +338,16 @@ impl SimulatedV1Device {
     pub fn new() -> Self {
         let mut block = [0u8; BLOCK_SIZE];
         block.copy_from_slice(&from_hex(CAPTURED_BLOCK_HEX).expect("valid hex"));
-        Self { block, servo_present: true, write_count: 0, frames_seen: Vec::new() }
+        Self { block, servo_present: true, write_count: 0, frames_seen: Vec::new(), last_reply: None, link_broken: false }
     }
 
     pub fn block(&self) -> V1Block {
         V1Block::new(&self.block).expect("size")
+    }
+
+    /// Unplug the servo and plug it back in: clears a broken link.
+    pub fn replug(&mut self) {
+        self.link_broken = false;
     }
 
     fn handle(&mut self, f: &[u8]) -> Vec<u8> {
@@ -318,6 +368,12 @@ impl SimulatedV1Device {
                     r[2] = 0xFA;
                     r[4] = 0x01;
                 }
+            }
+            cmd::READ_BLOCK | cmd::WRITE_BLOCK if self.link_broken && self.servo_present => {
+                // seen on real hardware after a request that came too soon
+                r[2] = 0x02;
+                r[3] = f[3];
+                r[4] = f[4];
             }
             cmd::READ_BLOCK | cmd::WRITE_BLOCK => {
                 let (off, count) = (f[3] as usize, f[4] as usize);
@@ -345,7 +401,11 @@ impl SimulatedV1Device {
 impl ProgrammerLink for SimulatedV1Device {
     fn exchange(&mut self, frame: &[u8], is_reply: &dyn Fn(&[u8]) -> bool, _timeout: Duration) -> Result<Vec<u8>> {
         self.frames_seen.push(frame.to_vec());
+        if self.last_reply.is_some_and(|t| t.elapsed() < Duration::from_millis(20)) {
+            self.link_broken = true;
+        }
         let reply = self.handle(frame);
+        self.last_reply = Some(Instant::now());
         if is_reply(&reply) {
             Ok(reply)
         } else {

@@ -161,3 +161,36 @@ fn without_a_servo_identity_is_none_and_read_fails() {
     assert_eq!(c.try_read_identity().unwrap(), None);
     assert!(c.read_block().is_err());
 }
+
+#[test]
+fn requests_keep_a_gap_and_a_too_fast_request_breaks_the_link_like_on_real_hardware() {
+    use std::time::Duration;
+    // our client waits REQUEST_GAP before every request, so reads keep working round after round
+    let mut c = V1Client::new(SimulatedV1Device::new());
+    for _ in 0..3 {
+        c.try_read_identity().unwrap().unwrap();
+        c.read_block().unwrap();
+    }
+    assert!(!c.link.link_broken);
+    assert!(REQUEST_GAP >= Duration::from_millis(40), "40 ms worked on real hardware; keep at least that");
+
+    // a request straight after a reply (as the first app version did) breaks it until the servo is re-plugged
+    let mut dev = SimulatedV1Device::new();
+    let t = Duration::from_secs(1);
+    dev.exchange(&read_frame(0x00, 0x3B), &|r| is_chunk_response(r, 0x00, 0x3B), t).unwrap();
+    let refused = dev.exchange(&read_frame(0x3B, 0x24), &|r| is_chunk_response(r, 0x3B, 0x24), t).unwrap();
+    assert_eq!((refused[1], refused[2]), (0x01, 0x02), "status 0x02, as seen on hardware");
+    let mut c = V1Client::new(dev);
+    let err = c.read_block().unwrap_err().to_string();
+    assert!(err.contains("Unplug the servo and plug it back in"), "{err}");
+    c.link.replug();
+    c.read_block().unwrap();
+}
+
+#[test]
+fn the_refusal_seen_on_hardware_is_recognised() {
+    // probe on the real v1 programmer: the second read sent about 1 ms after the first reply
+    let mut f = from_hex("0401023b2400000000000080ff003c00b9100000eb0affffff241c181419003c003c003c000000000000000000000000").unwrap();
+    f.resize(64, 0);
+    assert!(is_chunk_response(&f, 0x3B, 0x24) && !is_chunk_reply(&f, 0x3B, 0x24));
+}

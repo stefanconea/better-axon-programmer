@@ -406,6 +406,13 @@ window-to-block routine at 0x405518). Implemented in `crates/axon-core/src/v1.rs
 
 Telemetry (`0xAF`) was never sent by the stock v1 program and is not used for v1.
 
+**Timing (measured on real hardware with `crates/axon-hid/examples/v1probe.rs`, read-only):** the v1 programmer needs a
+pause between a reply and the next request. A read sent about 1 ms after the previous reply was refused
+(`04 01 02 3b 24 ...`, status 0x02), and from then on every settings request was refused until the servo was unplugged
+and plugged back in. With 40 ms before every request, two full read rounds and identity polls all worked. The stock
+v1 program leaves 30..80 ms; this app keeps 50 ms (`v1::REQUEST_GAP`). The v1 programmer also finds the servo only when
+it is plugged in after the software has connected (identity answers `fa` until then).
+
 v1 settings block, the parts read from the code:
 
 | byte | meaning |

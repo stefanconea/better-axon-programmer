@@ -463,3 +463,8 @@ write has been seen on the wire.
 The AGF program on an Axon v1 servo (95-byte block) writes Sensitivity as the raw slider value (5..100) into 0x0C, and
 Soft Start as a level in byte 7 plus bit 0x10 of 0x25 for levels 1..10, while Level 11 clears bit 0x10 (Soft Start
 off). The Axon v1 program only changes bit 0x10 and offers Sensitivity as 0x10 / 0x20 / 0x30 / 0x40.
+
+**AGFRC servo on the v2 (MK2) programmer:** a read-only probe (`crates/axon-hid/examples/v2probe.rs`) on the v2
+programmer (`USBBootloaderV1.4`) got normal replies to hello and init, but every identity request answered
+`04 fa 00 22 8a` (no servo) for 60 s, also after the AGFRC servo was plugged in. So the v2 programmer does not reach an
+AGFRC servo (not tried: plugging the servo in before the probe started). AGFRC servos go through the v1 programmer.

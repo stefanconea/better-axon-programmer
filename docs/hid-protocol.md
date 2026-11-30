@@ -216,6 +216,15 @@ The v1 servo's bootloader speaks **the same protocol as the MK2's**, at **115200
 - Then a 22-byte challenge and a 22-byte device stream, 13 erase frames (each acknowledged with `55`), and the record frames (23 bytes
   with the ack, 388 of them), like the MK2 update. The frame contents are encrypted; the first byte of a frame differs from the MK2
   capture (erase `59` instead of `45`, record `69` instead of `75`).
+- **The USB (HID) side of a v1 update is the same as the v2's** (`docs/captures/v1-firmware-update-hid.txt`, stock v1 software, passive hooks):
+  `04 80 04 01 02 03 04` (enter, reply `56 30 2e 33 08 01`), `04 81 16 <22 bytes>` (challenge, the programmer's reply carries the 22-byte
+  device stream at bytes 5..26), `04 82 16 <22 bytes>` (13 erase frames for pages 0x0400..0x1C00 step 0x200, then 400 record frames) and
+  `04 83 16 ...` (finish). The session key rule `challenge XOR stream` decodes the erase frames (`0A <page hi> <page lo>`) and the records
+  (`3A <len> <addr hi> <addr lo> 00 <data> <chk>`). So the existing flasher's frames and sequence should work on a v1 programmer.
+- **The `.sfw` file is not decrypted yet.** The MK2 `.sfm` key (zero IV, 16-byte header skipped) does not open it, not with the header as IV,
+  not with the whole file as ciphertext, and a window search of the stock v1 program's file and of its process memory (18 MB, all offsets)
+  found no 16-byte key that makes the first block start with `@xxxx`. Either the key is not stored contiguously, or the cipher differs.
+  The plaintext of the flashed image can still be rebuilt from the capture (session key above), one model at a time.
 - So a home-made programmer needs two speeds for a v1 servo: 9600 baud for the application protocol (3.2c), 115200 baud for the bootloader.
 
 ### 3.2e Talking to a servo with an ESP32-S2 instead of the programmer (read-only experiments)

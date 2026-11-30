@@ -21,7 +21,7 @@ Install Rust from https://rustup.rs, then:
 ```
 cargo build --release
 cargo test --workspace
-cargo run --release -p axon-gui            # tick "Simulator" to run without hardware
+cargo run --release -p axon-gui            # the Simulator box is unticked at start: tick it to run without hardware
 cargo run --release -p axon-cli -- info    # read only
 ```
 
@@ -91,7 +91,7 @@ cd better-axon-programmer
 
 1. **Build and unit tests (no hardware).** `cargo build --release` then `cargo test --workspace`. All tests should pass
    (CI runs exactly this on macOS, so a failure here means something differs on your machine: report the first error).
-2. **UI with the simulator (no hardware).** `cargo run --release -p axon-gui`, leave "Simulator" ticked, click Connect.
+2. **UI with the simulator (no hardware).** `cargo run --release -p axon-gui`, tick "Simulator" (it is off when the app opens), click Connect.
    You should see a servo (MAXMK2), the settings, the travel gauge (drag the round handles) and a live needle.
    "Flash firmware..." and "Recover servo..." work against the simulated device with a built-in firmware or any valid `.sfm`.
 3. **Programmer plugged in, read only (first hardware test).** `cargo run --release -p axon-cli -- info`. Expect
@@ -101,7 +101,7 @@ cd better-axon-programmer
    - `Programmer found, but no servo is attached to it`: plug a servo into the programmer, wait 2 s, retry.
    - A timeout or a reply that does not match: report it. The report framing (first byte = report ID `04`, 64 bytes)
      is the thing most likely to differ per OS.
-4. **App with the real servo.** Untick Simulator, Connect, wait for "Servo plug-in!". The settings should match what the
+4. **App with the real servo.** Leave Simulator unticked (the default), Connect, wait for "Servo plug-in!". The settings should match what the
    stock Windows program shows, and the needle should follow the programmer's joystick.
 5. **Only after 1 to 4:** position control moves the servo, and Write / Flash change what is stored on it. Do those only
    on a servo you can afford to lose. Back up first (`axon-cli dump` prints the 59-byte settings block as hex). If a servo

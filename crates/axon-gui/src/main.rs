@@ -25,7 +25,66 @@ const HELP_SETTINGS: &str = "A * marks a setting you changed that is not written
 const HELP_OVERLOAD: &str = "Drag a number to change it, or double-click it to type one.";
 const HELP_TRAVEL: &str = "Drag the round handles, or type the values. The needle shows the pulse the programmer is driving now. The scale is a visual aid only.";
 const HELP_POSITION: &str = "Take control hands the servo to this program; press the joystick on the programmer to take control back. Pulse and Presets set the pulse the programmer sends. Auto Level 1 to 8 makes the programmer sweep the servo by itself.";
+const HELP_MANUFACTURER: &str = "Restricted by the manufacturer. MinPower and SysAmp are raw values from 0 to 255; what they mean is not known. A * marks a value you changed. Write to servo asks one more time before it sends them. They are locked again every time the program starts.";
+
+const WARNING_1: &str = "These settings (MinPower and SysAmp) are restricted by the manufacturer.\n\nThey are untested in this program. We do not know what they do, and changing them could permanently damage (\"fry\") your servo. Damage cannot be undone.\n\nContinue only if you have the manufacturer's guidance for the exact values you intend to use.";
+const WARNING_2: &str = "Still here? Bold.\n\nYour servo has one job and, right now, it is doing it perfectly. These two numbers are the kind that make small electrons nervous. The manufacturer locked them away, and we still have no idea why.\n\nThere is no undo button for smoke.";
+const WARNING_3: &str = "FINAL WARNING. Your servo has been informed of your decision. Its motor has written a will, and its capacitors are holding hands.\n\nInside every electronic part lives the magic smoke. It is what makes the part work, and once it escapes it cannot be put back in.\n\nIf you press the button below, you alone are responsible for whatever happens next. We will light a small candle in the log.";
+
 const HELP_CURRENT: &str = "The bar shows the current from 0 to 5 A, orange above 4 A. Peaks are the highest readings since this servo was connected, or since you clicked Reset peaks.";
+
+/// The settings the manufacturer restricts: MinPower (0x08) and SysAmp (0x01), raw bytes of unknown meaning. They are kept
+/// apart from `EditableSettings` on purpose, so nothing that handles ordinary settings (Write, opening a settings file)
+/// can change them. Locked at every start; only three warnings unlock them.
+#[derive(Default)]
+struct Manufacturer {
+    /// Which of the three warnings is on screen (1..=3).
+    warning: Option<u8>,
+    unlocked: bool,
+    min_power: u8,
+    sys_amp: u8,
+    /// What the servo held when it was read.
+    base: Option<(u8, u8)>,
+}
+
+impl Manufacturer {
+    /// `(MinPower changed, SysAmp changed)`. Nothing counts as changed while locked.
+    fn changed(&self) -> (bool, bool) {
+        match (self.unlocked, self.base) {
+            (true, Some((min_power, sys_amp))) => (self.min_power != min_power, self.sys_amp != sys_amp),
+            _ => (false, false),
+        }
+    }
+    fn count(&self) -> usize {
+        let (a, b) = self.changed();
+        a as usize + b as usize
+    }
+    fn load(&mut self, block: &ConfigBlock) {
+        self.min_power = block.min_power();
+        self.sys_amp = block.sys_amp();
+        self.base = Some((self.min_power, self.sys_amp));
+    }
+    fn clear(&mut self) {
+        *self = Manufacturer { warning: self.warning, unlocked: self.unlocked, ..Manufacturer::default() };
+    }
+    fn revert(&mut self) {
+        if let Some((min_power, sys_amp)) = self.base {
+            self.min_power = min_power;
+            self.sys_amp = sys_amp;
+        }
+    }
+    /// Locking discards manufacturer edits that were not written, so none stays pending out of sight.
+    fn lock(&mut self) {
+        self.unlocked = false;
+        self.revert();
+    }
+}
+
+/// The extra question before a Write that carries manufacturer values.
+struct MfgWrite {
+    block: ConfigBlock,
+    message: String,
+}
 
 /// The "which firmware?" window shown by Flash firmware... and Recover servo...
 struct Picker {
@@ -116,6 +175,8 @@ struct App {
     flash_phase: String,
     confirm: Option<Confirm>,
     picker: Option<Picker>,
+    mfg: Manufacturer,
+    mfg_write: Option<MfgWrite>,
     /// The vendor's version tag of each built-in firmware (same order as `STOCK_FIRMWARE`).
     stock_tags: Vec<Option<String>>,
 
@@ -128,7 +189,7 @@ impl App {
         Self {
             worker: worker::spawn(ctx.clone()),
             started: Instant::now(),
-            simulator: true,
+            simulator: false,
             sim_servo: true,
             connected: false,
             servo_present: false,
@@ -155,6 +216,8 @@ impl App {
             flash_phase: String::new(),
             confirm: None,
             picker: None,
+            mfg: Manufacturer::default(),
+            mfg_write: None,
             stock_tags: STOCK_FIRMWARE.iter().map(|f| f.load().ok().and_then(|image| build_tag(&image))).collect(),
             logo: theme::load_logo(ctx),
         }
@@ -175,6 +238,7 @@ impl App {
     fn clear_servo_state(&mut self) {
         self.block = None;
         self.base = None;
+        self.mfg.clear();
         self.servo_present = false;
         self.position_enabled = false;
         self.mode = 0;
@@ -222,6 +286,7 @@ impl App {
                         .map(|(y, m, d)| format!("{y}-{m:02}-{d:02}"))
                         .unwrap_or_else(|| "?".into());
                     let s = EditableSettings::from_block(&block);
+                    self.mfg.load(&block);
                     self.s = s.clone();
                     self.base = Some(s);
                     self.block = Some(*block);
@@ -274,7 +339,7 @@ impl App {
 
     /// Anything edited since the servo was read.
     fn has_changes(&self) -> bool {
-        self.base.as_ref().is_some_and(|b| *b != self.s)
+        self.base.as_ref().is_some_and(|b| *b != self.s) || self.mfg.count() > 0
     }
 
     /// The servo's block with the user's edits applied: exactly what Write would send. Unedited fields keep their bytes.
@@ -285,10 +350,45 @@ impl App {
         Some(b)
     }
 
-    fn write_clicked(&mut self) {
-        if let Some(b) = self.edited_block() {
-            self.send(Cmd::Write(b));
+    /// What Write sends: the ordinary edits, plus MinPower / SysAmp only if they are unlocked and changed. (Saving a
+    /// settings file uses `edited_block`, which never carries them.)
+    fn block_to_write(&self) -> Option<ConfigBlock> {
+        let mut b = self.edited_block()?;
+        if let (true, Some((base_min_power, base_sys_amp))) = (self.mfg.unlocked, self.mfg.base) {
+            if self.mfg.min_power != base_min_power {
+                b.set_min_power(self.mfg.min_power);
+            }
+            if self.mfg.sys_amp != base_sys_amp {
+                b.set_sys_amp(self.mfg.sys_amp);
+            }
         }
+        Some(b)
+    }
+
+    fn write_clicked(&mut self) {
+        let Some(b) = self.block_to_write() else { return };
+        if self.mfg.count() == 0 {
+            self.send(Cmd::Write(b));
+            return;
+        }
+        // Manufacturer values are part of this write: ask once more, and name every value.
+        let (base_min_power, base_sys_amp) = self.mfg.base.unwrap_or_default();
+        let (min_power_changed, sys_amp_changed) = self.mfg.changed();
+        let mut lines = String::new();
+        if min_power_changed {
+            lines += &format!("    MinPower: {base_min_power} -> {}\n", self.mfg.min_power);
+        }
+        if sys_amp_changed {
+            lines += &format!("    SysAmp: {base_sys_amp} -> {}\n", self.mfg.sys_amp);
+        }
+        let others = self.dirty().count();
+        let also = if others > 0 { format!("\n{others} other changed setting(s) are written at the same time.\n") } else { String::new() };
+        self.mfg_write = Some(MfgWrite {
+            message: format!(
+                "You are about to write manufacturer-restricted values to the servo:\n\n{lines}{also}\nThey are untested here and their meaning is unknown. A wrong value can permanently damage the servo, and nothing can undo it.\n\nTip: File > Save settings to file... keeps a copy of what the servo holds now (without these manufacturer edits)."
+            ),
+            block: b,
+        });
     }
 
     fn save_clicked(&mut self) {
@@ -470,7 +570,7 @@ impl App {
     fn disabled_reason(&self) -> Option<&'static str> {
         if self.flashing {
             Some("A firmware update is running.")
-        } else if self.confirm.is_some() || self.picker.is_some() {
+        } else if self.modal_open() {
             Some("Waiting for your answer to the question on screen.")
         } else if !self.connected {
             Some("The programmer is not connected. Click Connect.")
@@ -484,10 +584,16 @@ impl App {
     }
 
     fn revert_clicked(&mut self) {
+        self.mfg.revert();
         if let Some(b) = self.base.clone() {
             self.s = b;
             self.status = "Changes discarded. The window shows what the servo holds.".into();
         }
+    }
+
+    /// A question or warning is on screen: the rest of the window waits for the answer.
+    fn modal_open(&self) -> bool {
+        self.confirm.is_some() || self.picker.is_some() || self.mfg.warning.is_some() || self.mfg_write.is_some()
     }
 
     // ---- menu bar ---------------------------------------------------------------------------------------
@@ -537,6 +643,18 @@ impl App {
                         self.open_picker(true);
                     }
                 });
+                ui.menu_button("Manufacturer", |ui| {
+                    if self.mfg.unlocked {
+                        if ui.add_enabled(idle, Button::new("Lock manufacturer settings")).clicked() {
+                            ui.close_menu();
+                            self.mfg.lock();
+                            self.log("Manufacturer settings locked. Manufacturer edits that were not written were discarded.");
+                        }
+                    } else if ui.add_enabled(idle, Button::new("Unlock manufacturer settings...")).clicked() {
+                        ui.close_menu();
+                        self.mfg.warning = Some(1);
+                    }
+                });
                 if self.simulator {
                     ui.menu_button("Simulator", |ui| {
                         if ui.checkbox(&mut self.sim_servo, "Servo plugged in").changed() {
@@ -558,7 +676,7 @@ impl App {
 
     // ---- toolbar ----------------------------------------------------------------------------------------
     fn toolbar(&mut self, ctx: &egui::Context, idle: bool) {
-        let dirty = self.dirty().count();
+        let dirty = self.dirty().count() + self.mfg.count();
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
             ui.add_space(2.0);
             ui.horizontal_wrapped(|ui| {
@@ -744,6 +862,27 @@ impl App {
             });
         });
 
+
+        if self.mfg.unlocked {
+            let (min_power_changed, sys_amp_changed) = self.mfg.changed();
+            group_box(ui, "Manufacturer settings", Some(HELP_MANUFACTURER), |ui| {
+                ui.label(RichText::new("Unlocked. Untested: a wrong value can permanently damage the servo.").strong().color(danger_text(ui.visuals().dark_mode)));
+                ui.add_enabled_ui(editable, |ui| {
+                    egui::Grid::new("manufacturer").num_columns(2).spacing([16.0, 7.0]).show(ui, |ui| {
+                        field_label(ui, "MinPower", min_power_changed);
+                        ui.add(egui::DragValue::new(&mut self.mfg.min_power).range(0..=255).speed(1.0));
+                        ui.end_row();
+                        field_label(ui, "SysAmp", sys_amp_changed);
+                        ui.add(egui::DragValue::new(&mut self.mfg.sys_amp).range(0..=255).speed(1.0));
+                        ui.end_row();
+                    });
+                });
+                if ui.button("Lock again").clicked() {
+                    self.mfg.lock();
+                    self.log("Manufacturer settings locked. Manufacturer edits that were not written were discarded.");
+                }
+            });
+        }
     }
 
     // ---- right column: travel, position, current ------------------------------------------------------------
@@ -780,7 +919,7 @@ impl App {
                 ui.label(format!("{:.0} us", self.live_pulse));
             });
             ui.add_space(4.0);
-            ui.add_enabled_ui(self.servo_present && !self.flashing && self.confirm.is_none() && self.picker.is_none(), |ui| {
+            ui.add_enabled_ui(self.servo_present && !self.flashing && !self.modal_open(), |ui| {
                 if ui.checkbox(&mut self.position_enabled, "Take control from the joystick (this MOVES the servo)").changed() && self.position_enabled {
                     self.pulse = pulse::NEUTRAL_US as f32;
                     self.send(Cmd::TakeControl);
@@ -932,6 +1071,69 @@ impl App {
         }
     }
 
+    /// The three warnings (professional, then increasingly silly) and the extra question before a manufacturer write.
+    fn manufacturer_windows(&mut self, ctx: &egui::Context) {
+        if let Some(stage) = self.mfg.warning {
+            let (title, body, back, go) = match stage {
+                1 => ("Manufacturer settings: warning 1 of 3", WARNING_1, "Cancel", "I understand, continue"),
+                2 => ("Manufacturer settings: warning 2 of 3", WARNING_2, "Take me back", "I like living dangerously"),
+                _ => ("Manufacturer settings: warning 3 of 3", WARNING_3, "Take me back to safety", "Unlock manufacturer settings"),
+            };
+            let mut decision = None;
+            egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.set_max_width(460.0);
+                ui.label(body);
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button(back).clicked() {
+                        decision = Some(false);
+                    }
+                    if ui.button(RichText::new(go).strong()).clicked() {
+                        decision = Some(true);
+                    }
+                });
+            });
+            match decision {
+                Some(false) => self.mfg.warning = None,
+                Some(true) if stage < 3 => self.mfg.warning = Some(stage + 1),
+                Some(true) => {
+                    self.mfg.warning = None;
+                    self.mfg.unlocked = true;
+                    self.log("Manufacturer settings unlocked for this session. A small candle was lit.");
+                }
+                None => {}
+            }
+        }
+
+        if let Some(w) = &self.mfg_write {
+            let message = w.message.clone();
+            let mut decision = None;
+            egui::Window::new("Write manufacturer settings").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.set_max_width(460.0);
+                ui.label(message);
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        decision = Some(false);
+                    }
+                    if ui.button(RichText::new("Write").strong()).clicked() {
+                        decision = Some(true);
+                    }
+                });
+            });
+            match decision {
+                Some(true) => {
+                    if let Some(w) = self.mfg_write.take() {
+                        self.log("Writing manufacturer settings.");
+                        self.send(Cmd::Write(w.block));
+                    }
+                }
+                Some(false) => self.mfg_write = None,
+                None => {}
+            }
+        }
+    }
+
     fn confirm_window(&mut self, ctx: &egui::Context) {
         if let Some(c) = &self.confirm {
             let (title, message, button) = (c.title.clone(), c.message.clone(), c.button.clone());
@@ -983,7 +1185,10 @@ impl App {
         if self.picker.as_ref().is_some_and(|p| (p.recover && !self.connected) || (!p.recover && !self.servo_present)) {
             self.picker = None;
         }
-        let idle = !self.flashing && self.confirm.is_none() && self.picker.is_none();
+        if self.mfg_write.is_some() && !self.servo_present {
+            self.mfg_write = None;
+        }
+        let idle = !self.flashing && !self.modal_open();
         let editable = self.servo_present && idle;
         let dirty = self.dirty();
 
@@ -1000,6 +1205,7 @@ impl App {
         });
 
         self.picker_window(ctx);
+        self.manufacturer_windows(ctx);
         self.confirm_window(ctx);
     }
 }
@@ -1052,7 +1258,8 @@ mod tests {
             let mut slot = shared.borrow_mut();
             let app = slot.get_or_insert_with(|| {
                 theme::apply(ctx);
-                let a = App::new(ctx);
+                let mut a = App::new(ctx);
+                a.simulator = true; // the user ticks Simulator: it is off when the app opens
                 a.send(Cmd::Connect { simulator: true });
                 a
             });
@@ -1168,6 +1375,184 @@ mod tests {
         }
         let status = app.borrow().as_ref().unwrap().status.clone();
         assert_eq!(phase, "Done", "the flash did not finish: {status}");
+    }
+
+    fn click_menu(harness: &mut Harness<'static>, menu: &str, item: &str) {
+        harness.get_by_label(menu).click();
+        harness.run();
+        harness.get_by_label(item).click();
+        harness.run();
+    }
+
+    fn manufacturer_box_visible(harness: &Harness<'static>) -> bool {
+        harness.query_by_label("Help: Manufacturer settings").is_some()
+    }
+
+    /// Steps until `done` is true (the simulated servo answers from a background thread).
+    fn wait_until(harness: &mut Harness<'static>, app: &Rc<RefCell<Option<App>>>, what: &str, done: impl Fn(&App) -> bool) {
+        for _ in 0..3000 {
+            harness.step();
+            if done(app.borrow().as_ref().unwrap()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timed out waiting for: {what}");
+    }
+
+    /// The simulator is off when the app opens: the box is unticked, there is no Simulator menu, nothing is connected.
+    #[test]
+    fn the_simulator_is_off_when_the_app_opens() {
+        let app: Rc<RefCell<Option<App>>> = Rc::new(RefCell::new(None));
+        let shared = app.clone();
+        let mut harness = Harness::builder().with_size(egui::vec2(990.0, 850.0)).build(move |ctx| {
+            let mut slot = shared.borrow_mut();
+            let app = slot.get_or_insert_with(|| {
+                theme::apply(ctx);
+                App::new(ctx)
+            });
+            app.ui(ctx);
+        });
+        harness.run();
+        assert!(!app.borrow().as_ref().unwrap().simulator, "Simulator must be unticked at startup");
+        assert!(harness.query_by_label("Simulator").is_none(), "the Simulator menu should only exist once the box is ticked");
+        assert!(harness.query_by_label_contains("Programmer: not connected").is_some());
+    }
+
+    /// File, Servo, Manufacturer, Simulator, UI, left to right.
+    #[test]
+    fn the_manufacturer_menu_sits_between_servo_and_simulator() {
+        let (harness, _app) = connected_window();
+        let x = |label: &str| harness.get_by_label(label).raw_bounds().expect("has bounds").x0;
+        assert!(x("File") < x("Servo") && x("Servo") < x("Manufacturer") && x("Manufacturer") < x("Simulator") && x("Simulator") < x("UI"));
+    }
+
+    /// Locked at the start. The first warning is professional and says what matters (untested, unknown, can fry the
+    /// servo); cancelling at any warning leaves it locked; only the third warning's button unlocks it.
+    #[test]
+    fn manufacturer_settings_need_all_three_warnings() {
+        let (mut harness, app) = connected_window();
+        assert!(!manufacturer_box_visible(&harness), "must be hidden at the start");
+
+        click_menu(&mut harness, "Manufacturer", "Unlock manufacturer settings...");
+        for words in ["untested", "We do not know what they do", "permanently damage"] {
+            assert!(harness.query_by_label_contains(words).is_some(), "warning 1 must say: {words}");
+        }
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        assert!(!manufacturer_box_visible(&harness) && app.borrow().as_ref().unwrap().mfg.warning.is_none());
+
+        click_menu(&mut harness, "Manufacturer", "Unlock manufacturer settings...");
+        harness.get_by_label("I understand, continue").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("Still here? Bold.").is_some(), "warning 2 did not appear");
+        harness.get_by_label("Take me back").click();
+        harness.run();
+        assert!(!manufacturer_box_visible(&harness) && !app.borrow().as_ref().unwrap().mfg.unlocked, "backing out at warning 2 must stay locked");
+
+        click_menu(&mut harness, "Manufacturer", "Unlock manufacturer settings...");
+        harness.get_by_label("I understand, continue").click();
+        harness.run();
+        harness.get_by_label("I like living dangerously").click();
+        harness.run();
+        assert!(harness.query_by_label_contains("FINAL WARNING").is_some(), "warning 3 did not appear");
+        assert!(!app.borrow().as_ref().unwrap().mfg.unlocked, "still locked until the last button");
+        harness.get_by_label("Unlock manufacturer settings").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().mfg.unlocked);
+        assert!(manufacturer_box_visible(&harness), "the Manufacturer settings box should appear once unlocked");
+    }
+
+    /// Manufacturer values are only written after one more question, only the changed one is sent, and cancelling sends nothing.
+    #[test]
+    fn manufacturer_values_need_one_more_confirmation_before_they_are_written() {
+        let (mut harness, app) = connected_window();
+        let before = app.borrow().as_ref().unwrap().block.clone().unwrap();
+        let (old_min, old_amp) = (before.min_power(), before.sys_amp());
+        let new_min = if old_min < 255 { old_min + 1 } else { old_min - 1 };
+        {
+            let mut guard = app.borrow_mut();
+            let a = guard.as_mut().unwrap();
+            a.mfg.unlocked = true;
+            a.mfg.min_power = new_min;
+            // saving a settings file never carries the unwritten manufacturer edit; Write does
+            assert_eq!(a.edited_block().unwrap().min_power(), old_min);
+            assert_eq!(a.block_to_write().unwrap().min_power(), new_min);
+        }
+        harness.run();
+        harness.get_by_label("Write to servo (1)").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().mfg_write.is_some(), "the extra question did not appear");
+        assert!(harness.query_by_label_contains(&format!("MinPower: {old_min} -> {new_min}")).is_some(), "the question must name the value");
+        assert!(harness.query_by_label_contains("They are untested here and their meaning is unknown").is_some(), "the question must repeat the warning");
+
+        // Cancel: nothing is sent, the edit stays
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        for _ in 0..30 {
+            harness.step();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        {
+            let guard = app.borrow();
+            let a = guard.as_ref().unwrap();
+            assert!(a.mfg_write.is_none());
+            assert_eq!(a.block.as_ref().unwrap().min_power(), old_min, "cancelling must not write");
+            assert_eq!(a.mfg.min_power, new_min, "the edit stays in the window");
+        }
+
+        // Confirm: written, and only that byte changed
+        harness.get_by_label("Write to servo (1)").click();
+        harness.run();
+        harness.get_by_label("Write").click();
+        wait_until(&mut harness, &app, "the servo to hold the new MinPower", |a| a.block.as_ref().is_some_and(|b| b.min_power() == new_min));
+        let guard = app.borrow();
+        let a = guard.as_ref().unwrap();
+        assert_eq!(a.block.as_ref().unwrap().sys_amp(), old_amp, "an unchanged manufacturer value must not be sent");
+        assert_eq!(a.mfg.count(), 0, "after the write nothing is pending");
+    }
+
+    /// An ordinary Write does not ask the manufacturer question and leaves both manufacturer bytes alone, even when unlocked.
+    #[test]
+    fn an_ordinary_write_leaves_the_manufacturer_values_alone() {
+        let (mut harness, app) = connected_window();
+        let before = app.borrow().as_ref().unwrap().block.clone().unwrap();
+        let new_damping = if before.damping() < 250 { before.damping() + 5 } else { before.damping() - 5 };
+        {
+            let mut guard = app.borrow_mut();
+            let a = guard.as_mut().unwrap();
+            a.mfg.unlocked = true; // unlocked, but no manufacturer value was edited
+            a.s.damping = new_damping as f32;
+        }
+        harness.run();
+        harness.get_by_label("Write to servo (1)").click();
+        harness.run();
+        assert!(app.borrow().as_ref().unwrap().mfg_write.is_none(), "no manufacturer question when no manufacturer value changed");
+        wait_until(&mut harness, &app, "the servo to hold the new damping", |a| a.block.as_ref().is_some_and(|b| b.damping() == new_damping));
+        let guard = app.borrow();
+        let b = guard.as_ref().unwrap().block.as_ref().unwrap();
+        assert_eq!((b.min_power(), b.sys_amp()), (before.min_power(), before.sys_amp()));
+    }
+
+    /// Locking again throws away manufacturer edits that were not written, so nothing stays pending out of sight.
+    #[test]
+    fn locking_again_discards_unwritten_manufacturer_edits() {
+        let (mut harness, app) = connected_window();
+        let old_min = app.borrow().as_ref().unwrap().block.as_ref().unwrap().min_power();
+        {
+            let mut guard = app.borrow_mut();
+            let a = guard.as_mut().unwrap();
+            a.mfg.unlocked = true;
+            a.mfg.min_power = if old_min < 255 { old_min + 1 } else { old_min - 1 };
+        }
+        harness.run();
+        assert!(!harness.get_by_label("Write to servo (1)").is_disabled());
+        click_menu(&mut harness, "Manufacturer", "Lock manufacturer settings");
+        let guard = app.borrow();
+        let a = guard.as_ref().unwrap();
+        assert!(!a.mfg.unlocked && a.mfg.min_power == old_min && a.mfg.count() == 0 && !a.has_changes());
+        assert!(!manufacturer_box_visible(&harness));
+        assert!(harness.get_by_label("Write to servo").is_disabled(), "nothing to write after locking");
     }
 
     #[test]

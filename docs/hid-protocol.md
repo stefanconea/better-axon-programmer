@@ -217,15 +217,25 @@ Holding Shift while clicking Read does **not** open this window by itself: on it
 log, which is a machine ID built from two hardware serials (decodes to text of the form `<cpu id>-<disk id>`). The window
 only opens if a `license.dat` file next to the exe holds the MD5 hash of `<cpu id>-<disk id>-ABCYGDKTY` (the code's
 "normal" token; its "super" token is a dead end that just prints the word "super" to the log and does nothing else).
-This is a vendor-only unlock, so **we leave the lock itself alone** and never write these two bytes: their ranges and
-electrical meaning are unknown, and the vendor chose to restrict them. The app keeps whatever values the servo holds,
-because it only writes fields the user changed.
+The stock program's lock is left alone: our app does not read or check `license.dat` (the user reports the file came
+from the manufacturer, AGF RC). The two values' ranges and electrical meaning are still unknown, and the vendor chose to
+restrict them. Ordinary writes keep whatever values the servo holds, because only fields the user changed are written;
+the one place that can change them is the Manufacturer section described below.
 
 **If the window is ever opened** (for inspection only): the OK button only hides the window; nothing is sent at that
 point. But these two bytes are *always* part of what the stock program's main Write button sends, whether or not this
 window was ever opened — it just holds whatever was last read from the servo until a slider is dragged. So opening the
 window and only looking is safe; dragging a slider and then pressing the main Write button is not, since it would send
-an unknown value to the servo. Treat these two fields exactly like the fully unknown bytes below: read-only, never set.
+an unknown value to the servo. Outside the Manufacturer section below, treat these two fields exactly like the fully unknown bytes: read-only, never set.
+
+**The Manufacturer section of our app.** Menu bar > Manufacturer > *Unlock manufacturer settings...* shows three warnings
+in a row (the first says they are untested, unknown and can permanently damage the servo; the next two get sillier);
+only the last one unlocks, and the app is locked again at every start. Unlocked, the left column shows MinPower and
+SysAmp as raw 0..255 numbers with a `*` on a changed one. They are held in their own state, not in `EditableSettings`,
+so ordinary Write, opening a settings file and saving one never change them (`ConfigBlock::set_min_power` /
+`set_sys_amp`, and a test that an ordinary Write leaves both bytes alone). A Write that carries them names each value in
+one more confirmation and sends only the byte(s) changed; locking again discards edits not yet written. **This has not
+been tried on a real servo.**
 
 **Bytes the stock program only passes through** (read into its structure and written back unchanged, no control edits them):
 0x04..0x06, 0x0C, 0x14, 0x16, 0x19..0x1A, 0x1C..0x20. The stock write sends the whole structure back, so these keep their values.

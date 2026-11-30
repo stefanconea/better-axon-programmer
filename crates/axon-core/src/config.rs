@@ -306,6 +306,26 @@ impl ConfigBlock {
         self.set(0x1B, if on { b | 0x01 } else { b & !0x01 });
     }
 
+    // ---- manufacturer-restricted settings ------------------------------------------------------
+
+    /// MinPower, address 0x08: a raw byte 0..=255 with no known scaling or meaning. Restricted by the manufacturer (the
+    /// stock program hides it behind a licence). Nothing but the GUI's Manufacturer section may call
+    /// [`ConfigBlock::set_min_power`], and only after the user has gone through its warnings.
+    pub fn min_power(&self) -> u8 {
+        self.at(0x08)
+    }
+    pub fn set_min_power(&mut self, value: u8) {
+        self.set(0x08, value);
+    }
+
+    /// SysAmp, address 0x01: a raw byte 0..=255 with no known scaling or meaning. Restricted like MinPower.
+    pub fn sys_amp(&self) -> u8 {
+        self.at(0x01)
+    }
+    pub fn set_sys_amp(&mut self, value: u8) {
+        self.set(0x01, value);
+    }
+
     // ---- identity slots ----------------------------------------------------------------------
 
     /// Serial slot 0x21..=0x2C. Unprogrammed bytes are `*`. Writable by the firmware.

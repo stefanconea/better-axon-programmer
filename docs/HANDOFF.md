@@ -37,10 +37,15 @@ Linux and macOS on every push.
   reads 44 bytes from code flash `0x1F90..0x1FBB` (outside the shipped firmware image) into the config area. If that
   flash region is erased on a given unit this would write `0xFF` garbage over the whole config. Documented, not
   implemented, on purpose.
-- **Never write the hidden MinPower (0x08) / SysAmp (0x01) bytes** — real settings, vendor-gated behind a licence
-  check in the stock exe, unknown ranges/electrical meaning. Treated as always read-only; see §5.1 near the end of
-  `docs/hid-protocol.md`. (There's a `license.dat` unlock the user and I worked out for *inspecting* the stock
-  window only — we only ever look, never drag the sliders before a stock-program Write. The file is tied to the
+- **The hidden MinPower (0x08) / SysAmp (0x01) bytes are only ever written from the GUI's Manufacturer section** —
+  real settings, restricted by the manufacturer (the stock exe hides them behind a licence check), unknown
+  ranges/electrical meaning, **never tried on hardware**. The user asked for them (the user reports the `license.dat`
+  came from the manufacturer, AGF RC); the app does not read or check `license.dat`. Its only gate is three warnings
+  (menu bar > Manufacturer; locked again at every start), and a Write that carries them asks once more and sends only
+  the byte(s) changed. They live in `Manufacturer` in `main.rs`, apart from `EditableSettings`, so ordinary Write,
+  Open settings file and Save settings file never touch them (a core test proves an ordinary Write leaves them alone).
+  Do not add any other path that changes them; ask first. See §5.1 of `docs/hid-protocol.md`. (There's a `license.dat` unlock the user and I worked out for *inspecting* the stock
+  window — in the stock program we only ever look. The file is tied to the
   user's machine ID. It was originally kept out of git, but at the user's explicit request it was committed to `main`
   (`dcb58ff`), so it is in the history now; don't add other machine-specific or secret files the same way without
   asking.)
@@ -104,7 +109,7 @@ Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
 - **Stepping +/− buttons** — client-side pulse nudge, cosmetic.
 - **Pulse-source toggle (`0xAA`)** — trigger not fully confirmed in captures.
 - **UPF button** — not traced yet, unknown what it sends.
-- Intentionally not planned: `0x5A` default-reset, MinPower/SysAmp sliders, ProPTL slider (duplicate of Over Load L1
+- Intentionally not planned: `0x5A` default-reset, ProPTL slider (duplicate of Over Load L1
   time byte).
 
 ## Code map (axon-core)

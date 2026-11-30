@@ -143,7 +143,9 @@ Neutral), startup beep, Over Load protection (3 levels, percent + seconds).
   disabled when nothing changed. `Cmd` enum (sent to the worker thread) and results channel.
 - `theme.rs` — the look: flat, square-cornered classic-tool style in a light and a dark variant (menu bar > UI > System /
   Light / Dark; eframe's `persistence` feature remembers the choice and egui's memory such as the log height; the
-  window position/size is deliberately not restored), no animation, always-visible scroll bars, and
+  window position/size is deliberately not restored), no animation, always-visible scroll bars, the Quantum Robotics
+  logo (`assets/quantum-robotics-logo.png`, scaled from the website's `logoFull.png`; small, at the right end of the menu
+  bar, on a brand-blue plate `#1D4294` in the light theme because the artwork washes out on grey), and
   `group_box` (a titled border like classic dialogs). No small grey hint text in the UI: pass `Some(text)` to `group_box`
   for a "?" on the border with a tooltip. The log panel has a hard minimum height (`LOG_MIN_HEIGHT`). Colour only means something: orange `*` = changed and not written, red = special or
   dangerous state (keep using `red_toggle`/`DANGER` for those).

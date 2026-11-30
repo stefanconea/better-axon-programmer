@@ -108,6 +108,9 @@ struct App {
     flash_fraction: f32,
     flash_phase: String,
     confirm: Option<Confirm>,
+
+    /// Quantum Robotics logo for the end of the menu bar (None if it could not be decoded).
+    logo: Option<egui::TextureHandle>,
 }
 
 impl App {
@@ -141,6 +144,7 @@ impl App {
             flash_fraction: 0.0,
             flash_phase: String::new(),
             confirm: None,
+            logo: theme::load_logo(ctx),
         }
     }
 
@@ -527,6 +531,9 @@ impl App {
                     });
                 }
                 theme::appearance_menu(ui);
+                if let Some(logo) = &self.logo {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| theme::logo(ui, logo));
+                }
             });
         });
     }
@@ -982,6 +989,20 @@ mod tests {
         let top = |label: &str| harness.get_by_label(label).raw_bounds().expect("has bounds").y0;
         assert!((top("UI") - top("File")).abs() < 2.0, "UI is not on the same row as File");
         assert!(top("UI") + 10.0 < top("Disconnect"), "UI should be above the toolbar buttons");
+    }
+
+    /// The logo is on the menu row, at the right-hand end, and does not overlap any menu.
+    #[test]
+    fn the_logo_sits_at_the_end_of_the_menu_bar_out_of_the_way() {
+        let (harness, _app) = connected_window();
+        let logo = harness.get_by_label("Quantum Robotics logo").raw_bounds().expect("logo has bounds");
+        let file = harness.get_by_label("File").raw_bounds().expect("File has bounds");
+        let ui_menu = harness.get_by_label("UI").raw_bounds().expect("UI has bounds");
+        let toolbar = harness.get_by_label("Disconnect").raw_bounds().expect("toolbar has bounds");
+        assert!((logo.y0 - file.y0).abs() < 8.0 && logo.y1 < toolbar.y0, "logo is not on the menu row");
+        assert!(logo.x0 > ui_menu.x1 + 50.0, "logo overlaps the menus");
+        assert!(logo.x1 > 990.0 - 40.0, "logo is not at the right-hand end");
+        assert!(logo.y1 - logo.y0 <= 22.0, "logo is too tall for the menu bar");
     }
 
     #[test]

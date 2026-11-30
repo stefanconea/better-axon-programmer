@@ -162,6 +162,35 @@ pub fn appearance_menu(ui: &mut egui::Ui) {
     }
 }
 
+const LOGO_PNG: &[u8] = include_bytes!("../assets/quantum-robotics-logo.png");
+
+/// The Quantum Robotics logo as a texture. `None` if the embedded picture cannot be decoded: the window then simply
+/// has no logo.
+pub fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let rgba = image::load_from_memory(LOGO_PNG).ok()?.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    let picture = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+    Some(ctx.load_texture("quantum-robotics-logo", picture, egui::TextureOptions::LINEAR))
+}
+
+/// The blue of the official "blue background" logo files in Quantum Robotics' brand pack.
+const BRAND_BLUE: Color32 = Color32::from_rgb(29, 66, 148);
+
+/// The logo, small, for the end of the menu bar. The artwork (lime and light blue) is made for dark or white grounds and
+/// washes out on the light grey window, so in the light theme it sits on a small plate in the brand blue, as in the
+/// brand pack's blue-background variant.
+pub fn logo(ui: &mut egui::Ui, texture: &egui::TextureHandle) {
+    let height = 18.0;
+    let size = texture.size_vec2();
+    let picture = egui::Image::new(texture).fit_to_exact_size(vec2(height * size.x / size.y, height)).alt_text("Quantum Robotics logo");
+    let response = if ui.visuals().dark_mode {
+        ui.add(picture)
+    } else {
+        egui::Frame::new().fill(BRAND_BLUE).corner_radius(CornerRadius::same(2)).inner_margin(Margin::symmetric(5, 2)).show(ui, |ui| ui.add(picture)).inner
+    };
+    response.on_hover_text("Quantum Robotics");
+}
+
 /// A titled box like the group boxes of classic dialogs: a thin border with the title sitting in the top edge.
 /// With `help`, a small "?" sits in the top-right of the border; hovering it shows the text.
 pub fn group_box<R>(ui: &mut egui::Ui, title: &str, help: Option<&str>, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
@@ -344,5 +373,14 @@ mod tests {
         harness.get_by_label("System").click();
         harness.run();
         assert_eq!(harness.ctx.options(|o| o.theme_preference), ThemePreference::System);
+    }
+
+    /// The embedded logo must decode, keep a transparent background and keep its wide proportions.
+    #[test]
+    fn the_embedded_logo_decodes_and_is_transparent() {
+        let img = image::load_from_memory(LOGO_PNG).expect("logo decodes").to_rgba8();
+        assert!(img.width() > img.height() * 2, "logo lost its proportions: {}x{}", img.width(), img.height());
+        assert_eq!(img.get_pixel(0, 0)[3], 0, "the corner should be transparent, not a solid background");
+        assert!(img.pixels().any(|p| p[3] == 255), "the logo has no solid pixels");
     }
 }

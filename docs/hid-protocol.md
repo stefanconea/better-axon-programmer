@@ -117,6 +117,37 @@ The app reads the servo again when byte 15 turns `0x83` (after 0.4 s, retried wh
 and shows the new center. Not yet known: whether a second zero change passes through another value before `0x83` again,
 and what ends the `0x83` state (pressing the joystick, in the simulator).
 
+### 3.2b The wire between the programmer and the servo (watched with an ESP32-S2 on the signal line)
+
+Everything above is the USB side. On the servo side the programmer talks **serial over the servo's single signal wire**:
+**57600 baud, 8N1, idle high, 3.3 V logic**, half duplex. (Measured: the high level is 3.3 V; bit time 17.4 us.) The same
+wire carries the 333 Hz servo pulse train (3 ms period, pulse 500..2500 us; 1500 us is exactly 50 % duty), which seems to
+pause while a frame is exchanged (the edge capture has about 1 % fewer pulses than a continuous train; not verified). `docs/captures/servo-wire-uart.txt` holds 108 frames received on the ESP32's hardware UART; all of
+them parse and all checksums are valid.
+
+Frame, in both directions (Dynamixel protocol 1.0 style framing, with custom instruction codes):
+
+```
+FF FF  <id>  <len>  <body ...>  <checksum>
+```
+
+- `id` = `01` (the servo's address).
+- `len` = the number of bytes after it, **including** the checksum.
+- Request body: `<cmd> <P1> <P2> [data]`, which is exactly the HID frame's command and `P1`, `P2`, `data` (HID `04 <cmd> 00 <P1> <P2> data`).
+- Reply body: `<status> [data]`, status `00` = ok.
+- `checksum` = bitwise NOT of the low byte of `id + len + body`.
+
+Seen (all checksums verified):
+
+| what | wire request | wire reply |
+|---|---|---|
+| identity (HID `04 8a 00 00 04`) | `FF FF 01 04 8A 00 04 6C` | `FF FF 01 06 00 34 11 22 08 89` (status 00, data `34 11 22 08`; the HID reply is `04 01 22 22 8a 34 11 22 08`) |
+| read settings (HID `04 cd 00 00 3b`) | `FF FF 01 04 CD 00 3B F2` | `FF FF 01 3D 00 <59 bytes> <chk>` (len 0x3D = status + 59 + checksum) |
+
+Timing: the reply starts 3 to 5 ms after the end of the request; identity polls are about 1.24 s apart (our app's pace).
+Not seen yet (nothing was written during the capture): the write (`0xCB`) frame on the wire, the `0x5A` frame, and what
+the programmer sends to enter the bootloader.
+
 ### 3.3 Start-up handshake
 
 The stock program starts with `04 91` (reply `04 01 00 00 00 22 ...`) and `04 b0 00 01` (reply `04 01 00 00 b0 ...`) before

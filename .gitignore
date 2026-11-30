@@ -7,3 +7,6 @@ decompiled/
 # Python bytecode
 __pycache__/
 *.pyc
+
+android/build/
+android/debug.keystore

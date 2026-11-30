@@ -168,20 +168,22 @@ pub fn settings_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                 egui::Grid::new("v1_levels").num_columns(3).spacing([12.0, 3.0]).show(ui, |ui| {
                     for i in 0..3 {
                         field_label(ui, &format!("Level {}", i + 1), s.levels[i] != base.levels[i]);
-                        ui.add(
+                        let r = ui.add(
                             egui::DragValue::new(&mut s.levels[i].power_pct)
                                 .range(LEVEL_POWER_LIMITS.0..=LEVEL_POWER_LIMITS.1)
-                                .speed(0.1)
+                                .speed(crate::touch::drag_speed(0.1))
                                 .fixed_decimals(1)
                                 .suffix(" %"),
                         );
-                        ui.add(
+                        crate::touch::tap_number(&r, &mut s.levels[i].power_pct, (LEVEL_POWER_LIMITS.0) as f64, (LEVEL_POWER_LIMITS.1) as f64, "Value");
+                        let r = ui.add(
                             egui::DragValue::new(&mut s.levels[i].time_s)
                                 .range(LEVEL_TIME_LIMITS.0..=LEVEL_TIME_LIMITS.1)
-                                .speed(0.2)
+                                .speed(crate::touch::drag_speed(0.2))
                                 .fixed_decimals(1)
                                 .suffix(" s"),
                         );
+                        crate::touch::tap_number(&r, &mut s.levels[i].time_s, (LEVEL_TIME_LIMITS.0) as f64, (LEVEL_TIME_LIMITS.1) as f64, "Value");
                         ui.end_row();
                     }
                 });
@@ -272,20 +274,22 @@ fn agf_panel(ui: &mut egui::Ui, st: &mut V1State, editable: bool) {
                 for i in 0..3 {
                     let changed = c.over_load_percent[i] != b.over_load_percent[i] || c.over_load_seconds[i] != b.over_load_seconds[i];
                     field_label(ui, &format!("Level {}", i + 1), changed);
-                    ui.add(
+                    let r = ui.add(
                         egui::DragValue::new(&mut c.over_load_percent[i])
                             .range(ConfigBlock::OVER_LOAD_PERCENT_MIN as f32..=ConfigBlock::OVER_LOAD_PERCENT_MAX as f32)
-                            .speed(1.0)
+                            .speed(crate::touch::drag_speed(1.0))
                             .fixed_decimals(0)
                             .suffix(" %"),
                     );
-                    ui.add(
+                    crate::touch::tap_number(&r, &mut c.over_load_percent[i], (ConfigBlock::OVER_LOAD_PERCENT_MIN as f32) as f64, (ConfigBlock::OVER_LOAD_PERCENT_MAX as f32) as f64, "Value");
+                    let r = ui.add(
                         egui::DragValue::new(&mut c.over_load_seconds[i])
                             .range(ConfigBlock::OVER_LOAD_SECONDS_MIN as f32..=ConfigBlock::OVER_LOAD_SECONDS_MAX as f32)
-                            .speed(0.1)
+                            .speed(crate::touch::drag_speed(0.1))
                             .fixed_decimals(1)
                             .suffix(" s"),
                     );
+                    crate::touch::tap_number(&r, &mut c.over_load_seconds[i], (ConfigBlock::OVER_LOAD_SECONDS_MIN as f32) as f64, (ConfigBlock::OVER_LOAD_SECONDS_MAX as f32) as f64, "Value");
                     ui.end_row();
                 }
             });

@@ -1,6 +1,6 @@
 name: CI
 
-# Builds and tests the Rust workspace on Windows, Linux and macOS. The tests use only recorded frames, real device
+# Builds and tests the Rust workspace on Windows, Linux and macOS, and builds the Android app (an APK, uploaded as an artifact). The tests use only recorded frames, real device
 # blocks and the simulated device, so no hardware is needed. (Real USB can only be tested by hand: docs/app.md.)
 
 on:
@@ -48,3 +48,41 @@ jobs:
         run: |
           cargo run -q -p axon-cli -- --sim info
           cargo run -q -p axon-cli -- --sim flash firmware/original/Axon_MAX_MK2_Servo_Mode.sfm --yes
+
+  # The Android app: the Rust program as a native library plus the Java activity, packed into a debug-signed APK by
+  # android/build.sh (see docs/android.md). It is built, not run: there is no phone or emulator in CI.
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust (with the Android target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      # The runner image already has the Android SDK and an NDK (ANDROID_HOME, ANDROID_NDK_LATEST_HOME).
+      - name: Build the APK
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
+          android/build.sh
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: axon-programmer-android
+          path: android/build/axon-programmer.apk
+          if-no-files-found: error

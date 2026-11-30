@@ -138,6 +138,26 @@ pub fn apply(ctx: &egui::Context) {
     }
 }
 
+/// Bigger touch targets and text for a phone. Called after `apply`.
+#[cfg(target_os = "android")]
+pub fn touch_sizes(ctx: &egui::Context) {
+    for theme in [Theme::Light, Theme::Dark] {
+        ctx.style_mut_of(theme, |s| {
+            s.spacing.item_spacing = vec2(8.0, 7.0);
+            s.spacing.button_padding = vec2(12.0, 7.0);
+            s.spacing.interact_size = vec2(36.0, 34.0);
+            s.spacing.icon_width = 24.0;
+            s.spacing.icon_width_inner = 14.0;
+            s.spacing.scroll = egui::style::ScrollStyle::solid();
+            s.spacing.scroll.bar_width = 22.0; // wide enough to grab with a finger: a swipe that starts on a slider or gauge does not scroll
+            s.text_styles.insert(TextStyle::Body, FontId::new(15.0, FontFamily::Proportional));
+            s.text_styles.insert(TextStyle::Button, FontId::new(15.0, FontFamily::Proportional));
+            s.text_styles.insert(TextStyle::Small, FontId::new(12.0, FontFamily::Proportional));
+            s.text_styles.insert(TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace));
+        });
+    }
+}
+
 /// The "UI" menu of the menu bar: System / Light / Dark. The choice is remembered between runs (eframe's persistence
 /// keeps egui's options).
 pub fn appearance_menu(ui: &mut egui::Ui) {
@@ -179,8 +199,7 @@ const BRAND_BLUE: Color32 = Color32::from_rgb(29, 66, 148);
 /// The logo, small, for the end of the menu bar. The artwork (lime and light blue) is made for dark or white grounds and
 /// washes out on the light grey window, so in the light theme it sits on a small plate in the brand blue, as in the
 /// brand pack's blue-background variant.
-pub fn logo(ui: &mut egui::Ui, texture: &egui::TextureHandle) {
-    let height = 18.0;
+pub fn logo(ui: &mut egui::Ui, texture: &egui::TextureHandle, height: f32) {
     let size = texture.size_vec2();
     let picture = egui::Image::new(texture).fit_to_exact_size(vec2(height * size.x / size.y, height)).alt_text("Quantum Robotics logo");
     let response = if ui.visuals().dark_mode {
@@ -189,6 +208,20 @@ pub fn logo(ui: &mut egui::Ui, texture: &egui::TextureHandle) {
         egui::Frame::new().fill(BRAND_BLUE).corner_radius(CornerRadius::same(2)).inner_margin(Margin::symmetric(5, 2)).show(ui, |ui| ui.add(picture)).inner
     };
     response.on_hover_text("Quantum Robotics");
+}
+
+/// The logo at the right end of `ui`'s rectangle without taking any room from the widgets laid out before it (a phone: the menus
+/// use nearly the whole row, the logo is drawn over the free corner).
+pub fn logo_at_right(ui: &mut egui::Ui, texture: &egui::TextureHandle, height: f32) {
+    let size = texture.size_vec2();
+    let width = height * size.x / size.y;
+    let bar = ui.max_rect();
+    let rect = egui::Rect::from_min_size(egui::pos2(bar.right() - width - 4.0, bar.center().y - height / 2.0), vec2(width, height));
+    if !ui.visuals().dark_mode {
+        ui.painter().rect_filled(rect.expand2(vec2(4.0, 2.0)), CornerRadius::same(2), BRAND_BLUE);
+    }
+    let picture = egui::Image::new(texture).fit_to_exact_size(rect.size()).alt_text("Quantum Robotics logo");
+    ui.put(rect, picture).on_hover_text("Quantum Robotics");
 }
 
 /// A titled box like the group boxes of classic dialogs: a thin border with the title sitting in the top edge.

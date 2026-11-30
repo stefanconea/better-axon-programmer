@@ -27,8 +27,10 @@ const HELP_PITCH: &str = "Moves every note up or down by the same percentage. Th
 
 pub fn show(ctx: &egui::Context, editor: &mut Editor) -> Outcome {
     let mut outcome = Outcome::Open;
+    // 480 points on a desktop, but never wider than a phone screen.
+    let width = (ctx.screen_rect().width() - 48.0).clamp(240.0, 480.0);
     egui::Window::new("Startup jingle").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-        ui.set_width(480.0);
+        ui.set_width(width);
         let prefs = &mut editor.prefs;
 
         group_box(ui, "Patching", Some(HELP_PATCH), |ui| {
@@ -36,17 +38,19 @@ pub fn show(ctx: &egui::Context, editor: &mut Editor) -> Outcome {
         });
 
         group_box(ui, "Ringtone (RTTTL)", Some(HELP_RINGTONE), |ui| {
-            ui.add(
+            let edit = ui.add(
                 egui::TextEdit::multiline(&mut prefs.rtttl)
                     .font(egui::TextStyle::Monospace)
                     .desired_rows(5)
                     .desired_width(f32::INFINITY)
                     .hint_text("Name:b=95,o=5,d=4:c4,8c6,8d#6,8f6"),
             );
+            crate::touch::tap_text(&edit, &mut prefs.rtttl, "Ringtone (RTTTL)", true);
             ui.add_space(2.0);
             ui.horizontal(|ui| {
                 ui.label("Pitch correction").on_hover_text(HELP_PITCH);
-                ui.add(egui::DragValue::new(&mut prefs.scale_percent).range(50..=200).speed(0.5).suffix(" %")).on_hover_text(HELP_PITCH);
+                let r = ui.add(egui::DragValue::new(&mut prefs.scale_percent).range(50..=200).speed(crate::touch::drag_speed(0.5)).suffix(" %")).on_hover_text(HELP_PITCH);
+                crate::touch::tap_number(&r, &mut prefs.scale_percent, 50.0, 200.0, "Pitch correction (%)");
                 if ui.button("Reset to the default jingle").clicked() {
                     prefs.rtttl = DEFAULT_RTTTL.to_string();
                     prefs.scale_percent = 100;

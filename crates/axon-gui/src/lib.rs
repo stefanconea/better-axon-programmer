@@ -264,7 +264,7 @@ impl App {
             sim_servo: true,
             connected: false,
             servo_present: false,
-            status: "Not connected. Plug in the programmer, or tick Simulator.".into(),
+            status: if cfg!(target_os = "android") { "Not connected. Plug in the programmer, then tap Connect." } else { "Not connected. Plug in the programmer, or tick Simulator." }.into(),
             status_ok: String::new(),
             log: Vec::new(),
             model: "-".into(),
@@ -1123,6 +1123,8 @@ impl App {
                 if ui.add_enabled(self.connected && idle, Button::new("Disconnect")).clicked() {
                     self.send(Cmd::Disconnect);
                 }
+                // The simulator is for trying the program without hardware; the Android app is only for the real programmer.
+                #[cfg(not(target_os = "android"))]
                 ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.simulator, "Use simulator"));
                 if self.simulator {
                     ui.add_enabled(!self.connected, egui::Checkbox::new(&mut self.sim_v1, "v1")).on_hover_text("Simulate a v1 programmer and servo instead of a v2 (MK2) one.");

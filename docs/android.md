@@ -9,8 +9,8 @@ inside a `NativeActivity`; only three things are Android-specific and live outsi
 | File picking, saving, where files live | `crates/axon-gui/src/platform.rs` (Rust end) and `AxonActivity.java` (system document picker) |
 | Phone layout and touch sizes | `crates/axon-gui/src/lib.rs` (`is_narrow`), `theme::touch_sizes` |
 
-Everything else (settings, settings library, firmware flashing, built-in stock firmware, jingle editor, manufacturer settings,
-simulator) is the same code as on the desktop.
+Everything else (settings, settings library, firmware flashing, built-in stock firmware, jingle editor, manufacturer settings)
+is the same code as on the desktop. The simulator is desktop only.
 
 ## What is different on a phone
 
@@ -44,7 +44,8 @@ If `cargo` finds a Homebrew Rust instead of rustup's, the Android targets are "n
 ## What has and has not been tested
 
 - The shared code is unchanged and covered by the same tests (`cargo test --workspace`).
-- The APK builds. The app was run on an Android emulator with the **simulator** ticked (the emulator has no USB programmer).
+- The APK builds. It has not been run on an emulator or a phone from here. The Android app has **no simulator** (the
+  "Use simulator" box and the Simulator menu are left out); it only talks to a real programmer.
 - **The real USB path is not tested on a phone yet.** It follows the same 64-byte report exchange as the desktop link; if the
   programmer's HID interface has no interrupt OUT endpoint the Java side falls back to a SET_REPORT control request.
   Treat the first real flash from a phone like any first flash: use a spare servo and keep the stock firmware ready.

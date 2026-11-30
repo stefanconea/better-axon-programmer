@@ -552,3 +552,12 @@ fn the_model_name_drops_the_star_padding_of_a_mini() {
     raw[0x40..0x48].copy_from_slice(b"SA33****");
     assert_eq!(V1Block::new(&raw).unwrap().model(), "SA33");
 }
+
+#[test]
+fn the_v1_firmware_text_is_v_and_three_identity_bytes() {
+    // identity 03 21 01 08 (the captured Max servo) and 03 02 01 08 (a Mini after the update capture): the stock v1 program prints
+    // "V%.2X%.2X%.2X" of the bytes after the kind byte
+    assert_eq!(V1Identity { raw: [0x03, 0x21, 0x01, 0x08] }.firmware(), "V210108");
+    assert_eq!(V1Identity { raw: [0x03, 0x02, 0x01, 0x08] }.firmware(), "V020108");
+    assert_eq!(V1Identity { raw: [0x33, 0x32, 0x01, 0x02] }.firmware(), "V320102");
+}

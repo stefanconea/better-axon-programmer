@@ -95,6 +95,12 @@ impl V1Identity {
         self.raw.iter().map(|b| format!("{b:02X}")).collect()
     }
 
+    /// The firmware text the stock v1 program shows (`"V%.2X%.2X%.2X"` of the three bytes after the kind byte, read from its
+    /// code): `V210108` for the captured Max servo. Like the v2's `AISV112208`.
+    pub fn firmware(&self) -> String {
+        format!("V{:02X}{:02X}{:02X}", self.raw[1], self.raw[2], self.raw[3])
+    }
+
     /// Which servo answered. The AGF programmer software (`agfproggramer.exe`, read from its code) picks the settings
     /// layout from the first of these bytes when the third is 0x01: 0x03 = Axon v1 (95-byte block), 0x33 = AGFRC
     /// (43-byte block). Other values are servos neither program's layout here covers.

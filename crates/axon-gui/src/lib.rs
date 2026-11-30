@@ -372,7 +372,7 @@ impl App {
                 Event::V1Settings { identity, block } => {
                     let name = block.name();
                     self.model = if name.is_empty() { "v1 servo".into() } else { name };
-                    self.firmware = identity.version();
+                    self.firmware = identity.firmware();
                     self.v1.load(identity, *block);
                     self.servo_present = true;
                 }

@@ -39,7 +39,7 @@ impl V1State {
         let s = V1Settings::from_block(&block);
         self.edits = Some(s);
         self.base = Some(s);
-        self.version = identity.version();
+        self.version = identity.firmware();
         self.block = Some(block);
     }
 

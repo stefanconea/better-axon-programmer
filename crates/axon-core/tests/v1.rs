@@ -543,3 +543,12 @@ fn the_model_name_of_the_captured_servo_is_read_from_the_block() {
     let dev = SimulatedV1Device::new();
     assert_eq!(dev.block().model(), "SA81BHMW");
 }
+
+#[test]
+fn the_model_name_drops_the_star_padding_of_a_mini() {
+    // reported by the app on a real Mini: the block holds `SA33****`, the firmware files say `SA33`
+    let mut raw = *SimulatedV1Device::new().block().bytes();
+    raw[0x40..].fill(0);
+    raw[0x40..0x48].copy_from_slice(b"SA33****");
+    assert_eq!(V1Block::new(&raw).unwrap().model(), "SA33");
+}

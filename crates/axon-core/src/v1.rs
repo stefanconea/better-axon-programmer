@@ -289,10 +289,10 @@ impl V1Block {
         Ok(V1Block { bytes })
     }
 
-    /// The servo's model name, printable text from 0x40 (`SA33` on a Mini, `SA81BHMW` on a Max); the firmware files carry the same
+    /// The servo's model name, printable text from 0x40 with the `*` padding removed (`SA33****` on a Mini, `SA81BHMW` on a Max); the firmware files carry the same
     /// name in their first line (`@0801SA33`), which is what the stock program compares before it flashes.
     pub fn model(&self) -> String {
-        self.bytes[0x40..].iter().take_while(|&&b| (0x20..0x7F).contains(&b)).map(|&b| b as char).collect::<String>().trim().to_string()
+        self.bytes[0x40..].iter().take_while(|&&b| (0x20..0x7F).contains(&b)).map(|&b| b as char).collect::<String>().trim_end_matches(|c: char| c == '*' || c == ' ').to_string()
     }
 
     pub fn bytes(&self) -> &[u8; BLOCK_SIZE] {

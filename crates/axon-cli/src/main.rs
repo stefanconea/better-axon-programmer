@@ -4,6 +4,7 @@
 //! axon-cli info  [--sim]                read identity and settings (read only)
 //! axon-cli dump  [--sim]                print the raw 59-byte settings block as hex
 //! axon-cli pulse <500..2500> --yes      MOVE the servo to that pulse width (us), clamped
+//! axon-cli set [--damping N ...] --yes  WRITE the named settings (only those), then read back and check
 //! axon-cli bootprobe [--sim]            ask the programmer for its bootloader id (writes nothing)
 //! axon-cli flash <file.sfm> --yes       ERASE and flash the servo with a firmware file
 //! ```
@@ -16,7 +17,7 @@ use axon_core::frame::hex;
 use axon_core::link::ProgrammerLink;
 use axon_core::sim::SimulatedDevice;
 use axon_core::update::{self, FlashOptions, SfmFile};
-use axon_core::{Client, ServoIdentity};
+use axon_core::{Client, ConfigBlock, EditableSettings, Sensitivity, ServoIdentity};
 use axon_hid::HidLink;
 use clap::{Parser, Subcommand};
 use rand::Rng;
@@ -46,6 +47,37 @@ enum Cmd {
     },
     /// Ask the programmer for its bootloader id (writes nothing).
     Bootprobe,
+    /// Change the named settings and write them (only those; every other byte goes back as read), then read the servo
+    /// back and check. Prints the raw block first, as a backup. Every write reprograms a flash page on the servo.
+    Set {
+        /// Damping factor, 0..=255.
+        #[arg(long)]
+        damping: Option<u8>,
+        /// Sensitivity: low, medium, high or ultra.
+        #[arg(long)]
+        sensitivity: Option<String>,
+        /// PWM power in percent.
+        #[arg(long)]
+        pwm_power: Option<f32>,
+        /// Soft start level, 1..=11.
+        #[arg(long)]
+        soft_start: Option<u8>,
+        /// Centre offset, -100..=100.
+        #[arg(long, allow_hyphen_values = true)]
+        neutral: Option<f32>,
+        /// Left range, 10..=255.
+        #[arg(long)]
+        left_range: Option<f32>,
+        /// Right range, 10..=255.
+        #[arg(long)]
+        right_range: Option<f32>,
+        /// Inversion: on or off.
+        #[arg(long)]
+        inversion: Option<String>,
+        /// Confirm: this writes the servo's settings.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Erase the servo's firmware and flash a .sfm file.
     Flash {
         file: PathBuf,
@@ -91,6 +123,66 @@ fn wait_for_servo(c: &mut Client<Box<dyn ProgrammerLink>>) -> Result<Option<Serv
     Ok(None)
 }
 
+/// The settings with the named fields changed (everything else as read).
+#[allow(clippy::too_many_arguments)]
+fn edited(
+    base: &EditableSettings,
+    damping: Option<u8>,
+    sensitivity: Option<&str>,
+    pwm_power: Option<f32>,
+    soft_start: Option<u8>,
+    neutral: Option<f32>,
+    left_range: Option<f32>,
+    right_range: Option<f32>,
+    inversion: Option<&str>,
+) -> Result<EditableSettings, String> {
+    let mut s = base.clone();
+    if let Some(d) = damping {
+        s.damping = d as f32;
+    }
+    if let Some(name) = sensitivity {
+        let want = match name.to_ascii_lowercase().as_str() {
+            "low" => Sensitivity::Low,
+            "medium" => Sensitivity::Medium,
+            "high" => Sensitivity::High,
+            "ultra" | "ultra-high" | "ultrahigh" => Sensitivity::UltraHigh,
+            other => return Err(format!("unknown sensitivity '{other}' (low, medium, high, ultra)")),
+        };
+        s.sensitivity = Some(want);
+    }
+    if let Some(p) = pwm_power {
+        s.pwm_power = p.clamp(0.0, 100.0);
+    }
+    if let Some(l) = soft_start {
+        if !(1..=11).contains(&l) {
+            return Err("soft start must be 1..=11".into());
+        }
+        s.soft_start = Some(l);
+    }
+    if let Some(n) = neutral {
+        s.neutral = n;
+    }
+    if let Some(l) = left_range {
+        s.left_range = l;
+    }
+    if let Some(r) = right_range {
+        s.right_range = r;
+    }
+    if let Some(i) = inversion {
+        s.inversion = match i.to_ascii_lowercase().as_str() {
+            "on" | "true" | "1" => true,
+            "off" | "false" | "0" => false,
+            other => return Err(format!("inversion must be on or off, not '{other}'")),
+        };
+    }
+    Ok(s)
+}
+
+/// Addresses (1-based, as in the protocol doc) whose bytes differ.
+fn differing(a: &ConfigBlock, b: &ConfigBlock) -> Vec<usize> {
+    (1..=axon_core::config::BLOCK_SIZE).filter(|&addr| a.at(addr) != b.at(addr)).collect()
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli) {
@@ -132,6 +224,43 @@ fn run(cli: Cli) -> Result<u8, String> {
         Cmd::Bootprobe => {
             let id = update::probe_bootloader(&mut c.link, &FlashOptions::default()).map_err(|e| e.to_string())?;
             println!("Bootloader id: {id}");
+            Ok(0)
+        }
+
+        Cmd::Set { damping, sensitivity, pwm_power, soft_start, neutral, left_range, right_range, inversion, yes } => {
+            let Some(_) = wait_for_servo(&mut c)? else {
+                eprintln!("Programmer found, but no servo is attached to it.");
+                return Ok(3);
+            };
+            let before = c.read_block().map_err(|e| e.to_string())?;
+            println!("Backup (raw block before the write):\n{}", hex(before.raw()));
+            let base = EditableSettings::from_block(&before);
+            let want = edited(&base, damping, sensitivity.as_deref(), pwm_power, soft_start, neutral, left_range, right_range, inversion.as_deref())?;
+            if want == base {
+                println!("Nothing to change: the servo already has these values.");
+                return Ok(0);
+            }
+            let mut block = before.clone();
+            want.apply(&mut block, &base);
+            let planned = differing(&before, &block);
+            let list = |b: &ConfigBlock, other: &ConfigBlock| -> String {
+                differing(b, other).iter().map(|&a| format!("0x{a:02X}: {:02x} -> {:02x}", b.at(a), other.at(a))).collect::<Vec<_>>().join(", ")
+            };
+            println!("Bytes this write changes: {}", list(&before, &block));
+            if !yes {
+                eprintln!("This writes the servo's settings. Re-run with --yes to confirm.");
+                return Ok(2);
+            }
+            c.write_block(&block).map_err(|e| format!("write failed: {e}"))?;
+            std::thread::sleep(Duration::from_millis(300));
+            let after = c.read_block().map_err(|e| format!("read-back failed: {e}"))?;
+            let actual = differing(&before, &after);
+            println!("Read back. Bytes that changed: {}", list(&before, &after));
+            if actual != planned {
+                eprintln!("UNEXPECTED: the servo does not hold exactly what was written (planned {planned:02x?}, changed {actual:02x?}).");
+                return Ok(5);
+            }
+            println!("Write OK: the servo holds the new values and nothing else changed.");
             Ok(0)
         }
 
@@ -222,5 +351,35 @@ fn run(cli: Cli) -> Result<u8, String> {
             }
             Ok(0)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axon_core::sim::REAL_MAXMK2_HEX;
+
+    fn base() -> EditableSettings {
+        let b = ConfigBlock::new(&axon_core::frame::from_hex(REAL_MAXMK2_HEX).unwrap()).unwrap();
+        EditableSettings::from_block(&b)
+    }
+
+    #[test]
+    fn set_changes_only_the_named_fields() {
+        let b = base();
+        let s = edited(&b, Some(121), None, None, None, None, None, None, None).unwrap();
+        assert_eq!(s.damping, 121.0);
+        assert_eq!(EditableSettings { damping: b.damping, ..s.clone() }, b, "only damping differs");
+        assert_eq!(edited(&b, None, None, None, None, None, None, None, None).unwrap(), b, "nothing named: nothing changes");
+        let s = edited(&b, None, Some("Ultra"), None, Some(5), Some(-3.0), None, None, Some("off")).unwrap();
+        assert_eq!((s.sensitivity, s.soft_start, s.neutral, s.inversion), (Some(Sensitivity::UltraHigh), Some(5), -3.0, false));
+    }
+
+    #[test]
+    fn set_rejects_bad_values() {
+        let b = base();
+        assert!(edited(&b, None, Some("loud"), None, None, None, None, None, None).is_err());
+        assert!(edited(&b, None, None, None, Some(12), None, None, None, None).is_err());
+        assert!(edited(&b, None, None, None, None, None, None, None, Some("maybe")).is_err());
     }
 }

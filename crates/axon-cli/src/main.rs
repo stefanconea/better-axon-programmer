@@ -238,8 +238,11 @@ fn run(cli: Cli) -> Result<u8, String> {
     match cli.cmd {
         Cmd::Jingle { .. } => unreachable!("handled before connecting"),
         Cmd::Bootprobe => {
-            let id = update::probe_bootloader(&mut c.link, &FlashOptions::default()).map_err(|e| e.to_string())?;
-            println!("Bootloader id: {id}");
+            // The same safe sequence as the app's Recover check: free the wire, ask, then leave update mode again. (The
+            // bare `probe_bootloader` asks without freeing the wire and without leaving: on real hardware that left the
+            // programmer unresponsive until it was re-plugged.)
+            let info = update::check_bootloader(&mut c.link, &FlashOptions::default())?;
+            println!("Bootloader: {} / id {}", info.version, info.id);
             Ok(0)
         }
 

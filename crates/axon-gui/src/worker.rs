@@ -27,6 +27,8 @@ pub enum Cmd {
     /// Mode dropdown: 0 = Manual, 1..=8 = Auto Level (the programmer sweeps the servo).
     SetMode(u8),
     Flash { image: Box<SfmFile>, recover: bool },
+    /// Recover pre-check: does the bootloader answer, and is it the one this image is for? Nothing is written.
+    CheckBootloader { image: Box<SfmFile>, source: String },
     SimServoPlugged(bool),
     SimPressJoystick,
 }
@@ -42,6 +44,8 @@ pub enum Event {
     Telemetry(Telemetry),
     FlashProgress(FlashProgress),
     FlashFinished(Result<(), FlashError>),
+    /// Answer to `Cmd::CheckBootloader`; the image comes back so the GUI can go on to the confirmation box.
+    BootloaderChecked { image: Box<SfmFile>, source: String, result: Result<update::BootloaderInfo, String> },
 }
 
 pub struct WorkerHandle {
@@ -233,6 +237,17 @@ impl Worker {
                 }
             }
             Cmd::Flash { image, recover } => self.run_flash(&image, recover),
+            Cmd::CheckBootloader { image, source } => {
+                let result = match self.client.as_mut() {
+                    Some(c) => update::check_bootloader(&mut c.link, &FlashOptions::default()),
+                    None => Err("The programmer is not connected".to_string()),
+                };
+                match &result {
+                    Ok(info) => self.log(format!("Bootloader responded: {} / {}.", info.version, info.id)),
+                    Err(e) => self.log(format!("Bootloader check failed: {e}.")),
+                }
+                self.send(Event::BootloaderChecked { image, source, result });
+            }
             Cmd::SimServoPlugged(on) => {
                 if let Some(sim) = self.client.as_mut().and_then(|c| c.link.as_simulated()) {
                     sim.servo_present = on;

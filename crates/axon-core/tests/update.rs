@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use aes::cipher::{block_padding::NoPadding, BlockEncryptMut, KeyIvInit};
 use axon_core::sim::SimulatedDevice;
 use axon_core::update::frames::{self, derive_key, REGION_LEN};
-use axon_core::update::{flash, probe_bootloader, FlashOptions, FlashProgress, HexRecord, SfmFile};
+use axon_core::update::{check_bootloader, flash, probe_bootloader, FlashOptions, FlashProgress, HexRecord, SfmFile};
 use common::{decrypt, image_from_capture, load_capture, random_bytes};
 
 // ---- frames ------------------------------------------------------------------------------------------
@@ -340,4 +340,27 @@ fn every_tracked_vendor_firmware_passes_the_guard() {
             SfmFile::load(e.path()).unwrap_or_else(|err| panic!("{name}: {err}")).check_flash_range().unwrap();
         }
     }
+}
+
+#[test]
+fn recover_check_reports_the_bootloader_and_leaves_update_mode_without_erasing() {
+    let mut dev = SimulatedDevice::new();
+    let info = check_bootloader(&mut dev, &FlashOptions::default()).unwrap();
+    assert_eq!((info.version.as_str(), info.id.as_str()), ("V0.3", "0822"));
+    assert_eq!(dev.frames_seen, 3); // pulse-off, enter, finish
+    assert!(dev.flash.is_empty());
+}
+
+#[test]
+fn recover_check_fails_with_a_message_when_nothing_answers() {
+    use axon_core::{Error, ProgrammerLink};
+    use std::time::Duration;
+    struct Dead;
+    impl ProgrammerLink for Dead {
+        fn exchange(&mut self, _f: &[u8], _ok: &dyn Fn(&[u8]) -> bool, _t: Duration) -> Result<Vec<u8>, Error> {
+            Err(Error::Timeout("no reply".into()))
+        }
+    }
+    let msg = check_bootloader(&mut Dead, &FlashOptions::default()).unwrap_err();
+    assert!(msg.contains("did not answer") && msg.contains("no answer"), "{msg}");
 }

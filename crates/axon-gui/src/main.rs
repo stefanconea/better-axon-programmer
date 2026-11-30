@@ -27,6 +27,9 @@ const LOG_MIN_HEIGHT: f32 = 84.0;
 const HELP_SETTINGS: &str = "A * marks a setting you changed that is not written yet. Write to servo sends only the settings marked *; every other byte on the servo stays exactly as it was read.";
 const HELP_OVERLOAD: &str = "Drag a number to change it, or double-click it to type one.";
 const HELP_TRAVEL: &str = "Drag the round handles, or type the values. The needle shows the pulse the programmer is driving now. The scale is a visual aid only.";
+/// Used for success messages; readable on both the light and the dark theme.
+const SUCCESS_GREEN: egui::Color32 = egui::Color32::from_rgb(34, 160, 70);
+
 const HELP_POSITION: &str = "Take control hands the servo to this program; press the joystick on the programmer to take control back. Pulse and Presets set the pulse the programmer sends. Auto Level 1 to 8 makes the programmer sweep the servo by itself.";
 const HELP_MANUFACTURER: &str = "Restricted by the manufacturer. MinPower and SysAmp are raw values from 0 to 255; what they mean is not known. A * marks a value you changed. Write to servo asks one more time before it sends them. They are locked again every time the program starts.";
 
@@ -171,6 +174,8 @@ struct App {
     connected: bool,
     servo_present: bool,
     status: String,
+    /// The status text that reports a success (shown in green while it is still the current status).
+    status_ok: String,
     log: Vec<String>,
 
     // what the servo reports
@@ -251,6 +256,7 @@ impl App {
             connected: false,
             servo_present: false,
             status: "Not connected. Plug in the programmer, or tick Simulator.".into(),
+            status_ok: String::new(),
             log: Vec::new(),
             model: "-".into(),
             firmware: "-".into(),
@@ -373,6 +379,25 @@ impl App {
                     }
                     self.last_source = t.source;
                 }
+                Event::BootloaderChecked { image, source, result } => match result {
+                    Ok(info) if info.id.eq_ignore_ascii_case(&image.bootloader_id) => {
+                        self.status = format!("Bootloader responded ({} / {}).", info.version, info.id);
+                        self.status_ok = self.status.clone();
+                        let note = format!("Bootloader check passed: {} / {}.", info.version, info.id);
+                        self.build_confirm(*image, source, true, note);
+                    }
+                    Ok(info) => {
+                        self.status = format!(
+                            "The bootloader responded ({} / {}) but this firmware is for bootloader {}. Nothing was changed.",
+                            info.version, info.id, image.bootloader_id
+                        );
+                        self.log(self.status.clone());
+                    }
+                    Err(e) => {
+                        self.status = format!("{e}. Nothing was changed. Check the cable and that the servo is powered, then try again.");
+                        self.log(self.status.clone());
+                    }
+                },
                 Event::FlashProgress(p) => {
                     self.flash_fraction = p.fraction();
                     self.status = format!("Updating: {} ({}/{})", p.phase, p.done, p.total);
@@ -730,6 +755,19 @@ impl App {
     /// Checks the image against the servo and asks the user to confirm. `source` names where it came from (a file name
     /// or the built-in firmware). Used for picked files and built-in firmware alike.
     fn confirm_flash(&mut self, image: SfmFile, source: String, recover: bool) {
+        if recover {
+            // Recover first checks that the bootloader answers (nothing is written); the confirmation box follows
+            // only if it does, see `Event::BootloaderChecked`.
+            self.status = "Checking the bootloader...".into();
+            self.log(self.status.clone());
+            self.send(Cmd::CheckBootloader { image: Box::new(image), source });
+            return;
+        }
+        self.build_confirm(image, source, recover, String::new());
+    }
+
+    /// Builds the confirmation box. `bootloader_note` is the result of the Recover pre-check (empty for a normal flash).
+    fn build_confirm(&mut self, image: SfmFile, source: String, recover: bool, bootloader_note: String) {
         let servo_model = self.block.as_ref().map(|b| b.model()).unwrap_or_default();
         if !recover && !servo_model.eq_ignore_ascii_case(&image.model) {
             self.status = format!(
@@ -765,6 +803,7 @@ impl App {
             image.erase_pages.len(),
             image.records.len()
         );
+        let what = if bootloader_note.is_empty() { what } else { format!("{what}\n{bootloader_note}") };
         self.confirm = Some(if recover {
             Confirm {
                 title: "Recover servo".into(),
@@ -1028,7 +1067,11 @@ impl App {
                 };
                 ui.label(format!("Servo: {servo}"));
                 ui.separator();
-                ui.label(&self.status);
+                if self.status == self.status_ok {
+                    ui.label(RichText::new(&self.status).color(SUCCESS_GREEN).strong());
+                } else {
+                    ui.label(&self.status);
+                }
             });
             ui.add_space(2.0);
         });
@@ -1039,7 +1082,11 @@ impl App {
             ui.add_space(2.0);
             egui::ScrollArea::vertical().id_salt("log").auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
                 for line in &self.log {
-                    ui.monospace(line);
+                    if line.contains("Bootloader responded:") {
+                        ui.monospace(RichText::new(line).color(SUCCESS_GREEN));
+                    } else {
+                        ui.monospace(line);
+                    }
                 }
             });
         });
@@ -2066,9 +2113,25 @@ mod tests {
         assert_eq!(c.image.to_bytes(), cr.to_bytes());
         assert!(c.message.contains("No custom jingle added"), "{}", c.message);
 
-        // Recover is never patched
-        app.confirm_flash(image.clone(), "test".into(), true);
+        // Recover is never patched (the box comes after the bootloader check, so build it directly)
+        app.build_confirm(image.clone(), "test".into(), true, String::new());
         assert_eq!(app.confirm.take().unwrap().image.to_bytes(), image.to_bytes());
+    }
+
+    /// Recover checks the bootloader first: no confirmation box until the check has answered, and the result is named
+    /// in the box.
+    #[test]
+    fn recover_checks_the_bootloader_before_the_confirmation_box() {
+        let (_harness, app) = connected_window();
+        let mut slot = app.borrow_mut();
+        let app = slot.as_mut().unwrap();
+        let image = stock_image("Axon_MAX_MK2_Servo_Mode.sfm");
+        app.confirm_flash(image.clone(), "test".into(), true);
+        assert!(app.confirm.is_none(), "the box must wait for the check");
+        assert!(app.status.contains("Checking the bootloader"), "{}", app.status);
+        app.build_confirm(image, "test".into(), true, "Bootloader check passed: V0.3 / 0822.".into());
+        let c = app.confirm.take().unwrap();
+        assert!(c.message.contains("Bootloader check passed: V0.3 / 0822."), "{}", c.message);
     }
 
     /// A jingle that breaks the limits is refused rather than silently dropped.

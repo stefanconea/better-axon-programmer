@@ -159,6 +159,10 @@ records, `:00000001FF`). The v1 key was found by hooking the key setup of the st
 The v1 models are named `SA33` (Axon Mini) and `SA81BHMW` (Axon Max) in the files. Details and the update
 protocol are in `docs/hid-protocol.md` (sections 3.2d and 9).
 
+## Contributing
+
+Changes go into the `staging` branch first and are merged to `main` from there. The rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Who made this
 
 Made by Andrei "PzmuV1517" Banu and Stefan Conea of QuantumRobotics #14270 <3

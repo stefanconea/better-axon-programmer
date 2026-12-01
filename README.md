@@ -44,9 +44,6 @@ wrote our own.
 - the three over load protection levels (time and power limit)
 - travel: left range, right range and center offset, with a gauge you can drag
 
-Anything you touch gets a `*` next to it until you write it. Every write erases and reprograms a flash page inside the
-servo, so nothing is written until you press Write.
-
 **Live numbers.** Output voltage, current, power and the peaks, straight from the programmer, plus a position control
 with presets (500 / 900 / 1500 / 2100 / 2500 us) and the Auto Level sweep for checking a mechanism. It says in red when
 something is going to move the servo.

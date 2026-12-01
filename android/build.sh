@@ -30,7 +30,7 @@ javac --release 8 -Xlint:-options -classpath "$android_jar" -d "$out/classes" "$
 echo "== Resources and manifest"
 "$build_tools/aapt2" compile --dir "$here/res" -o "$out/res.zip"
 "$build_tools/aapt2" link -o "$out/base.apk" -I "$android_jar" --manifest "$here/AndroidManifest.xml" \
-    --min-sdk-version "$min_sdk" --target-sdk-version 34 --version-code 1 --version-name 0.1.0 "$out/res.zip"
+    --min-sdk-version "$min_sdk" --target-sdk-version 34 --version-code 100 --version-name "${VERSION_NAME:-1.0.0}" "$out/res.zip"
 
 echo "== Package"
 cp "$out/base.apk" "$out/apk/unsigned.apk"

@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+env:
+  CARGO_TERM_COLOR: always
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p axon-gui -p axon-cli
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          $dir = "AxonProgrammer-$v-windows-x64"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item target/release/axon-programmer.exe $dir
+          Copy-Item target/release/axon-cli.exe $dir
+          Copy-Item README.md $dir
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: "*.zip"
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libgtk-3-dev libasound2-dev
+      - name: Build
+        run: cargo build --release -p axon-gui -p axon-cli
+      - name: Package
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          dir="AxonProgrammer-$v-linux-x64"
+          mkdir "$dir"
+          cp target/release/axon-programmer target/release/axon-cli README.md "$dir/"
+          cp assets/icon/icon-256.png "$dir/axon-programmer.png"
+          echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0473", ATTRS{idProduct}=="13aa", MODE="0666"' > "$dir/99-axon.rules"
+          echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0471", ATTRS{idProduct}=="13aa", MODE="0666"' >> "$dir/99-axon.rules"
+          tar czf "$dir.tar.gz" "$dir"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: "*.tar.gz"
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build and package
+        run: tools/package_macos.sh "${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.zip
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-ndk --locked
+      - name: Build the APK
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
+          export VERSION_NAME="${GITHUB_REF_NAME#v}"
+          android/build.sh
+          cp android/build/axon-programmer.apk "AxonProgrammer-$VERSION_NAME-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: "*.apk"
+
+  release:
+    needs: [windows, linux, macos, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la artifacts
+          gh release create "$GITHUB_REF_NAME" artifacts/* --title "Better Axon Programmer ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md

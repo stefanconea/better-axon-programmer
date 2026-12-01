@@ -20,8 +20,8 @@ From Team #14270
 
 A programmer for Axon servos that runs on a Mac, a Linux laptop, a Windows machine or an Android phone.
 
-If you've ever stood in the pit with an Axon MAX MK2 that needed its range changed and the only Windows laptop on the
-team was across the building, this is for you. The stock Axon Software MK2 is a Windows-only .NET program. We wanted
+If you've ever stood at the practice field with an Axon that needed its range changed and the only Windows laptop on the
+team was across the building, this is for you. The stock Axon Software is a Windows-only .NET program. We wanted
 something we could run from whatever was in our backpack, so we worked out the USB protocol and the firmware format and
 wrote our own.
 
@@ -30,6 +30,9 @@ wrote our own.
 </p>
 
 (That's the simulator, so you can click around without a servo plugged in. The real thing looks the same.)
+
+> Heads up: this is new software and bugs are expected. We don't take responsibility for anything you do with it, so
+> read [Please read before flashing](#please-read-before-flashing) first.
 
 ## What it does
 
@@ -69,46 +72,29 @@ on a real MAX MK2. The CR Mode images are not patched yet.
 </p>
 
 **Other things.** Light and dark theme. A command line tool (`axon-cli`) for scripting. A locked "Manufacturer" menu with
-the values the stock program hides (MinPower, SysAmp); it takes three warnings to unlock because nobody, including us,
-knows what those values really do. Older v1 servos and AGFRC servos work through their own programmer, but that part is
-less tested than the MK2 side.
+the values the stock program hides (MinPower, SysAmp); WE DO NOW KNOW WHAT THEY DO PLEASE DO NOT MESS WITH THEM UNLESS YOU ARE SURE YOU DO NOT NEED THAT SERVO. Axon MAX and MINI MK1 as well as Axon MAX and MINI MK2 support
 
-## Running it
+## Getting it
 
-Install Rust from https://rustup.rs and clone the repo:
+Grab the latest version from the [Releases tab](https://github.com/stefanconea/better-axon-programmer/releases/latest).
+Each release has a download for every platform:
 
-```
-git clone https://github.com/stefanconea/better-axon-programmer.git
-cd better-axon-programmer
-cargo run --release -p axon-gui
-```
+| You're on | Download | Notes |
+|---|---|---|
+| Windows | `...-windows-x64.zip` | Unzip and run `axon-programmer.exe`. SmartScreen may ask you to confirm because the app isn't signed. |
+| macOS | `...-macOS.zip` | Works on Apple Silicon and Intel. Not signed, so right-click the app and choose Open the first time. macOS may also ask for Input Monitoring permission when it talks to the programmer. |
+| Linux | `...-linux-x64.tar.gz` | Copy `99-axon.rules` to `/etc/udev/rules.d/` and replug the programmer, otherwise you need root. You also need GTK 3 and ALSA installed, which most desktops already have. |
+| Android | `...-android.apk` | Allow installs from your browser or file manager. Needs a phone with USB host (OTG) and a cable that fits the programmer. |
 
-Tick "Use simulator" to try it without hardware, or plug in the programmer and press Connect.
+Every desktop download also has `axon-cli`, the command line tool. Tick "Use simulator" to try the app without any
+hardware, or plug in the programmer and press Connect.
 
-- **Windows:** you need the MSVC build tools (Visual Studio Build Tools, "Desktop development with C++").
-- **macOS:** `xcode-select --install`. macOS may ask for Input Monitoring permission the first time it talks to the programmer.
-- **Linux:** `sudo apt install build-essential pkg-config libudev-dev libgtk-3-dev libasound2-dev`, and add a udev rule so you don't need root,
-  then replug the programmer:
+The phone version is the same program with the columns stacked into one scrolling list and bigger buttons. The
+interface has been tested a lot on a phone, but the USB side is new and has only been checked without a servo attached,
+so try it on a spare servo first.
 
-  ```
-  SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0473", ATTRS{idProduct}=="13aa", MODE="0666"
-  ```
-
-More detail, and a checklist for testing on a new machine, is in [docs/app.md](docs/app.md).
-
-### Android
-
-The phone version is the same program with the columns stacked into one scrolling list and bigger buttons. You need a
-phone that supports USB host (OTG) and a cable that fits the programmer. Build the APK with:
-
-```
-android/build.sh
-adb install -r android/build/axon-programmer.apk
-```
-
-GitHub Actions also builds it on every push, so you can grab the APK from the latest run if you don't want to set up the
-Android tools. Details are in [docs/android.md](docs/android.md). Fair warning: the interface has been tested a lot on a
-phone, but the USB side is new and has only been checked without a servo attached. Test it on a spare servo first.
+If you'd rather build it yourself, the steps are in [docs/app.md](docs/app.md) (desktop) and
+[docs/android.md](docs/android.md) (Android).
 
 ### Command line
 
@@ -130,6 +116,11 @@ Add `--sim` to any of them to use the simulated servo.
   else.
 - We only poll the servo about as fast as the stock program does. Faster polling seems to be able to hang the servo's firmware.
 - The Manufacturer values are untested. Changing them can permanently damage a servo.
+- Expect bugs. This is a young project and it might do something unexpected
+  sooner or later. If you hit one, please open an issue and tell us what you were doing.
+- We take no responsibility for what you do with it. If a flash goes wrong, a setting kills a servo, or a robot does
+  something it shouldn't, that's on you. It comes with no warranty of any kind. Back up your settings and use a spare
+  servo for anything you aren't sure about.
 - This isn't made by Axon, and we are not affiliated with them. It works on our servos. Use it on yours at your own risk.
 
 ## How it works, for the curious
